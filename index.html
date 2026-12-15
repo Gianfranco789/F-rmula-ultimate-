@@ -3,12 +3,20 @@
 	<head>
 		<meta charset="utf-8">
 		<script>
+{/* ?ad=1: on-screen audio diagnostics (state of the AudioContexts, sources started) */
+if(/[?&]ad=1/.test(location.search)){let n=0,wk=0;const o=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...a){n++;return o.apply(this,a)};
+if(window.AudioWorkletNode){const W0=window.AudioWorkletNode;window.AudioWorkletNode=class extends W0{constructor(...a){super(...a);wk++}}}
+window.addEventListener('DOMContentLoaded',()=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;color:#0f0;background:rgba(0,0,0,.7);padding:3px 6px;pointer-events:none;white-space:pre';document.body.appendChild(d);
+setInterval(()=>{const cs=(window.__fuCtx||[]).map(c=>c.state+'@'+c.sampleRate+' t='+c.currentTime.toFixed(1)).join(' | ');d.textContent='AUDIO ctx['+(window.__fuCtx||[]).length+'] '+cs+'\nsources '+n+' worklets '+wk+' session '+(navigator.audioSession?navigator.audioSession.type:'n/a')+' touches '+(window.__fuTouch||0)},500)})}}
+		</script>
+
+		<script>
 {/* iOS audio: play through the media channel (ignores the silent switch) and resume Godot's AudioContext on every touch (iOS suspends/interrupts it) */
 try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
-const C=window.AudioContext||window.webkitAudioContext;const all=[];
+const C=window.AudioContext||window.webkitAudioContext;const all=window.__fuCtx=[];
 if(C){const W=class extends C{constructor(...a){super(...a);all.push(this)}};window.AudioContext=W;if(window.webkitAudioContext)window.webkitAudioContext=W;}
 let tag=null;
-const unlock=()=>{for(const c of all){try{if(c.state!=='running')c.resume();const b=c.createBuffer(1,1,22050),s=c.createBufferSource();s.buffer=b;s.connect(c.destination);s.start(0)}catch(e){}}
+const unlock=()=>{window.__fuTouch=(window.__fuTouch||0)+1;for(const c of all){try{if(c.state!=='running')c.resume();const b=c.createBuffer(1,1,22050),s=c.createBufferSource();s.buffer=b;s.connect(c.destination);s.start(0)}catch(e){}}
  if(!tag){try{tag=new Audio('data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==');tag.loop=true;tag.volume=0.01;tag.setAttribute('playsinline','');tag.play().catch(()=>{tag=null})}catch(e){tag=null}}};
 for(const ev of ['touchstart','touchend','pointerdown','mousedown','keydown'])document.addEventListener(ev,unlock,{capture:true,passive:true});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)unlock()});}
@@ -129,7 +137,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","mainPack":"index.pck?v=e8c","experimentalVK":false,"fileSizes":{"index.pck":23985872,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","mainPack":"index.pck?v=e8d","experimentalVK":false,"fileSizes":{"index.pck":23985872,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
