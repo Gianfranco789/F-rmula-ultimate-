@@ -701,7 +701,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .t-l, .t-r {
-  width: min(16vw, 136px); height: min(28vh, 128px); min-width: 64px; min-height: 64px;
+  width: clamp(68px, 10.4vw, 112px); height: clamp(76px, 27vh, 124px);
   border-radius: 6px; background: rgba(32,35,39,.56); border: 1.5px solid rgba(243,242,238,.42);
   display: flex; align-items: center; justify-content: center; transition: background .06s;
 }
@@ -735,8 +735,8 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
 /* pedales: una única zona táctil (el hueco entre pedales también cuenta) */
 .t-pedals {
   position: absolute; right: 0; bottom: 0;
-  padding: 28px max(14px, var(--sr)) max(14px, var(--sb)) 22px;
-  display: flex; align-items: flex-end; gap: 14px;
+  padding: 44px max(14px, var(--sr)) max(14px, var(--sb)) 24px;   /* el dibujo es chico, la zona que responde es más grande */
+  display: flex; align-items: flex-end; gap: 10px;
   pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .t-brake, .t-gas {
@@ -759,8 +759,8 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
 .tp-glyph { position: relative; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; opacity: .9; }
 .t-brake span, .t-gas span { position: relative; }
 .t-brake small, .t-gas small { position: relative; font-family: var(--font-mono); font-style: normal; font-weight: 500; font-size: 8.5px; letter-spacing: .12em; color: var(--silver); text-transform: uppercase; }
-.t-brake { width: min(17vw, 132px); min-width: 80px; height: min(40vh, 160px); min-height: 88px; color: var(--paper); }
-.t-gas { width: min(14vw, 114px); min-width: 76px; height: min(58vh, 230px); min-height: 110px; color: var(--paper); }
+.t-brake { width: clamp(64px, 9.4vw, 104px); height: clamp(80px, 29vh, 136px); color: var(--paper); }
+.t-gas { width: clamp(64px, 9.4vw, 104px); height: clamp(96px, 38vh, 176px); color: var(--paper); }
 .t-brake.down { background: rgba(243,242,238,.30); transform: translateY(2px); }
 .t-brake.down .tp-meter i { background: rgba(243,242,238,.82); }
 .t-brake.down span, .t-brake.down .tp-glyph { color: var(--graphite-deep); }

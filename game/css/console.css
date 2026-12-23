@@ -233,7 +233,10 @@ body:not([data-dev=touch]) :is(.mode-body, .settings-body, .ctrl-body) { bottom:
   .hud .t-top-btns, body .t-top-btns { left: calc(max(8px, var(--sl)) + 172px); top: max(8px, var(--st)); }
   .hud .flagp, .hud[data-hud=esencial] .flagp { left: var(--alX); top: calc(max(8px, var(--st)) + 54px); scale: .8; transform-origin: 0 0; } .pen-banner, .hud[data-hud=esencial] .pen-banner { left: var(--alX); top: calc(max(8px, var(--st)) + 82px); } .toasts, .hud[data-hud=esencial] .toasts { left: var(--alX); top: calc(max(8px, var(--st)) + 108px); } .hud .prompt { left: var(--alX); top: calc(max(8px, var(--st)) + 146px); }
   .narr, body.touch .narr, .hud.cinematic .narr { left: 54%; top: calc(max(6px, var(--st)) + 2px); max-width: 27vw; }
+  /* táctil: en el hueco exacto entre los botones y el clima, también con muesca */
+  body .hud.touchon ~ .narr, body .hud.touchon .narr, body.touch .narr { left: calc(max(8px, var(--sl)) + 328px); right: calc(max(8px, var(--sr)) + 256px); width: auto; max-width: none; transform: translateY(-4px); } body.touch .narr p, body .hud.touchon .narr p, body .hud.touchon ~ .narr p { -webkit-line-clamp: 3; } body.touch .narr.show, body .hud.touchon ~ .narr.show, body .hud.touchon .narr.show { transform: none !important; }
 }
+@media (max-height: 520px) and (max-width: 760px) { body .hud.touchon ~ .narr, body .hud.touchon .narr, body.touch .narr { left: calc(max(8px, var(--sl)) + 300px); right: calc(max(8px, var(--sr)) + 104px); top: calc(max(6px, var(--st)) + 56px); } }
 @media (max-width: 1100px) and (min-height: 521px) { .narr, body.touch .narr { max-width: 25vw; } }
 @media (max-height: 520px) { .hud .slip-badge, .hud.touchon .slip-badge, .hud.touchon[data-hud="esencial"] .slip-badge { left: var(--alX); right: auto; top: calc(max(8px, var(--st)) + 172px); } }
 /* placas locales para leer sobre el garaje claro */

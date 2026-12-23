@@ -59,7 +59,7 @@ const HUD_LEVELS = ['esencial', 'competicion', 'telemetria'];
 const HUD_LABELS = { esencial: 'Esencial', competicion: 'Competición', telemetria: 'Telemetría' };
 // móvil: arranca en calidad Media (la elección se guarda)
 const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) || (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 900);
-const settings = Object.assign({ quality: isMobile ? 'media' : 'alta', brakeAssist: true, tc: true, abs: true, cam: 0, volume: .8, blur: true, showFps: false, dynRes: true, autoQ: true, hudLevel: 'competicion', towerMode: 'auto', lapHud: true, touchSteer: 'slide', touchSens: 'normal', narrator: true, narrVoice: false, music: true, musicVol: .7, sfxVol: .9, narrVol: .9, collisions: 'libre', damage: 'reducido', tyreWear: 'x3', weather: 'auto', ghostLap: true, startCompound: 'auto', camFov: 0, narrCaptions: true }, store.get('settings', {}));
+const settings = Object.assign({ quality: isMobile ? 'media' : 'alta', brakeAssist: true, tc: true, abs: true, cam: 0, volume: .8, blur: true, showFps: false, dynRes: true, autoQ: true, hudLevel: 'competicion', towerMode: 'auto', lapHud: true, touchSteer: 'buttons', touchSens: 'normal', narrator: true, narrVoice: false, music: true, musicVol: .7, sfxVol: .9, narrVol: .9, collisions: 'libre', damage: 'reducido', tyreWear: 'x3', weather: 'auto', ghostLap: true, startCompound: 'auto', camFov: 0, narrCaptions: true }, store.get('settings', {}));
 if (!['baja', 'media', 'alta', 'ultra'].includes(settings.quality)) settings.quality = 'media';
 if (!HUD_LEVELS.includes(settings.hudLevel)) settings.hudLevel = 'competicion';
 delete settings.autoGas;
@@ -67,6 +67,8 @@ delete settings.autoGas;
 if (!settings.colV) { settings.colV = 2; if (settings.collisions === 'realista') settings.collisions = 'libre'; }
 // «seco» era el valor de fábrica: el clima pasa a salir de la estadística de cada circuito salvo que se elija de nuevo
 if (!settings.wxV) { settings.wxV = 2; if (settings.weather === 'seco') settings.weather = 'auto'; }
+// «deslizar» era el valor de fábrica del giro táctil: ahora son los botones, salvo que se elija de nuevo
+if (!settings.girV) { settings.girV = 2; settings.touchSteer = 'buttons'; }
 let teamIdx = store.get('team', 0), trackIdx = store.get('track', 0);
 let laps = store.get('laps', 3), difficulty = store.get('diff', 1);
 const career = Object.assign({ races: 0, wins: 0, podiums: 0, best: {}, ttBest: {} }, store.get('career', {}));
@@ -956,10 +958,10 @@ addEventListener('blur', () => { keys.clear(); hx?.pitBtn(false); for (const k i
 addEventListener('pointerdown', () => { if (state.mode === 'race' && race && race.phase === 'intro') skipIntro(); else if (state.mode === 'race' && race?.podium && !race.podium.over && race.podium.t > .8) skipPodium(race); });
 $('#prompt').addEventListener('pointerdown', e => { if (e.currentTarget.classList.contains('act')) { e.stopPropagation(); respawn(); } });
 // táctil: dirección (mitad izquierda), pedales (derecha), pausa/cámara/HUD arriba izquierda
-//  - 'slide' (por defecto): volante analógico de origen flotante. El pulgar se apoya en cualquier punto de la zona y el giro
+//  - 'slide': volante analógico de origen flotante. El pulgar se apoya en cualquier punto de la zona y el giro
 //    es proporcional al desplazamiento horizontal (zona muerta + curva suave). Si el pulgar se pasa del recorrido, el origen
 //    le sigue: invertir el giro en una ese cuesta lo mismo que girar desde el centro. Solo el primer dedo dirige.
-//  - 'buttons': zonas izquierda/derecha todo-nada (el comportamiento anterior, conservado como opción).
+//  - 'buttons' (por defecto): izquierda/derecha; la física suaviza el giro como con el teclado.
 const TOUCH_TRAVEL = { suave: 1.3, normal: 1, rapida: .72 };
 const touchTravelPx = () => Math.round(Math.max(84, Math.min(210, innerWidth * .165)) * (TOUCH_TRAVEL[settings.touchSens] || 1));
 function applyTouchMode() {
@@ -983,7 +985,7 @@ function applyTouchMode() {
   const upd = () => {
     if (settings.touchSteer === 'buttons') {
       let l = 0, r = 0;
-      const rc = zone.getBoundingClientRect(), mid = rc.left + rc.width / 2;
+      const mid = (L.getBoundingClientRect().right + R.getBoundingClientRect().left) / 2;   // el límite es el hueco entre los dos botones
       for (const x of ptrs.values()) { if (x < mid) l = 1; else r = 1; }
       touch.left = l; touch.right = r; touch.steer = 0; touch.steerOn = false;
       L.classList.toggle('down', !!l); R.classList.toggle('down', !!r);
