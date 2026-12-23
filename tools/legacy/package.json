@@ -1,0 +1,4 @@
+{
+  "//": "Herramientas originales en CommonJS (require). Este archivo evita que el \"type\": \"module\" del proyecto las rompa.",
+  "type": "commonjs"
+}

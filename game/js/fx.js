@@ -1,0 +1,340 @@
+// Efectos: partículas (humo, chispas, polvo), marcas de frenada y posprocesado.
+// Presupuesto de render (ronda 2): la calidad máxima ('alta') es lo que un iPhone 16 mueve a 60 fps.
+//  · baja: render directo a pantalla (tone mapping del propio renderer), sin pases.
+//  · media/alta: escena → RT HDR (MSAA 4x sólo en alta; en GPU de teselas es casi gratis) → bloom barato
+//    (umbral a 1/2 resolución + desenfoque separable a 1/4) → UN único pase final (desenfoque de velocidad de 4 muestras,
+//    bloom, exposición, ACES, gradación, viñeta, golpe/destello y salida sRGB). Sin grano, sin rayos volumétricos, sin reflejos SSR.
+import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import * as T from './textures.js';
+
+export class Particles {
+  constructor(scene, max, { additive = false, texture, sizeAtten = 380 } = {}) {
+    this.max = max;
+    this.pos = new Float32Array(max * 3);
+    this.vel = new Float32Array(max * 3);
+    this.col = new Float32Array(max * 4);
+    this.size = new Float32Array(max);
+    this.life = new Float32Array(max);
+    this.maxLife = new Float32Array(max);
+    this.grow = new Float32Array(max);
+    this.drag = new Float32Array(max);
+    this.grav = new Float32Array(max);
+    this.alpha0 = new Float32Array(max);
+    this.next = 0;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo = g;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: texture }, scale: { value: sizeAtten } },
+      vertexShader: `attribute float size; attribute vec4 color; varying vec4 vC; uniform float scale;
+        void main(){ vC=color; vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=size*scale/max(.1,-mv.z); gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `uniform sampler2D map; varying vec4 vC;
+        void main(){ vec4 t=texture2D(map,gl_PointCoord); gl_FragColor=vec4(vC.rgb*t.rgb, t.a*vC.a); if(gl_FragColor.a<.004) discard; }`,
+      transparent: true, depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+    });
+    this.points = new THREE.Points(g, mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 5;
+    scene.add(this.points);
+  }
+  emit(p, v, { color = [1, 1, 1], alpha = 1, size = 1, life = 1, grow = 1, drag = 1, grav = 0 } = {}) {
+    const i = this.next; this.next = (this.next + 1) % this.max;
+    this.pos.set([p.x, p.y, p.z], i * 3); this.vel.set([v.x, v.y, v.z], i * 3);
+    this.col.set([color[0], color[1], color[2], alpha], i * 4);
+    this.size[i] = size; this.life[i] = life; this.maxLife[i] = life; this.grow[i] = grow; this.drag[i] = drag; this.grav[i] = grav; this.alpha0[i] = alpha;
+  }
+  update(dt) {
+    for (let i = 0; i < this.max; i++) {
+      if (this.life[i] <= 0) { this.col[i * 4 + 3] = 0; continue; }
+      this.life[i] -= dt;
+      const k = i * 3, d = Math.exp(-this.drag[i] * dt);
+      this.vel[k] *= d; this.vel[k + 1] = this.vel[k + 1] * d - this.grav[i] * dt; this.vel[k + 2] *= d;
+      this.pos[k] += this.vel[k] * dt; this.pos[k + 1] += this.vel[k + 1] * dt; this.pos[k + 2] += this.vel[k + 2] * dt;
+      this.size[i] += this.grow[i] * dt;
+      const f = Math.max(0, this.life[i] / this.maxLife[i]);
+      this.col[i * 4 + 3] = this.alpha0[i] * f * Math.min(1, (1 - f) * 8 + .2);
+    }
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
+    this.geo.attributes.size.needsUpdate = true;
+  }
+}
+
+export class SkidMarks {
+  constructor(scene, max = 3000) {
+    this.max = max;
+    this.pos = new Float32Array(max * 4 * 3);
+    this.alpha = new Float32Array(max * 4);
+    const idx = [];
+    for (let i = 0; i < max; i++) { const b = i * 4; idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(idx);
+    this.geo = g;
+    const m = new THREE.ShaderMaterial({
+      vertexShader: 'attribute float alpha; varying float vA; void main(){ vA=alpha; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: 'varying float vA; void main(){ gl_FragColor=vec4(0.02,0.02,0.02,vA*.55); }',
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4
+    });
+    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
+    scene.add(this.mesh);
+    this.next = 0; this.last = new Map();
+  }
+  add(id, p, right, strength) {
+    const prev = this.last.get(id);
+    const w = .17;
+    const l = { x: p.x - right.x * w, y: p.y + .095, z: p.z - right.z * w }, r = { x: p.x + right.x * w, y: p.y + .095, z: p.z + right.z * w };
+    if (prev && Math.hypot(prev.l.x - l.x, prev.l.z - l.z) < 4) {
+      const i = this.next; this.next = (this.next + 1) % this.max;
+      const b = i * 12;
+      this.pos.set([prev.l.x, prev.l.y, prev.l.z, prev.r.x, prev.r.y, prev.r.z, l.x, l.y, l.z, r.x, r.y, r.z], b);
+      this.alpha.set([prev.s, prev.s, strength, strength], i * 4);
+      this.geo.attributes.position.needsUpdate = true; this.geo.attributes.alpha.needsUpdate = true;
+    }
+    this.last.set(id, { l, r, s: strength });
+  }
+  cut(id) { this.last.delete(id); }
+}
+
+// ---------- posprocesado ----------
+const VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }';
+const BrightShader = new THREE.ShaderMaterial({
+  uniforms: { tDiffuse: { value: null }, texel: { value: new THREE.Vector2() }, threshold: { value: .9 } },
+  vertexShader: VS,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 texel; uniform float threshold; varying vec2 vUv;
+    vec3 cap(vec3 c){ float l = max(c.r, max(c.g, c.b)); return c * min(1., 6. / max(l, 1e-4)); }
+    void main(){
+      // 4 muestras bilineales = media de 16 texeles (antialias del umbral)
+      // cada muestra se limita en luminancia (anti-"luciérnagas": un reflejo especular de 1 píxel no se
+      // convierte en un halo; el bloom queda reservado a fuentes de luz de verdad)
+      vec3 c = cap(texture2D(tDiffuse, vUv + texel*vec2(-1.,-1.)).rgb) + cap(texture2D(tDiffuse, vUv + texel*vec2(1.,-1.)).rgb)
+             + cap(texture2D(tDiffuse, vUv + texel*vec2(-1.,1.)).rgb) + cap(texture2D(tDiffuse, vUv + texel*vec2(1.,1.)).rgb);
+      c *= .25;
+      float l = max(c.r, max(c.g, c.b));
+      gl_FragColor = vec4(c * max(l - threshold, 0.) / max(l, 1e-4), 1.);
+    }`,
+  depthTest: false, depthWrite: false, toneMapped: false
+});
+const BlurShader = new THREE.ShaderMaterial({
+  uniforms: { tDiffuse: { value: null }, dir: { value: new THREE.Vector2() } },
+  vertexShader: VS,
+  // gaussiana de 9 texeles con 5 lecturas bilineales
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 dir; varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb * .227027;
+      c += (texture2D(tDiffuse, vUv + dir*1.3846).rgb + texture2D(tDiffuse, vUv - dir*1.3846).rgb) * .316216;
+      c += (texture2D(tDiffuse, vUv + dir*3.2308).rgb + texture2D(tDiffuse, vUv - dir*3.2308).rgb) * .070270;
+      gl_FragColor = vec4(c, 1.);
+    }`,
+  depthTest: false, depthWrite: false, toneMapped: false
+});
+const FinalShader = {
+  uniforms: {
+    tDiffuse: { value: null }, tBloom: { value: null }, bloomK: { value: .3 }, exposure: { value: 1 },
+    time: { value: 0 }, speed: { value: 0 }, boost: { value: 0 }, lines: { value: 0 }, hit: { value: 0 }, flash: { value: 0 },
+    vignette: { value: .3 }, tone: { value: 0 }, aa: { value: 0 }, sharp: { value: .5 }, px: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, saturation: { value: 1.05 }, contrast: { value: 1.05 }, aspect: { value: 1.78 }, center: { value: new THREE.Vector2(.5, .52) },
+    lens: { value: 0 }, lensT: { value: 0 }, lensV: { value: 0 }, visor: { value: 0 },
+    tintShadow: { value: new THREE.Vector3(1, 1, 1) }, tintHigh: { value: new THREE.Vector3(1, 1, 1) }
+  },
+  vertexShader: VS,
+  fragmentShader: `
+    uniform sampler2D tDiffuse, tBloom; uniform float tone, aa, sharp; uniform vec2 px; uniform float bloomK, exposure, time, speed, boost, hit, flash, vignette, saturation, contrast, aspect;
+    uniform float lens, lensT, lensV, visor;
+    uniform vec2 center; uniform vec3 tintShadow, tintHigh; varying vec2 vUv;
+    vec3 RRTAndODTFit(vec3 v){ vec3 a = v*(v+.0245786)-.000090537; vec3 b = v*(.983729*v+.4329510)+.238081; return a/b; }
+    vec3 aces(vec3 c){
+      const mat3 I = mat3(vec3(.59719,.07600,.02840), vec3(.35458,.90834,.13383), vec3(.04823,.01566,.83777));
+      const mat3 O = mat3(vec3(1.60475,-.10208,-.00327), vec3(-.53108,1.10813,-.07276), vec3(-.07367,-.00605,1.07602));
+      c = O * RRTAndODTFit(I * (c * exposure / .6));
+      return clamp(c, 0., 1.);
+    }
+    // Khronos PBR Neutral: respeta el color de la pintura/librea (presentación de producto en el menú)
+    vec3 neutralTM(vec3 c){
+      c *= exposure;
+      float x = min(c.r, min(c.g, c.b));
+      float off = x < .08 ? x - 6.25 * x * x : .04;
+      c -= off;
+      float peak = max(c.r, max(c.g, c.b));
+      if (peak < .76) return clamp(c, 0., 1.);
+      float d = .24, np = 1. - d * d / (peak + d - .76);
+      c *= np / peak;
+      float g = 1. - 1. / (.15 * (peak - np) + 1.);
+      return clamp(mix(c, vec3(np), g), 0., 1.);
+    }
+    // FXAA (variante compacta 3.11) para los niveles sin MSAA: luma sobre color comprimido (HDR → [0,1))
+    float lumaC(vec3 c){ return dot(c / (1. + c), vec3(.299, .587, .114)); }
+    vec3 fxaa(vec2 uv){
+      vec3 m = texture2D(tDiffuse, uv).rgb;
+      vec3 nw = texture2D(tDiffuse, uv + vec2(-1., -1.) * px).rgb, ne = texture2D(tDiffuse, uv + vec2(1., -1.) * px).rgb;
+      vec3 sw = texture2D(tDiffuse, uv + vec2(-1., 1.) * px).rgb, se = texture2D(tDiffuse, uv + vec2(1., 1.) * px).rgb;
+      float lM = lumaC(m), lNW = lumaC(nw), lNE = lumaC(ne), lSW = lumaC(sw), lSE = lumaC(se);
+      float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+      if (lMax - lMin < max(.0312, lMax * .125)) return m;
+      vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+      float red = max((lNW + lNE + lSW + lSE) * .03125, 1. / 128.);
+      dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8., 8.) * px;
+      vec3 a = .5 * (texture2D(tDiffuse, uv - dir / 6.).rgb + texture2D(tDiffuse, uv + dir / 6.).rgb);
+      vec3 b = a * .5 + .25 * (texture2D(tDiffuse, uv - dir * .5).rgb + texture2D(tDiffuse, uv + dir * .5).rgb);
+      float lB = lumaC(b);
+      return (lB < lMin || lB > lMax) ? a : b;
+    }
+    // Curva de cámara para carrera (Uchimura): pie suave —las sombras conservan detalle— y hombro progresivo en las luces
+    vec3 gt(vec3 x){ const float P = 1., a = 1.02, m = .22, l = .36, c = 1.12; float l0 = ((P - m) * l) / a, S0 = m + l0, S1 = m + a * l0, C2 = (a * P) / (P - S1), CP = -C2 / P;
+      vec3 w0 = 1. - smoothstep(vec3(0.), vec3(m), x), w2 = step(vec3(m + l0), x), w1 = 1. - w0 - w2; vec3 T = m * pow(max(x, 0.) / m, vec3(c)), S = P - (P - S1) * exp(CP * (x - S0)), L = m + a * (x - m); return T * w0 + L * w1 + S * w2; }
+    // desaturación suave de las luces: los focos y el sol se van a blanco sin virar de tono
+    vec3 film(vec3 c){ c *= exposure * 1.2; float pk = max(c.r, max(c.g, c.b)); c = mix(c, vec3(pk), smoothstep(1.2, 9., pk) * .75); return clamp(gt(c), 0., 1.); }
+    vec3 toSRGB(vec3 c){ return mix(c*12.92, 1.055*pow(c, vec3(1./2.4))-.055, step(vec3(.0031308), c)); }
+    // gotas sobre la lente (cámaras exteriores) o la visera (cabina): fijas que se evaporan y regueros que arrastra el aire
+    float hL(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    vec3 dropsAt(vec2 uv, float sc, float t, float amt){ vec2 p = uv * vec2(aspect, 1.) * sc, i = floor(p), f = fract(p) - .5; float h = hL(i), life = fract(h * 13.7 + t * (.06 + .1 * h)); vec2 o = (vec2(hL(i + 1.7), hL(i + 4.3)) - .5) * .56; vec2 q = f - o; float R = mix(.06, .21, hL(i + 9.1)) * smoothstep(0., .08, life) * (1. - smoothstep(.55, 1., life)) * step(h, amt); float r = length(q * vec2(1., .88)); if (R < .01) return vec3(0.); float m = 1. - smoothstep(R * .55, R, r); return vec3(q / R * m, m); }
+    vec3 lensFx(vec2 uv){ vec3 a = dropsAt(uv, 11., lensT, lens * .62) * .9; vec3 b = dropsAt(uv + 3.3, 23., lensT * 1.3, lens * .8) * .55;
+      vec2 e = uv - .5; float an = visor > .5 ? 0. : 1.; vec2 g = vec2(uv.x * aspect * 9., uv.y * 1.6 + (visor > .5 ? -1. : 1.) * lensT * (.12 + .5 * lensV)); vec2 gi = floor(g); g.y += hL(vec2(gi.x, 3.)) * 5.; gi = floor(g); vec2 gf = fract(g) - .5; float gh = hL(gi + 5.); float wob = sin(uv.y * 26. + gh * 6.) * .07; float x = gf.x - (gh - .5) * .5 - wob; float tr = (1. - smoothstep(.0, .075, abs(x))) * smoothstep(-.5, -.1, gf.y) * (1. - smoothstep(.3, .5, gf.y)) * step(gh, lens * .5); vec3 c = vec3(x * 9. * tr, 0., tr * .7); float edge = mix(1., smoothstep(.05, .5, length(e)), .55); return (a + b + c) * edge; }
+    void main(){
+      vec2 d = vUv - center; vec2 sUv = vUv; float lm = 0.; if (lens > .01) { vec3 lf = lensFx(vUv); sUv = clamp(vUv - lf.xy * .045, .002, .998); lm = lf.z; }
+      float r = length(d * vec2(aspect, 1.)) / (.5 * aspect);
+      vec3 col = lm > .01 ? texture2D(tDiffuse, sUv).rgb * (1. - .12 * lm) : aa > .5 ? fxaa(vUv) : texture2D(tDiffuse, vUv).rgb;
+      // nitidez de cámara: recupera el detalle fino que se lleva el suavizado de bordes (en espacio comprimido, sin halos)
+      if (sharp > 0. && lm < .01) { vec3 q = texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb, w = texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb, e = texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb;
+        vec3 c0 = col / (1. + col), av = (q / (1. + q) + w / (1. + w) + e / (1. + e) + s / (1. + s)) * .25; c0 = clamp(c0 + clamp((c0 - av) * sharp, -.05, .05), 0., .985); col = c0 / (1. - c0); }
+      if (lens > .01) col = mix(col, texture2D(tBloom, vUv).rgb + col * .9, .12 * lens);
+      // desenfoque de velocidad: 4 muestras sólo en los bordes (el coche queda nítido)
+      float blur = (speed * .006 + boost * .01) * smoothstep(.45, 1., r);
+      if (blur > .0008) {
+        col = col * .4 + (texture2D(tDiffuse, vUv - d*blur).rgb * .25 + texture2D(tDiffuse, vUv - d*blur*2.).rgb * .2 + texture2D(tDiffuse, vUv - d*blur*3.).rgb * .15);
+      }
+      col += texture2D(tBloom, vUv).rgb * bloomK;
+      // gradación (en lineal, antes del tone mapping)
+      float l = dot(col, vec3(.2126,.7152,.0722));
+      col = mix(vec3(l), col, saturation);
+      col = .18 * pow(max(col, vec3(0.)) / .18, vec3(contrast));
+      col *= mix(tintShadow, tintHigh, smoothstep(.02, .7, l));
+      col = tone > 1.5 ? film(col) : tone > .5 ? neutralTM(col) : aces(col);
+      col *= mix(1., (1. - smoothstep(.4, 1.3, r)), vignette);
+      col = mix(col, col*vec3(1.25,.72,.68), hit*.5);
+      col += flash * vec3(1.,.97,.9);
+      gl_FragColor = vec4(toSRGB(clamp(col, 0., 1.)), 1.);
+    }`
+};
+
+export function createComposer(renderer, scene, camera, quality, { samples } = {}) {
+  // MSAA del objetivo HDR: por defecto 4x en alta/ultra; el perfil móvil lo pide también en media
+  const msaa = samples ?? ((quality === 'alta' || quality === 'ultra') ? 4 : 0);
+  const direct = quality === 'baja';
+  const final = { uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms) };
+  let rt = null, rtA = null, rtB = null, rtB2 = null, fsq = null, finalMat = null, bright = null, blur = null;
+  let disposed = false;
+  const size = new THREE.Vector2();
+  const releaseRTs = () => {
+    const targets = [rt, rtA, rtB, rtB2];
+    const active = renderer.getRenderTarget();
+    if (active && targets.includes(active)) renderer.setRenderTarget(null);
+    if (finalMat) { finalMat.uniforms.tDiffuse.value = null; finalMat.uniforms.tBloom.value = null; }
+    if (bright) bright.uniforms.tDiffuse.value = null;
+    if (blur) blur.uniforms.tDiffuse.value = null;
+    for (const t of targets) if (t) t.dispose();
+    rt = rtA = rtB = rtB2 = null;
+  };
+  const alloc = () => {
+    if (disposed) return;
+    renderer.getDrawingBufferSize(size);
+    const w = Math.max(2, size.x), h = Math.max(2, size.y);
+    final.uniforms.aspect.value = w / h;
+    final.uniforms.px.value.set(1 / w, 1 / h);
+    final.uniforms.aa.value = msaa ? 0 : 1;
+    if (direct) return;
+    if (rt && rt.width === w && rt.height === h) return;
+    releaseRTs();
+    rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: msaa });
+    const opt = { type: THREE.HalfFloatType, depthBuffer: false };
+    rtA = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), opt);
+    rtB = new THREE.WebGLRenderTarget(Math.ceil(w / 4), Math.ceil(h / 4), opt);
+    rtB2 = new THREE.WebGLRenderTarget(Math.ceil(w / 4), Math.ceil(h / 4), opt);
+    bright.uniforms.texel.value.set(1 / w, 1 / h);
+    finalMat.uniforms.tDiffuse.value = rt.texture;
+    finalMat.uniforms.tBloom.value = rtB.texture;
+  };
+  if (!direct) {
+    BrightShader.uniforms.tDiffuse.value = null; BlurShader.uniforms.tDiffuse.value = null;
+    bright = BrightShader.clone(); blur = BlurShader.clone();
+    finalMat = new THREE.ShaderMaterial({ uniforms: final.uniforms, vertexShader: FinalShader.vertexShader, fragmentShader: FinalShader.fragmentShader, depthTest: false, depthWrite: false, toneMapped: false });
+    fsq = new FullScreenQuad(finalMat);
+  }
+  alloc();
+  const state = { scene, camera };
+  function render() {
+    if (disposed) return;
+    const u = final.uniforms;
+    u.exposure.value = renderer.toneMappingExposure;
+    state.scene.userData.prePass?.(renderer, state.camera);
+    if (direct) { renderer.setRenderTarget(null); renderer.render(state.scene, state.camera); return; }
+    if (!rt) return;
+    renderer.setRenderTarget(rt); renderer.render(state.scene, state.camera);
+    // bloom
+    if (u.bloomK.value > 0) {
+      fsq.material = bright; bright.uniforms.tDiffuse.value = rt.texture;
+      renderer.setRenderTarget(rtA); fsq.render(renderer);
+      fsq.material = blur;
+      blur.uniforms.tDiffuse.value = rtA.texture; blur.uniforms.dir.value.set(2 / rtA.width, 0);
+      renderer.setRenderTarget(rtB2); fsq.render(renderer);
+      blur.uniforms.tDiffuse.value = rtB2.texture; blur.uniforms.dir.value.set(0, 1 / rtB.height);
+      renderer.setRenderTarget(rtB); fsq.render(renderer);
+    }
+    fsq.material = finalMat;
+    renderer.setRenderTarget(null); fsq.render(renderer);
+  }
+  function look(name, venue) {
+    const u = final.uniforms, L = { ...(LOOKS[name] || LOOKS.dia), ...(name === 'menu' ? null : GRADE[venue]) };
+    u.saturation.value = L.sat; u.contrast.value = L.con; u.vignette.value = L.vig;
+    u.tintShadow.value.set(...L.ts); u.tintHigh.value.set(...L.th);
+    u.bloomK.value = L.bloom[0];
+    u.tone.value = L.tone || 0; u.sharp.value = direct ? 0 : name === 'menu' ? .35 : .55;
+    if (bright) bright.uniforms.threshold.value = L.bloom[1];
+  }
+  return {
+    final, look, render, direct, samples: direct ? 0 : msaa,
+    setScene(sc, cam) { state.scene = sc; state.camera = cam; },
+    setHaze() { },
+    setSize() { alloc(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      releaseRTs();
+      if (fsq) { fsq.dispose(); fsq = null; }
+      if (finalMat) { finalMat.dispose(); finalMat = null; }
+      if (bright) { bright.dispose(); bright = null; }
+      if (blur) { blur.dispose(); blur = null; }
+    }
+  };
+}
+
+// "look" sobrio tipo retransmisión: color natural, contraste suave, viñeta leve
+const LOOKS = {
+  // menú (estudio): tone mapping neutro, contraste medio, viñeta de objetivo y bloom muy contenido (solo LED/luces)
+  menu: { sat: 1.0, con: 1.08, vig: .5, ts: [.98, 1.0, 1.03], th: [1.01, 1.0, .99], bloom: [.1, 1.6], tone: 1 },
+  dia: { sat: 1.1, con: 1.1, vig: .22, ts: [.95, .99, 1.05], th: [1.03, 1.0, .96], bloom: [.17, 1.25], tone: 2 },
+  atardecer: { sat: 1.1, con: 1.09, vig: .26, ts: [.94, .98, 1.06], th: [1.05, 1.0, .93], bloom: [.22, 1.15], tone: 2 },
+  ocaso: { sat: 1.14, con: 1.07, vig: .3, ts: [.95, .96, 1.07], th: [1.08, .99, .9], bloom: [.3, .95], tone: 2 },
+  crepusculo: { sat: 1.1, con: 1.09, vig: .26, ts: [.96, .98, 1.05], th: [1.05, .99, .94], bloom: [.24, 1.0], tone: 2 },
+  noche: { sat: 1.1, con: 1.11, vig: .26, ts: [.96, 1.0, 1.05], th: [1.02, 1.0, .98], bloom: [.3, 1.05], tone: 2 }
+};
+// etalonaje por sede (como la señal de televisión de cada país)
+const GRADE = {
+  monza: { th: [1.03, 1.0, .95] }, montecarlo: { sat: 1.08, th: [1.03, 1.0, .96] }, silverstone: { sat: .98, ts: [.97, 1.0, 1.05], th: [1.0, 1.0, 1.0] },
+  spa: { sat: .99, ts: [.97, 1.01, 1.03], th: [1.03, 1.0, .95] }, suzuka: { sat: 1.03 }, interlagos: { sat: 1.09, th: [1.05, 1.0, .93] },
+  marinabay: { sat: 1.09, ts: [.95, .99, 1.07] }, sakhir: { th: [1.05, 1.0, .94], ts: [.98, .99, 1.03] }, albertpark: { sat: 1.07 }, montreal: { sat: 1.03 }, zandvoort: { sat: 1.0, ts: [.98, 1.0, 1.04] }, yasmarina: { sat: 1.09 }
+};
+
+// partículas limitadas por calidad
+export function makeParticleSystems(scene, quality = 'media') {
+  const k = quality === 'ultra' ? 1.3 : (quality === 'alta' || quality === 'ultra') ? 1 : quality === 'media' ? .6 : .3;
+  return {
+    smoke: new Particles(scene, Math.round(500 * k), { texture: T.smokeParticle(), sizeAtten: 420 }),
+    sparks: new Particles(scene, Math.round(300 * k), { texture: T.softParticle(), additive: true, sizeAtten: 220 }),
+    dust: new Particles(scene, Math.round(400 * k), { texture: T.smokeParticle(), sizeAtten: 420 })
+  };
+}

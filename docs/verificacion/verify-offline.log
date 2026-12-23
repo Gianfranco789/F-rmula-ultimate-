@@ -1,0 +1,29 @@
+OK   Carga del menú sin errores
+OK   Recursos locales sin fallos
+OK   Three.js r170 desde vendor/ — REVISION 170
+OK   12 circuitos — Monza (3.44 km, dia); Montecarlo (2.84 km, dia); Silverstone (3.48 km, dia); Spa-Francorchamps (3.74 km, atardecer); Suzuka (3.33 km, dia); Interlagos (2.51 km, atardecer); Marina Bay (2.88 km, noche); Sakhir (3.13 km, noche); Albert Park (3.12 km, atardecer); Montreal (2.34 km, dia); Zandvoort (2.52 km, dia); Yas Marina (3.12 km, crepusculo)
+OK   10 equipos — Aurora GP, Vortex Racing, Halcón Motorsport, Nébula Team, Titán Energía, Solaris F1, Kronos Corse, Zenit Racing, Céfiro Grand Prix, Meridiano
+OK   9 pantallas (carga, menú, garaje, circuitos, ajustes, controles, HUD, pausa, resultados) — loading, menu, garage, tracks, settings, controls, hud, pause, results
+OK   Gancho de pruebas window.__game — sim, race, scene, post, startRace, show, settings, camera, renderer, showroom, dyn, showPenBanner
+OK   Fuente Titillium Web (Google Fonts, requiere internet) — NO cargada: se usa la de respaldo (sin internet o bloqueada)
+OK   Hosts externos pedidos (bloqueados por --offline) — fonts.googleapis.com
+OK   Pantalla "garage"
+OK   Pantalla "tracks"
+OK   Pantalla "settings"
+OK   Pantalla "controls"
+OK   Circuito 0: carrera completa — salida=race, fin={"phase":"done","time":226.5583333332916,"lap":4,"pos":5,"prog":5570}
+OK   Cámaras (tecla C, 4 vistas) — 1→2→3→0
+OK   Pausa (Escape)
+OK   Penalización +1 s por límites de pista y aviso arriba — {"before":0,"after":1,"limits":1,"banner":"true \"LÍMITES DE PISTA+1 s PENALIZACIÓN\""}
+OK   Modo adelantamiento presente en la física
+OK   Modo adelantamiento se activa con doble toque del acelerador — {"avail":true,"fired":true}
+OK   HUD visible en carrera — 38 draw calls en el último frame
+OK   Pantalla de resultados
+OK   Circuito 4: carrera completa — salida=race, fin={"phase":"done","time":277.53333333324525,"lap":4,"pos":8,"prog":5425}
+OK   Circuito 6: carrera completa — salida=race, fin={"phase":"done","time":277.49999999991195,"lap":4,"pos":6,"prog":4742}
+OK   Calidad "media" en carrera
+OK   Calidad "alta" en carrera
+OK   Controles táctiles — brake, gas, pause, cam (visibles: true)
+
+26/26 comprobaciones correctas.
+exit=0

@@ -1,0 +1,24 @@
+FUENTES DE TRAZADO, ANCHO, PERALTE Y RELIEVE (game/js/trackData.js)
+
+Orden: rel.py (OSM) -> axis.py (eje) -> edges.py + man.json (bordes del asfalto) -> final.py (eje centrado, ancho, radio mínimo)
+       dem2.py d3.py spa.py spag.py coarse.py (cotas) -> bank.py spab.py (peralte) -> alt.py (perfil) -> gen.py (trackData.js)
+
+EJE: OpenStreetMap, relaciones y vías highway=raceway de cada circuito. © colaboradores de OpenStreetMap, licencia ODbL.
+ANCHO: bordes del asfalto medidos sobre ortofoto (Esri World Imagery; sólo para medir, no se distribuye ninguna imagen).
+  Aproximado (el borde no se ve o es calle abierta): Montecarlo completo, Marina Bay 330-4180 m, tramos bajo árboles de Montreal y Albert Park.
+  En la zona de meta y boxes el ancho es constante (el de la recta principal).
+COTAS:
+  Montecarlo   IGN RGE ALTI (data.geopf.fr); túnel 1385-1812 m interpolado entre las dos bocas
+  Spa          SPW Wallonie MNT 2021-2022, 50 cm (geoservices.wallonie.be)
+  Zandvoort    AHN DTM 0,5 m (PDOK)
+  Suzuka       GSI DEM5A (cyberjapandata.gsi.go.jp); puentes interpolados
+  Montreal     NRCan HRDEM 1 m
+  Albert Park  Geoscience Australia, LiDAR DEM 5 m
+  Monza        TINITALY 1.1, 10 m (INGV)
+  Silverstone  Terrain Tiles (Mapzen/AWS), 10 m: el LiDAR de la Environment Agency no respondió (límite de peticiones)
+  Interlagos, Sakhir, Yas Marina, Marina Bay: Copernicus GLO-30 (ESA); modelo de superficie, filtrado para quitar edificios y árboles.
+    APROXIMADO en Marina Bay y Yas Marina.
+  Horizonte (todos): Terrain Tiles (Mapzen/AWS)
+PERALTE: pendiente transversal medida en el modelo del terreno en Zandvoort (curva 3 hasta 19 %, curva 14 hasta 30 %), Spa, Montreal
+  y Montecarlo (limitada a 5 %). En los demás, 0 = sin dato. Contraste: Zandvoort curva 3, 19 grados progresivos; curva 14, 18 grados / 32 %.
+DESNIVELES PUBLICADOS usados como contraste: formula1.com, "Highs and lows - which F1 track has the most elevation changes?"

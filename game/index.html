@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>FORMULA ULTIMATE — Competición de Monoplazas</title>
+<meta name="claude:search" content="Formula Ultimate, juego de carreras de monoplazas en 3D para el navegador. Se elige piloto y circuito, se crean salas en línea para correr con amigos, se pinta el auto en el garaje y se corre contra rivales en carrera, clasificación, campeonato o modo historia. Portada con autos en carrera al atardecer, menú de consola, torre de posiciones de transmisión, día, noche y lluvia. Se juega con teclado o en pantalla táctil.">
+<meta name="description" content="Formula Ultimate: competición de monoplazas en 3D con identidad editorial y de motorsport, garaje de paddock 3D, personalización completa, HUD multinivel y soporte PC y móvil.">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0A0B0D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,600;1,700;1,800;1,900&family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/story.css">
+<link rel="stylesheet" href="css/console.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body class="arranque">
+<canvas id="gl"></canvas>
+<div id="fondo" aria-hidden="true"><i></i><i></i><span>Preparando el garaje…</span></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 21V3h2v1.2C8.5 3 11 5 14 4.2c2-.5 4-1 6-.2v10c-2-.8-4-.3-6 .2-3 .8-5.5-1.2-8 0V21H4zm2-14.6v2.8h2.8V6.6C7.8 6.3 6.9 6.2 6 6.4zm2.8 2.8v2.9c.9.1 1.9.4 2.8.6V9.8c-1-.2-1.9-.5-2.8-.6zm2.8.6v2.9h3V9.6c-1 .2-2 .3-3 .2zm3-3v2.8c1-.2 2-.5 3-.6V5.9c-1 0-2 .2-3 .5zm0 5.6v2.7c-1 .2-2 .5-3 .6v-2.7c1-.1 2-.4 3-.6z" fill="currentColor"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6z" fill="currentColor"/></symbol>
+    <symbol id="i-brand-mark" viewBox="0 0 46 32"><path d="M2 28L14 4H44L39 12H19L16 18H33L29 25H13L11 28H2Z" fill="#E10A1E"/><path d="M36 18H44L39 28H31L36 18Z" fill="#F3F2EE"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M8.6 4.6L16 12l-7.4 7.4-1.8-1.8L12.4 12 6.8 6.4z" fill="currentColor"/></symbol>
+    <symbol id="i-garage" viewBox="0 0 24 24"><path d="M12 3l9 5v13h-2.2V9.3L12 5.5 5.2 9.3V21H3V8zm-5 8h10v2H7zm0 3.5h10v2H7zm0 3.5h10V21H7z" fill="currentColor"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10.6 2h2.8l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.4 2.4-2 1.7c.1.6.1 1.2 0 1.8l2 1.7-1.4 2.4-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-2.8l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.4-2.4 2-1.7a6 6 0 010-1.8l-2-1.7 1.4-2.4 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 8.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z" transform="translate(0 1.5)" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<!-- CARGA: maqueta del circuito girando, datos y progreso real -->
+<section id="loading" class="screen show">
+  <div class="tt-logo" aria-label="Formula Ultimate"><svg class="brand-glyph" aria-hidden="true"><use href="#i-brand-mark"/></svg><b>Formula</b><strong>Ultimate</strong></div>
+  <div class="ld-main">
+    <div class="load-track" id="loadTrack"></div>
+    <div class="ld-facts" id="loadFacts"></div>
+  </div>
+  <div class="ld-foot">
+    <p class="load-tip"><span id="loadTip"></span></p>
+    <div class="load-sub" id="loadText">Preparando el paddock…</div>
+    <div class="load-bar"><i id="loadBar"></i></div>
+  </div>
+</section>
+
+<!-- PORTADA -->
+<section id="title" class="screen">
+  <div class="tt-logo" aria-label="Formula Ultimate"><svg class="brand-glyph" aria-hidden="true"><use href="#i-brand-mark"/></svg><b>Formula</b><strong>Ultimate</strong></div>
+  <button class="tt-press" type="button"><span id="titlePress">Pulsa cualquier tecla</span></button>
+</section>
+
+<!-- MENÚ PRINCIPAL: el escenario 3D cambia con el modo enfocado -->
+<section id="menu" class="screen">
+  <div class="hub-shade" aria-hidden="true"></div>
+  <header class="hub-top">
+    <div class="hub-brand" aria-label="Formula Ultimate"><svg class="brand-glyph" aria-hidden="true"><use href="#i-brand-mark"/></svg><span>Formula <b>Ultimate</b></span></div>
+    <i id="career" hidden></i>
+    <button class="hub-ico" id="musicChip" type="button" aria-label="Música de menú" aria-pressed="true"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="mc-lbl" hidden><span id="musicChipTxt"></span></span></button>
+    <button class="hub-ico" id="fsBtn" type="button" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+  </header>
+  <button id="continueBtn" class="hub-cont" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" fill="currentColor"/></svg><span>Continuar<small id="continueSub"></small></span></button>
+  <div class="hub-focus">
+    <h1 id="hubTitle"></h1>
+    <p id="hubSub"></p>
+  </div>
+  <aside class="hub-next" id="heroCaption"><span id="mhcK"></span><strong id="mhcTitle"></strong><small id="mhcSub"></small><small id="mhcTech"></small></aside>
+  <nav class="hub-reel" id="mainNav" aria-label="Modos de juego">
+    <button id="raceBtn" data-ctx="quick">Carrera rápida<small id="menuTrackName"></small></button>
+    <button id="onlineBtn" data-ctx="online">En línea<small>Salas con amigos</small></button>
+    <button id="storyBtn" data-ctx="story">Historia<small id="storyMenuSub"></small></button>
+    <button id="champBtn" data-ctx="champ">Campeonato<small id="champMenuSub"></small></button>
+    <button id="qualiBtn" data-ctx="quali">Clasificación<small id="qualiMenuSub">Q1, Q2 y Q3, una tanda o contrarreloj</small></button>
+    <button data-go="garage" data-ctx="garage">Garaje</button>
+    <button data-go="settings" data-ctx="settings">Ajustes</button>
+  </nav>
+</section>
+
+<!-- GARAJE 3D (Box de paddock profesional) -->
+<section id="garage" class="screen">
+  <header class="bar-top garage-top">
+    <button class="back" data-go="menu" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+    <h2>Garaje<small id="garageCount">Box oficial</small></h2>
+    <div class="garage-tabs" id="garageTabs" role="tablist">
+      <button class="gtab on" data-gtab="paint" role="tab" aria-selected="true">Diseño y pintura</button>
+      <button class="gtab" data-gtab="upgrades" role="tab" aria-selected="false">Mejoras</button>
+      <button class="gtab" data-gtab="team" role="tab" aria-selected="false">Equipo</button>
+    </div>
+  </header>
+
+  <!-- Escenario 3D interactivo: controles de cámara y zoom -->
+  <div class="garage-stage-ui">
+    <div class="garage-badge" id="garageBadge"></div>
+    <div class="cam-dock" id="garageCamDock">
+      <div class="cam-views" id="garageViews">
+        <button class="on" data-view="trescuartos">3/4</button>
+        <button data-view="frontal">Frontal</button>
+        <button data-view="lateral">Lateral</button>
+        <button data-view="trasera">Trasera</button>
+        <button data-view="superior">Superior</button>
+      </div>
+      <div class="cam-zoom">
+        <button id="zoomOut" aria-label="Alejar cámara">−</button>
+        <button id="zoomIn" aria-label="Acercar cámara">+</button>
+      </div>
+      <div class="garage-arrows">
+        <button class="arrow" id="prevCar" aria-label="Escudería anterior">‹</button>
+        <button class="arrow" id="nextCar" aria-label="Escudería siguiente">›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel lateral técnico del Garaje -->
+  <aside class="garage-panel" id="garagePanel">
+    <!-- Pestaña 1: Diseño y pintura -->
+    <div class="gp-pane show" id="gpPaint">
+      <div class="gp-sec">
+        <div class="gp-h"><span>Diseños guardados</span><button class="mini-btn" id="livRestore">Restaurar</button></div>
+        <div class="preset-row">
+          <select id="livPresetSel" aria-label="Diseño guardado"></select>
+          <button class="mini-btn" id="livDup">Duplicar</button>
+          <button class="mini-btn accent" id="livSave">Guardar</button>
+        </div>
+        <input type="text" id="livName" class="txt-in" maxlength="28" placeholder="Nombre del diseño…" aria-label="Nombre del diseño">
+      </div>
+
+      <div class="gp-sec">
+        <div class="gp-h"><span>Colores de carrocería</span><small id="livFinishTag">Brillante</small></div>
+        <div class="col-grid">
+          <label class="col-pick"><span>Primario</span><input type="color" id="livC1"><code id="livC1Hex"></code></label>
+          <label class="col-pick"><span>Secundario</span><input type="color" id="livC2"><code id="livC2Hex"></code></label>
+          <label class="col-pick"><span>Terciario</span><input type="color" id="livC3"><code id="livC3Hex"></code></label>
+        </div>
+        <div class="swatch-strip" id="editorialSwatches"></div>
+      </div>
+
+      <div class="gp-sec">
+        <div class="gp-h"><span>Patrón y acabado</span></div>
+        <div class="chip-row" id="livPatterns"></div>
+        <div class="chip-row" id="livFinishes"></div>
+      </div>
+
+      <div class="gp-sec">
+        <div class="gp-h"><span>Dorsal y tipografía</span></div>
+        <div class="num-row">
+          <label class="num-box"><span>Nº</span><input type="number" id="livNum" min="1" max="99" value="7"></label>
+          <div class="chip-row" id="livFonts"></div>
+        </div>
+      </div>
+
+      <div class="gp-sec">
+        <div class="gp-h"><span>Patrocinadores (posición y escala acotadas)</span></div>
+        <div class="sp-tabs" id="spSlotTabs">
+          <button class="on" data-slot="side">Lateral</button>
+          <button data-slot="rear">Alerón</button>
+          <button data-slot="nose">Morro</button>
+        </div>
+        <div class="sp-controls">
+          <select id="spNameSel" aria-label="Patrocinador"></select>
+          <div class="sl-row"><span>Posición Z</span><input type="range" id="spPosZ" step="0.02"><code id="spPosZVal"></code></div>
+          <div class="sl-row" id="spPosYRow"><span>Altura Y</span><input type="range" id="spPosY" step="0.01"><code id="spPosYVal"></code></div>
+          <div class="sl-row"><span>Escala</span><input type="range" id="spScale" step="0.02"><code id="spScaleVal"></code></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pestaña 2: Mejoras -->
+    <div class="gp-pane" id="gpUpgrades">
+      <div class="gp-sec">
+        <div class="gp-h"><span>Rendimiento efectivo del monoplaza</span><small>Física + cambios 3D</small></div>
+        <div id="upgStatsSummary"></div>
+      </div>
+      <div class="upg-list" id="upgList"></div>
+    </div>
+
+    <!-- Pestaña 3: Equipo -->
+    <div class="gp-pane" id="gpTeam">
+      <div class="gp-sec">
+        <div class="gp-h"><span>Escudería activa</span><small id="teamScopeTag">Parrilla</small></div>
+        <div class="team-info-box" id="garageInfo"></div>
+      </div>
+      <div class="gp-sec">
+        <div class="gp-h"><span>Seleccionar equipo</span></div>
+        <div class="team-list" id="swatches"></div>
+      </div>
+      <div class="gp-sec">
+        <div class="gp-h"><span>Escudería propia · Modo Campeonato</span></div>
+        <p class="gp-note">Crea y gestiona tu escudería para competir en Campeonato y Carrera rápida. La fundación de una escudería tras el retiro pertenece al cierre opcional del Modo Historia.</p>
+        <form class="custom-team-form" id="customTeamForm">
+          <input type="text" id="ctNombre" class="txt-in" maxlength="26" placeholder="Nombre de escudería (ej. Pampa GP)" required>
+          <div class="ct-row2">
+            <input type="text" id="ctPiloto" class="txt-in" maxlength="24" placeholder="Piloto" required>
+            <input type="text" id="ctAbrev" class="txt-in mono" maxlength="3" placeholder="ABR" required>
+            <input type="number" id="ctNum" class="txt-in mono" min="1" max="99" value="11" required>
+          </div>
+          <div class="ct-row2">
+            <input type="text" id="ctPais" class="txt-in" maxlength="20" placeholder="País (ej. Argentina)">
+            <label class="col-mini"><span>P</span><input type="color" id="ctC1" value="#202327"></label>
+            <label class="col-mini"><span>S</span><input type="color" id="ctC2" value="#E85B32"></label>
+            <label class="col-mini"><span>T</span><input type="color" id="ctC3" value="#F3F2EE"></label>
+          </div>
+          <button type="submit" class="cta wide small-cta"><b>Guardar escudería de campeonato</b></button>
+        </form>
+      </div>
+    </div>
+
+    <div class="gp-foot">
+      <span class="drag-hint">Arrastra 360° · rueda para zoom</span>
+      <button class="cta small-cta" id="garageRace"><b>Correr con este auto</b><svg><use href="#i-play"/></svg></button>
+    </div>
+  </aside>
+</section>
+
+<!-- CAMPEONATO -->
+<section id="championship" class="screen solid">
+  <header class="bar-top">
+    <button class="back" data-go="menu" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+    <h2>Campeonato<small id="champSub">Temporada oficial</small></h2>
+  </header>
+  <div class="champ-body" id="champBody"></div>
+</section>
+
+<!-- MODOS: Modo historia, Campeonato, Clasificación y Carrera (contenido generado por js/modes/ui.js) -->
+<section id="modes" class="screen solid">
+  <header class="bar-top">
+    <button class="back" id="modeBack" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+    <h2><span id="modeTitle">Modo</span><small id="modeSub"></small></h2>
+  </header>
+  <nav class="mode-tabs" id="modeTabs" hidden></nav>
+  <div class="mode-body" id="modeBody"></div>
+</section>
+
+<!-- CARRERA EN LÍNEA -->
+<section id="online" class="screen solid">
+  <header class="bar-top">
+    <button class="back" id="onlineBack" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+    <h2>Carrera en línea<small id="onlineSub"></small></h2>
+  </header>
+  <div class="mode-body" id="onlineBody"></div>
+</section>
+
+<!-- CIRCUITOS -->
+<section id="tracks" class="screen solid">
+  <header class="bar-top">
+    <button class="back" data-go="menu" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+    <h2><span id="tracksTitle">Carrera rápida</span><small id="trackCount"></small></h2>
+  </header>
+  <div class="tracks-body">
+    <div class="track-grid" id="trackList"></div>
+    <aside class="track-detail" id="trackDetail">
+      <div class="td-map"><canvas id="tdMap"></canvas><span class="td-hora" id="tdHora"></span></div>
+      <div class="td-name"><span id="tdRound"></span><h3 id="tdName"></h3><small id="tdPais"></small></div>
+      <div class="td-stats" id="tdStats"></div>
+      <div class="seg-row"><span>Vueltas</span><div class="seg" id="optLaps"></div></div>
+      <p class="td-mode" id="tdMode"></p>
+      <div class="seg-row" id="rowDiff"><span>Rivales</span><div class="seg" id="optDiff"><button data-v="0">Novato</button><button data-v="1">Profesional</button><button data-v="2">Leyenda</button></div></div>
+      <button class="cta wide" id="startRace"><b>A la parrilla</b><svg><use href="#i-play"/></svg></button>
+    </aside>
+  </div>
+</section>
+
+<!-- CONFIGURACIÓN -->
+<section id="settings" class="screen solid">
+  <header class="bar-top">
+    <button class="back" data-go="menu" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+    <h2>Ajustes</h2>
+  </header>
+  <nav class="mode-tabs" id="setTabs"><button data-t="juego">Carrera</button><button data-t="ayudas">Ayudas</button><button data-t="imagen">Imagen</button><button data-t="camara">Cámara y HUD</button><button data-t="sonido">Sonido</button><button data-t="mando">Controles</button></nav>
+  <div class="settings-body" id="settingsForm">
+    <div class="sgroup" data-t="juego">
+      <div class="opt"><span>Contacto entre coches<small>Con choques: se golpean, sin penalización · Con sanciones: los comisarios suman segundos · Fantasma: se atraviesan</small></span><div class="seg" data-set="collisions"><button data-v="libre">Con choques</button><button data-v="realista">Con sanciones</button><button data-v="fantasma">Fantasma</button></div></div>
+      <div class="opt"><span>Daños<small>Reducido: afectan al coche sin obligar a abandonar</small></span><div class="seg" data-set="damage"><button data-v="off">Sin daños</button><button data-v="reducido">Reducido</button><button data-v="completo">Completo</button></div></div>
+      <div class="opt"><span>Desgaste de neumáticos<small>Acelerado para que la estrategia cuente en carreras cortas</small></span><div class="seg" data-set="tyreWear"><button data-v="off">No</button><button data-v="x1">×1</button><button data-v="x3">×3</button><button data-v="real">Según distancia</button></div></div>
+      <div class="opt"><span>Clima<small>Variable: puede empezar a llover o secarse en carrera</small></span><div class="seg" data-set="weather"><button data-v="seco">Seco</button><button data-v="nublado">Nublado</button><button data-v="lluvia">Lluvia</button><button data-v="variable">Variable</button></div></div>
+      <div class="opt"><span>Vuelta fantasma<small>Tu mejor vuelta te acompaña en Contrarreloj</small></span><div class="seg" data-set="ghostLap"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+    </div>
+    <div class="sgroup" data-t="ayudas">
+      <div class="opt"><span>Control de tracción<small>Evita el patinaje al acelerar</small></span><div class="seg" data-set="tc"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>ABS<small>Evita el bloqueo de ruedas al frenar</small></span><div class="seg" data-set="abs"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Asistencia de frenada<small>Frena sola antes de las curvas</small></span><div class="seg" data-set="brakeAssist"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+    </div>
+    <div class="sgroup" data-t="imagen">
+      <div class="opt"><span>Calidad gráfica<small id="qualityHint"></small></span><div class="seg" data-set="quality"><button data-v="baja">Baja</button><button data-v="media">Media</button><button data-v="alta">Alta</button><button data-v="ultra">Ultra</button></div></div>
+      <div class="opt"><span>Ajuste automático<small>Baja un nivel la calidad si el equipo no llega. Se apaga si eliges la calidad a mano</small></span><div class="seg" data-set="autoQ"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Resolución dinámica<small>Baja la resolución si el juego pierde fluidez</small></span><div class="seg" data-set="dynRes"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Efectos de velocidad<small>Desenfoque suave en los bordes</small></span><div class="seg" data-set="blur"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Mostrar FPS</span><div class="seg" data-set="showFps"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Mapas de los circuitos<small>Edificios, calles, agua y arbolado: © colaboradores de OpenStreetMap · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:inherit">openstreetmap.org/copyright</a> (ODbL)</small></span></div>
+    </div>
+    <div class="sgroup" data-t="camara">
+      <div class="opt"><span>Cámara inicial</span><div class="seg" data-set="cam"><button data-v="0">Cerca</button><button data-v="1">Lejos</button><button data-v="2">T-cam</button><button data-v="3">Cabina</button><button data-v="4">Morro</button></div></div>
+      <div class="opt"><span>Campo de visión<small>Más amplio, más sensación de velocidad</small></span><div class="seg" data-set="camFov"><button data-v="-6">Estrecho</button><button data-v="0">Normal</button><button data-v="7">Amplio</button><button data-v="14">Máximo</button></div></div>
+      <div class="opt"><span>Nivel de HUD<small>Cambia en carrera con la tecla H</small></span><div class="seg" data-set="hudLevel"><button data-v="esencial">Esencial</button><button data-v="competicion">Competición</button><button data-v="telemetria">Telemetría</button></div></div>
+      <div class="opt"><span>Torre de posiciones<small>Automática alterna intervalo, líder y última vuelta · tecla T</small></span><div class="seg" data-set="towerMode"><button data-v="auto">Automática</button><button data-v="intervalo">Intervalo</button><button data-v="lider">Líder</button><button data-v="vuelta">Vuelta</button></div></div>
+      <div class="opt"><span>Tiempo de vuelta<small>Junto al velocímetro, con la diferencia a tu mejor vuelta</small></span><div class="seg" data-set="lapHud"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Subtítulos del relato<small>Franja pequeña que se borra sola</small></span><div class="seg" data-set="narrCaptions"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+    </div>
+    <div class="sgroup" data-t="sonido">
+      <div class="opt"><span>General<small id="volTxt"></small></span><input type="range" id="setVol" min="0" max="1" step="0.05" value="0.8" aria-label="General"></div>
+      <div class="opt"><span>Efectos<small id="sfxVolTxt"></small></span><input type="range" id="setSfxVol" min="0" max="1" step="0.05" value="0.9" aria-label="Efectos"></div>
+      <div class="opt"><span>Música<small id="musicVolTxt"></small></span><input type="range" id="setMusicVol" min="0" max="1" step="0.05" value="0.7" aria-label="Música"></div>
+      <div class="opt"><span>Relato y radio<small id="narrVolTxt"></small></span><input type="range" id="setNarrVol" min="0" max="1" step="0.05" value="0.9" aria-label="Relato y radio"></div>
+      <div class="opt"><span>Relato de la carrera<small>Relator, comentarista e ingeniero</small></span><div class="seg" data-set="narrator"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Música en los menús</span><div class="seg" data-set="music"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+    </div>
+    <div class="sgroup" data-t="mando">
+      <button class="set-link" data-go="controls"><b>Ver todos los controles</b><small>Teclado, mando y táctil</small></button>
+      <div class="opt"><span>Dirección táctil<small>Deslizar: el giro sigue al recorrido del pulgar</small></span><div class="seg" data-set="touchSteer"><button data-v="slide">Deslizar</button><button data-v="buttons">Botones</button></div></div>
+      <div class="opt"><span>Sensibilidad táctil<small>Recorrido necesario para girar al máximo</small></span><div class="seg" data-set="touchSens"><button data-v="suave">Suave</button><button data-v="normal">Normal</button><button data-v="rapida">Rápida</button></div></div>
+      <div class="dev-group" id="devGroup" hidden><div class="opt"><span>Laboratorio de entorno (Env Lab)<small>Pruebas internas · se aplica en la próxima carrera · F9 oculta el panel</small></span><div class="seg" id="devEnvLab"><button data-v="0">No</button><button data-v="1">Sí</button></div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- CONTROLES -->
+<section id="controls" class="screen solid">
+  <header class="bar-top">
+    <button class="back" data-go="settings" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>
+    <h2>Controles</h2>
+  </header>
+  <div class="ctrl-body">
+    <div class="cgroup">
+      <h3>Teclado</h3>
+      <div class="krow"><span><kbd>W</kbd><kbd>↑</kbd></span>Acelerar</div>
+      <div class="krow"><span><kbd>S</kbd><kbd>↓</kbd></span>Frenar · parado: marcha atrás</div>
+      <div class="krow"><span><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd></span>Girar</div>
+      <div class="krow hl"><span><kbd>W</kbd><kbd>W</kbd></span>Doble toque: Overtake (energía)</div>
+      <div class="krow"><span><kbd>H</kbd></span>Cambiar nivel de HUD</div>
+      <div class="krow"><span><kbd>T</kbd></span>Cambiar columna de la torre</div>
+      <div class="krow"><span><kbd>C</kbd></span>Cambiar cámara</div>
+      <div class="krow"><span><kbd>B</kbd></span>Mirar atrás (mantener)</div>
+      <div class="krow"><span><kbd>P</kbd></span>Pedir parada en boxes</div>
+      <div class="krow"><span><kbd>R</kbd></span>Volver a pista</div>
+      <div class="krow"><span><kbd>Esc</kbd></span>Pausa</div>
+    </div>
+    <div class="cgroup">
+      <h3>Mando</h3>
+      <div class="krow"><span><kbd class="w">RT</kbd></span>Acelerar</div>
+      <div class="krow"><span><kbd class="w">LT</kbd></span>Frenar · parado: marcha atrás</div>
+      <div class="krow"><span><kbd class="w">Stick izq.</kbd></span>Girar</div>
+      <div class="krow hl"><span><kbd class="w">RT</kbd><kbd class="w">RT</kbd></span>Doble toque: Overtake</div>
+      <div class="krow"><span><kbd>Y</kbd></span>Cámara</div>
+      <div class="krow"><span><kbd>X</kbd></span>Nivel de HUD</div>
+      <div class="krow"><span><kbd>B</kbd></span>Volver a pista</div>
+      <div class="krow"><span><kbd class="w">Start</kbd></span>Pausa</div>
+    </div>
+    <div class="cgroup">
+      <h3>Táctil (horizontal)</h3>
+      <div class="tdiag"><div class="d-l">◀ ● ▶<small>Deslizar</small></div><div class="d-r"><i>FRENO</i><i class="g">ACEL.</i></div></div>
+      <p>Pulgar izquierdo: apóyalo en cualquier punto de la mitad izquierda y deslízalo para girar (cuanto más lejos, más giro; al soltar se centra). Pulgar derecho: freno y acelerador; puedes deslizar de uno a otro sin levantar el dedo (×2 al acelerador para Overtake). En Configuración puedes volver a los botones ◀ ▶ y ajustar la sensibilidad.</p>
+    </div>
+    <div class="cgroup rules">
+      <h3>Sistemas de competición</h3>
+      <div class="rule"><b>Overtake (reglamento 2026)</b>Único sistema de empuje. Hay un punto de detección antes de la última curva (línea naranja en el mapa): si pasas por él a menos de 1 s del coche de delante, recibes una carga de energía eléctrica extra para la vuelta siguiente. Doble toque al acelerador para activarlo o pausarlo y repartirla; solo se gasta acelerando y la que no uses se pierde. No hay Overtake en la primera vuelta.</div>
+      <div class="rule"><b>Rebufo y límites de pista</b>A menos de 55 m tras un rival recibes rebufo con indicador contextual. Salir con las 4 ruedas suma +1 s de penalización.</div>
+    </div>
+  </div>
+</section>
+
+<!-- HUD DE CARRERA (Esencial · Competición · Telemetría) -->
+<section id="hud" class="hud" data-hud="competicion">
+  <div class="cine"><i></i><i></i></div>
+  <div class="intro-card" id="introCard"></div>
+  <div class="tv-tag" id="tvTag">REPETICIÓN · CÁMARA TV</div>
+  <div class="hit-fx" id="hitFx"></div>
+
+  <div class="race-ui">
+    <div class="tags" id="tags"></div>
+
+    <!-- Izquierda: torre única de posiciones y tiempos (js/hudTower.js) -->
+    <div class="twr" id="tower"></div>
+
+    <!-- Arriba derecha: mapa del circuito -->
+    <div class="mm-wrap"><div class="mm-head"><b id="mmTrack">CIRCUITO</b><span>MAPA</span></div><canvas id="minimap" width="200" height="200"></canvas></div>
+
+    <!-- Avisos de carrera -->
+    <!-- banderas de pista (F1/F2) -->
+    <div class="flagp" id="flagPanel"><i class="fl" id="flagIcon"></i><div><b id="flagTitle"></b><small id="flagSub"></small></div></div>
+    <div class="pen-banner" id="penBanner"><b>LÍMITES DE PISTA</b><span>+1 s PENALIZACIÓN</span></div>
+    <div class="toasts" id="toasts"></div>
+    <div class="prompt" id="prompt"></div>
+
+    <!-- Indicador contextual de rebufo (solo visible al recibir rebufo) -->
+    <div class="slip-badge" id="hudSlip" aria-live="off">
+      <i class="slip-chev" aria-hidden="true"><svg viewBox="0 0 30 14"><path d="M2 12 9 2l7 10M14 12l7-10 7 10"/></svg></i>
+      <div class="slip-top"><b>REBUFO</b><span id="slipDist">-- m</span></div>
+      <div class="slip-bar"><i id="slipBar"></i></div>
+      <small id="slipPct">0%</small>
+    </div>
+
+    <!-- Aviso contextual de Overtake -->
+    <div class="ot" id="otBox"><div class="ot-l"><b id="otTitle">OVERTAKE</b><span id="otSub">Pulsa dos veces el acelerador</span></div><div class="ot-bar"><i id="otBar"></i></div></div>
+
+    <!-- Módulo central de tablero moderno de competición -->
+    <!-- Instrumento de pilotaje FU (dirección visual: HUD de conducción de F1 25) -->
+    <div class="dash">
+      <!-- Banda exclusiva de Telemetría (se acopla arriba del instrumento) -->
+      <div class="dash-tele hud-tele-only" id="hudTele">
+        <div class="tele-pedals">
+          <div class="tp-row"><span>GAS</span><div class="tp-bar"><i id="teleGas"></i></div></div>
+          <div class="tp-row"><span>FRN</span><div class="tp-bar brk"><i id="teleBrake"></i></div></div>
+        </div>
+        <div class="tele-kv"><span>RPM</span><b id="teleRpm">4000</b></div>
+        <div class="tele-kv"><span>G LAT</span><b id="teleGLat">0,0</b></div>
+        <div class="tele-kv"><span>G LON</span><b id="teleGLon">0,0</b></div>
+        <div class="tele-kv"><span>DERIVA</span><b id="teleSlip">0%</b></div>
+      </div>
+
+      <!-- Instrumento abierto (tríptico): dial de Overtake · marcha + ala de luces de cambio · dial de RPM y velocidad.
+           Se construye en js/hudInstrument.js -->
+      <svg class="inst-svg" id="instSvg" aria-label="Velocidad, marcha, RPM y Overtake"></svg>
+    </div>
+    <!-- añadido opcional: tiempo de vuelta junto al instrumento -->
+    <div class="lap-hud" id="lapHud"></div>
+  </div>
+
+  <div class="center-msg" id="centerMsg"></div>
+  <!-- relato: franja breve de subtítulos, siempre fuera del coche y del centro -->
+  <div class="narr" id="narr" aria-live="polite"><b></b><p></p></div>
+  <!-- añadidos del HUD: neumáticos, clima, daños y boxes (js/hudExtras.js) -->
+  <div class="hx" id="hudExtras"></div>
+  <!-- ceremonia de podio -->
+  <div class="podium-tag" id="podiumTag"><b>PODIO</b><span id="podiumTitle"></span><small>Toca o pulsa una tecla para ver la clasificación</small></div>
+  <div class="start-lights" id="startLights"><div><i></i><i></i></div><div><i></i><i></i></div><div><i></i><i></i></div><div><i></i><i></i></div><div><i></i><i></i></div></div>
+  <div class="skip" id="skipHint">Pulsa cualquier tecla para saltar</div>
+
+  <!-- Controles táctiles adaptados -->
+  <div class="touch" id="touch">
+    <div class="t-steer" id="tSteer">
+      <div class="t-wheel" id="tWheel" aria-hidden="true">
+        <div class="tw-rail"><i class="tw-fill" id="twFill"></i><i class="tw-c"></i></div>
+        <div class="tw-knob" id="twKnob"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M15 7l5 5-5 5"/></svg></div>
+        <small class="tw-hint">Desliza para girar</small>
+      </div>
+      <div class="t-l" id="tL"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg></div>
+      <div class="t-r" id="tR"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8" /></svg></div>
+    </div>
+    <div class="t-pedals" id="tPedals">
+      <div class="t-brake" id="tBrake" data-k="brake"><i class="tp-meter"><i></i></i><svg class="tp-glyph" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="10" rx="1.5"/><path d="M8 12h8"/></svg><span>FRENO</span><small>↑ dosifica</small></div>
+      <div class="t-gas" id="tGas" data-k="gas"><i class="tp-meter"><i></i></i><svg class="tp-glyph" viewBox="0 0 24 24"><path d="M8 4h8l-1 16H9z"/><path d="M10 9h4M10 13h4"/></svg><span>ACEL.</span><small>×2 · OT</small></div>
+    </div>
+    <div class="t-top-btns">
+      <button class="t-btn" data-k="pause" aria-label="Pausa"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+      <button class="t-btn" data-k="cam" aria-label="Cámara"><svg viewBox="0 0 24 24"><path d="M3 8h13v9H3zM16 11l5-3v9l-5-3"/></svg></button>
+      <button class="t-btn t-hud-btn" data-k="hud" aria-label="Cambiar nivel de HUD"><span>HUD</span></button>
+    </div>
+  </div>
+</section>
+
+<!-- PAUSA -->
+<section id="pause" class="screen dim">
+  <div class="pause-panel">
+    <h2>Pausa</h2>
+    <button class="mitem primary" id="resume"><b>Continuar</b></button>
+    <button class="mitem" id="pauseHud"><b>HUD: Competición</b></button>
+    <button class="mitem" id="pauseCam"><b>Cambiar cámara</b></button>
+    <button class="mitem" id="pauseSettings" data-go="settings"><b>Ajustes</b></button>
+    <button class="mitem" id="restart"><b>Reiniciar carrera</b></button>
+    <button class="mitem" id="quit"><b>Salir al menú</b></button>
+  </div>
+  <div class="pause-info" id="pauseInfo"></div>
+</section>
+
+<!-- RESULTADOS -->
+<section id="results" class="screen solid res-screen">
+  <header class="bar-top res-top">
+    <h2 id="resTitle">Clasificación final<small id="resSub"></small></h2>
+  </header>
+  <div class="res-body">
+    <div class="res-left">
+      <div class="res-pos"><b id="resPos"></b><span id="resPosTxt"></span></div>
+      <div class="res-stats" id="resStats"></div>
+    </div>
+    <div class="res-table-wrap">
+      <table id="resTable"><thead><tr><th>Pos.</th><th>Piloto</th><th class="hm">Escudería</th><th>Tiempo</th><th>Pen.</th><th class="hm">V. rápida</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+  <footer class="bar-bottom">
+    <button class="btn" id="toMenu">Menú principal</button>
+    <button class="cta" id="again"><b>Revancha</b><svg><use href="#i-play"/></svg></button>
+  </footer>
+</section>
+
+<!-- avisos de botones comunes a todos los menús -->
+<footer class="prompts" id="prompts"></footer>
+
+<!-- AVISO DE ORIENTACIÓN -->
+<div class="rotate" id="rotate">
+  <div class="rot-phone"><i></i></div>
+  <h2>Gira el dispositivo</h2>
+  <p>FORMULA ULTIMATE se juega en horizontal</p>
+</div>
+<div class="fps" id="fps"></div>
+<div class="wipe" id="wipe"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

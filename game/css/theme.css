@@ -1,0 +1,51 @@
+/* FORMULA ULTIMATE — sistema visual premium de motorsport (paleta y tokens).
+   Jerarquía: casi negro + grafito de fondo, plata metálica para metal/texto secundario,
+   blanco cálido para el texto principal, rojo de competición como único acento fuerte
+   y un acento frío contenido SOLO para datos técnicos.
+   Se carga después de style.css. Las pantallas de menú (.screen) reasignan los tokens
+   heredados (--orange, --paper, --steel…) a esta paleta; el HUD de carrera (#hud) no es
+   una .screen y conserva sus valores (velocímetro aprobado intacto). */
+
+:root {
+  --fu-black: #0A0B0D;
+  --fu-graphite: #15171B;
+  --fu-graphite-2: #1E2126;
+  --fu-graphite-3: #272B31;
+  --fu-line: rgba(255, 255, 255, 0.10);
+  --fu-line-2: rgba(255, 255, 255, 0.16);
+  --fu-silver: #A7ADB4;
+  --fu-silver-2: #C9CED4;
+  --fu-white: #F3F2EE;
+  --fu-red: #E10A1E;
+  --fu-red-hot: #F2263A;
+  --fu-red-deep: #8E0612;
+  --fu-cool: #5AB4E6;
+
+  --fu-glass: rgba(13, 14, 17, 0.72);
+  --fu-glass-2: rgba(22, 24, 29, 0.86);
+  --fu-metal: linear-gradient(180deg, #F3F4F5 0%, #C9CED4 46%, #8E959D 54%, #D9DDE1 100%);
+  --fu-red-grad: linear-gradient(180deg, #EC1428 0%, #C8081A 100%);
+  --fu-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  --fu-ease: cubic-bezier(.2, .8, .2, 1);
+
+  --fu-display: 'Barlow Condensed', 'DIN Condensed', 'Arial Narrow', sans-serif;
+  --fu-ui: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --fu-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* Tokens heredados reasignados en las pantallas de menú, garaje, modos, pausa y resultados */
+.screen, .rotate {
+  --orange: var(--fu-red);
+  --orange-hover: var(--fu-red-hot);
+  --paper: var(--fu-white);
+  --graphite: var(--fu-graphite);
+  --graphite-deep: var(--fu-black);
+  --graphite-elev: var(--fu-graphite-2);
+  --steel: var(--fu-silver);
+  --silver: var(--fu-silver-2);
+  --line: var(--fu-line);
+  --line-strong: rgba(255, 255, 255, 0.20);
+  --team: var(--fu-red);
+  --glass: var(--fu-glass);
+  --hair: rgba(255, 255, 255, 0.12);
+}

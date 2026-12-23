@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FORMULA ULTIMATE — Environment Showcase V2</title>
+<!-- base: el coche del showcase Wave 1 (js/vehicle.js) resuelve ./assets/ respecto al documento -->
+<base href="/concept-showcase/">
+<link rel="stylesheet" href="/concept-showcase/environment-v2/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "/concept-showcase/vendor/three/three.module.js",
+  "three/addons/": "/concept-showcase/vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="split-handle" hidden><span>ANTES</span><i></i><span>DESPUÉS</span></div>
+<div id="tag-before" class="ab-tag" hidden>ANTES · juego actual</div>
+<div id="tag-after" class="ab-tag after" hidden>DESPUÉS · V2</div>
+
+<header id="top">
+  <div class="brand"><b>FORMULA ULTIMATE</b><span>Environment Showcase V2</span></div>
+  <nav id="sections"></nav>
+</header>
+
+<aside id="panel">
+  <section class="grp">
+    <h3>Circuito</h3>
+    <div id="circuits" class="seg"></div>
+  </section>
+  <section class="grp">
+    <h3>Cámara</h3>
+    <div id="cams" class="seg">
+      <button data-cam="close">Cerca</button><button data-cam="medium">Media</button><button data-cam="wide">Amplia</button>
+    </div>
+    <p class="hint">Arrastra para orbitar · rueda para zoom · botón derecho para desplazar</p>
+  </section>
+  <section class="grp">
+    <h3>Comparación</h3>
+    <div id="modes" class="seg">
+      <button data-mode="before">Antes</button><button data-mode="split">Dividido</button><button data-mode="after">Después</button>
+    </div>
+  </section>
+  <section class="grp">
+    <h3>Calidad</h3>
+    <div id="quality" class="seg">
+      <button data-q="high">Alta</button><button data-q="ultra">Ultra</button>
+    </div>
+  </section>
+  <section class="grp">
+    <h3>Funciones <small>coste estimado</small></h3>
+    <div id="features"></div>
+  </section>
+  <section class="grp" id="extra-grp" hidden>
+    <h3>Demostración</h3>
+    <div id="extra"></div>
+  </section>
+</aside>
+
+<aside id="stats">
+  <h3>Estadísticas <small>medidas en este navegador</small></h3>
+  <dl id="statlist"></dl>
+  <p id="caption" class="caption"></p>
+</aside>
+
+<div id="loading"><div><b>Construyendo escena…</b><span id="loading-msg"></span></div></div>
+<button id="ui-toggle" title="Ocultar interfaz (H)">◱</button>
+
+<script type="module" src="/concept-showcase/environment-v2/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+# Dependencias
+node_modules/
+
+# Versión empaquetada (se genera con: node tools/empaquetar.mjs)
+dist/
+
+# Resultados de pruebas y capturas
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+qa/
+
+# Salidas intermedias de Blender (se regeneran con tools/blender/*.sh;
+# lo que usa el juego está en game/assets/ y tools/modelos/)
+tools/blender/out/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Cachés y compilaciones
+.cache/
+.npm/
+.eslintcache
+.vite/
+
+# Perfiles y volcados
+profiles/
+*.cpuprofile
+*.heapprofile
+*.heapsnapshot
+*.trace.json
+
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Temporales y registros
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+*.log
+!docs/verificacion/*.log
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Notas internas del historial antiguo
+docs/historial/

@@ -1,0 +1,44 @@
+// FORMULA ULTIMATE — Diálogos de la historia: subtítulos de cine sobre la escena 3D, decisiones y su efecto.
+// La lógica vive en historia.js; aquí solo se muestra. Si el escenario 3D no carga, la escena se juega igual con fondo oscuro.
+import { CAST } from './historia.js';
+import { LUGARES } from '../escenario.js';
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+export function createDialogo({ api, sfx }) {
+  let el = null, st = null, tm = 0;
+  const self = { get abierto() { return !!st; }, get fondo() { return st ? { k: 'escena', coche: !!LUGARES[st.g.lugar]?.coche } : null; }, abrir, cerrar };
+  function montar() {
+    el = document.createElement('div'); el.id = 'dialogo'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    el.innerHTML = '<div class="dg-t"></div><button type="button" class="dg-skip">Saltar</button><div class="dg-box"><div class="dg-n"></div><p class="dg-l" aria-live="polite"></p><div class="dg-o"></div><span class="dg-sig" aria-hidden="true"></span></div>';
+    document.body.append(el);
+    el.addEventListener('click', (e) => { if (!st) return; const o = e.target.closest('[data-o]'); if (o) return elegir(+o.dataset.o); if (e.target.closest('.dg-skip')) return saltar(); avanzar(); });
+    addEventListener('keydown', (e) => { if (!st) return; const n = '123'.indexOf(e.key); if (st.fase === 'o' && n >= 0 && st.g.o[n]) { e.preventDefault(); e.stopImmediatePropagation(); elegir(n); } else if (['Enter', ' ', 'ArrowRight'].includes(e.key) && !e.target.closest?.('[data-o]')) { e.preventDefault(); e.stopImmediatePropagation(); avanzar(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); saltar(); } }, true);
+  }
+  const q = (s) => el.querySelector(s);
+  async function abrir(g, eq, resolver, fin) {
+    if (!el) montar(); const yo = st = { g, resolver, fin, i: -1, fase: 'carga', eq };
+    q('.dg-t').innerHTML = `<b>${esc(g.t)}</b>`; q('.dg-n').innerHTML = ''; q('.dg-l').textContent = ''; q('.dg-o').innerHTML = ''; el.className = 'on carga'; document.body.classList.add('en-escena'); el.style.setProperty('--eq', eq.equipo.c1);
+    const quienes = ['tu', ...new Set(g.l.map(l => l[0]).filter(k => k !== 'tu' && !CAST[k].voz))];
+    let ok = false; try { ok = await Promise.race([api.escena.poner({ lugar: g.lugar, equipo: eq.equipo, rivalEquipo: eq.rival, quienes, cabezas: Object.fromEntries(quienes.map(k => [k, CAST[k].cabeza])) }, !!LUGARES[g.lugar]?.coche), new Promise(r => setTimeout(() => r(false), 9000))]); } catch (e) { console.warn('[historia] escena 3D', e); }
+    if (st !== yo) return; el.className = 'on' + (ok ? '' : ' plano'); yo.fase = 'l'; avanzar();
+  }
+  function decir(k, texto, gesto, animo) {
+    const c = CAST[k]; q('.dg-n').innerHTML = `<b>${esc(k === 'tu' ? st.g.tu : c.nombre)}</b>${k === 'tu' ? '' : `<small>${esc(c.rol)}</small>`}`;
+    const p = q('.dg-l'); p.textContent = ''; el.classList.remove('lista'); st.txt = texto; let n = 0; clearInterval(tm);
+    const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches; tm = setInterval(() => { n = quieto ? texto.length : n + 2; p.textContent = texto.slice(0, n); if (n >= texto.length) completo(); }, 32);
+    api.escena.linea(k, gesto, animo || 0, Math.min(6, texto.length / 17));
+  }
+  function completo() { clearInterval(tm); tm = 0; q('.dg-l').textContent = st.txt; el.classList.add('lista'); if (st.fase === 'l' && st.i === st.g.l.length - 1) opciones(); }
+  function opciones() { st.fase = 'o'; q('.dg-o').innerHTML = st.g.o.map((o, i) => `<button type="button" data-o="${i}">${esc(o[0])}</button>`).join(''); el.classList.add('elige'); if (document.body.classList.contains('kbnav')) q('[data-o]').focus(); }
+  function avanzar() {
+    if (tm) return completo(); if (st.fase === 'l' && st.i < st.g.l.length - 1) { st.i++; decir(...st.g.l[st.i]); } else if (st.fase === 'r') cerrar();
+  }
+  function saltar() { if (st.fase === 'r') return cerrar(); if (st.fase !== 'l') return; st.i = st.g.l.length - 1; decir(...st.g.l[st.i]); completo(); }
+  function elegir(i) {
+    if (st.fase !== 'o') return; st.fase = 'r'; sfx('confirm'); const r = st.resolver(i); q('.dg-o').innerHTML = ''; el.classList.remove('elige'); if (!r) return cerrar();
+    const k = [...st.g.l].reverse().find(l => l[0] !== 'tu')?.[0] || 'tu'; decir(k, r.replica, 'reposo', r.efectos.filter(e => e[2]).length >= r.efectos.length / 2 ? .5 : 0);
+    q('.dg-o').innerHTML = `<div class="dg-fx">${r.efectos.filter(e => Math.abs(e[1]) >= .2).map(([n, v, b]) => `<i class="${b ? 'si' : 'no'}">${esc(n)} ${v > 0 ? '▲' : '▼'}</i>`).join('')}</div>`;
+  }
+  function cerrar() { if (!st) return; clearInterval(tm); tm = 0; const f = st.fin; st = null; el.className = ''; document.body.classList.remove('en-escena'); api.escena.quitar(); f?.(); }
+  return self;
+}
