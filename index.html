@@ -271,7 +271,7 @@
       <div class="opt"><span>Contacto entre coches<small>Con choques: se golpean, sin penalización · Con sanciones: los comisarios suman segundos · Fantasma: se atraviesan</small></span><div class="seg" data-set="collisions"><button data-v="libre">Con choques</button><button data-v="realista">Con sanciones</button><button data-v="fantasma">Fantasma</button></div></div>
       <div class="opt"><span>Daños<small>Reducido: afectan al coche sin obligar a abandonar</small></span><div class="seg" data-set="damage"><button data-v="off">Sin daños</button><button data-v="reducido">Reducido</button><button data-v="completo">Completo</button></div></div>
       <div class="opt"><span>Desgaste de neumáticos<small>Acelerado para que la estrategia cuente en carreras cortas</small></span><div class="seg" data-set="tyreWear"><button data-v="off">No</button><button data-v="x1">×1</button><button data-v="x3">×3</button><button data-v="real">Según distancia</button></div></div>
-      <div class="opt"><span>Clima<small>Variable: puede empezar a llover o secarse en carrera</small></span><div class="seg" data-set="weather"><button data-v="seco">Seco</button><button data-v="nublado">Nublado</button><button data-v="lluvia">Lluvia</button><button data-v="variable">Variable</button></div></div>
+      <div class="opt"><span>Clima<small>Según circuito: llueve con la frecuencia real de cada Gran Premio</small></span><div class="seg" data-set="weather"><button data-v="auto">Según circuito</button><button data-v="seco">Seco</button><button data-v="nublado">Nublado</button><button data-v="lluvia">Lluvia</button><button data-v="variable">Variable</button></div></div>
       <div class="opt"><span>Vuelta fantasma<small>Tu mejor vuelta te acompaña en Contrarreloj</small></span><div class="seg" data-set="ghostLap"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
     </div>
     <div class="sgroup" data-t="ayudas">
@@ -293,14 +293,15 @@
       <div class="opt"><span>Nivel de HUD<small>Cambia en carrera con la tecla H</small></span><div class="seg" data-set="hudLevel"><button data-v="esencial">Esencial</button><button data-v="competicion">Competición</button><button data-v="telemetria">Telemetría</button></div></div>
       <div class="opt"><span>Torre de posiciones<small>Automática alterna intervalo, líder y última vuelta · tecla T</small></span><div class="seg" data-set="towerMode"><button data-v="auto">Automática</button><button data-v="intervalo">Intervalo</button><button data-v="lider">Líder</button><button data-v="vuelta">Vuelta</button></div></div>
       <div class="opt"><span>Tiempo de vuelta<small>Junto al velocímetro, con la diferencia a tu mejor vuelta</small></span><div class="seg" data-set="lapHud"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
-      <div class="opt"><span>Subtítulos del relato<small>Franja pequeña que se borra sola</small></span><div class="seg" data-set="narrCaptions"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Mostrar los textos<small>Franja pequeña que se borra sola</small></span><div class="seg" data-set="narrCaptions"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
     </div>
     <div class="sgroup" data-t="sonido">
       <div class="opt"><span>General<small id="volTxt"></small></span><input type="range" id="setVol" min="0" max="1" step="0.05" value="0.8" aria-label="General"></div>
       <div class="opt"><span>Efectos<small id="sfxVolTxt"></small></span><input type="range" id="setSfxVol" min="0" max="1" step="0.05" value="0.9" aria-label="Efectos"></div>
       <div class="opt"><span>Música<small id="musicVolTxt"></small></span><input type="range" id="setMusicVol" min="0" max="1" step="0.05" value="0.7" aria-label="Música"></div>
-      <div class="opt"><span>Relato y radio<small id="narrVolTxt"></small></span><input type="range" id="setNarrVol" min="0" max="1" step="0.05" value="0.9" aria-label="Relato y radio"></div>
-      <div class="opt"><span>Relato de la carrera<small>Relator, comentarista e ingeniero</small></span><div class="seg" data-set="narrator"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Voz del relator<small>Apagada: solo quedan los textos</small></span><div class="seg" data-set="narrVoice"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
+      <div class="opt"><span>Volumen de la voz<small id="narrVolTxt"></small></span><input type="range" id="setNarrVol" min="0" max="1" step="0.05" value="0.9" aria-label="Relato y radio"></div>
+      <div class="opt"><span>Mensajes de la carrera<small>Textos del relator y del ingeniero en pantalla</small></span><div class="seg" data-set="narrator"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
       <div class="opt"><span>Música en los menús</span><div class="seg" data-set="music"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
     </div>
     <div class="sgroup" data-t="mando">
@@ -324,7 +325,7 @@
       <div class="krow"><span><kbd>W</kbd><kbd>↑</kbd></span>Acelerar</div>
       <div class="krow"><span><kbd>S</kbd><kbd>↓</kbd></span>Frenar · parado: marcha atrás</div>
       <div class="krow"><span><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd></span>Girar</div>
-      <div class="krow hl"><span><kbd>W</kbd><kbd>W</kbd></span>Doble toque: Overtake (energía)</div>
+      <div class="krow hl"><span><kbd>W</kbd><kbd>W</kbd></span>Doble toque: Overtake / Boost (batería)</div>
       <div class="krow"><span><kbd>H</kbd></span>Cambiar nivel de HUD</div>
       <div class="krow"><span><kbd>T</kbd></span>Cambiar columna de la torre</div>
       <div class="krow"><span><kbd>C</kbd></span>Cambiar cámara</div>
@@ -351,7 +352,7 @@
     </div>
     <div class="cgroup rules">
       <h3>Sistemas de competición</h3>
-      <div class="rule"><b>Overtake (reglamento 2026)</b>Único sistema de empuje. Hay un punto de detección antes de la última curva (línea naranja en el mapa): si pasas por él a menos de 1 s del coche de delante, recibes una carga de energía eléctrica extra para la vuelta siguiente. Doble toque al acelerador para activarlo o pausarlo y repartirla; solo se gasta acelerando y la que no uses se pierde. No hay Overtake en la primera vuelta.</div>
+      <div class="rule"><b>Overtake y batería (reglamento FIA 2026)</b>Un solo botón: doble toque al acelerador para activar o pausar. La batería dura toda la carrera, se gasta acelerando y se recarga al frenar o levantar el pie. <b>Overtake</b> (potencia completa y batería llena): lo tienes si pasas la detección, antes de la última curva (raya roja en el mapa), a menos de 1 s del coche de delante; vale desde la salida de esa curva y durante la vuelta siguiente. Se habilita al final de la primera vuelta y se quita con pista mojada o con la carrera neutralizada; en clasificación es libre. <b>Boost</b> (la mitad de potencia, gasta menos): el resto del tiempo, en cualquier punto, para atacar o defenderte.</div>
       <div class="rule"><b>Rebufo y límites de pista</b>A menos de 55 m tras un rival recibes rebufo con indicador contextual. Salir con las 4 ruedas suma +1 s de penalización.</div>
     </div>
   </div>
