@@ -64,7 +64,7 @@ Las tipografías se cargan de Google Fonts. Sin internet, el juego usa las del s
 | Columna de la torre | T | — |
 | Pausa | Esc | Start |
 
-En pantalla táctil, el pulgar izquierdo se desliza para girar y el derecho acelera o frena. La pantalla **Controles** del juego trae el detalle.
+En pantalla táctil, el pulgar izquierdo gira con los botones ◀ ▶ y el derecho acelera o frena (en Ajustes se puede cambiar a girar deslizando). La pantalla **Controles** del juego trae el detalle.
 
 ## Empaquetar
 
