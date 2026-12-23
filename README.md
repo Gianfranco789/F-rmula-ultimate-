@@ -1,5 +1,2 @@
-# Fórmula Ultimate
-
-Juego de monoplazas arcade-simulación hecho con Godot 4.5 (export web).
-
-Para jugar en el iPhone en pantalla completa: abre la página en Safari → Compartir → **Agregar a pantalla de inicio**, y entra desde el ícono.
+Versión web de Formula Ultimate, generada con `npm run build` desde la rama `main`.
+La web anterior está guardada en la rama `web-anterior`.

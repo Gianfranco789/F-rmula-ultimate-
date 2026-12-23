@@ -1,0 +1,1 @@
+var o=null,m=null;var d=()=>m||=(async()=>{try{let e=new Image;e.src="assets/sponsors/vallas.webp",await e.decode(),o=e}catch{m=null}})();function I(e,a,s,n,r,t){if(!o)return!1;a=(a%12+12)%12;let l=a%4*512,c=(a>>2)*128,i=Math.min(r/512,t/128),p=512*i,u=128*i;return e.drawImage(o,l+3,c+3,2,2,s,n,r,t),e.drawImage(o,l,c,512,128,s+(r-p)/2,n+(t-u)/2,p,u),!0}export{d as a,I as b};
