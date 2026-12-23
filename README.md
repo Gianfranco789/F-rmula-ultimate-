@@ -10,7 +10,8 @@ Juego de carreras de monoplazas en 3D para el navegador, en español. Está hech
 - Categorías F1 y F2, con 11 equipos cada una.
 - Carrera rápida, clasificación, campeonato y modo historia.
 - Garaje para cambiar colores, diseño y mejoras del coche.
-- Boxes, clima, desgaste de neumáticos, daños y límites de pista.
+- Boxes, desgaste de neumáticos, daños y límites de pista. La lluvia sale con la frecuencia real de cada Gran Premio.
+- Overtake según el reglamento FIA 2026 (art. B7.2), con una batería que se recarga al frenar; sin Overtake, el mismo botón da el Boost.
 - Teclado, mando y pantalla táctil en horizontal.
 
 **Carrera en línea:** necesita el canal de salas de la plataforma donde se publicó el juego. Al ejecutarlo en local no está disponible.
@@ -54,7 +55,7 @@ Las tipografías se cargan de Google Fonts. Sin internet, el juego usa las del s
 | Acelerar | W o ↑ | RT |
 | Frenar; parado, marcha atrás | S o ↓ | LT |
 | Girar | A y D o ← y → | Stick izquierdo |
-| Overtake | Doble toque de W | Doble toque de RT |
+| Overtake / Boost | Doble toque de W | Doble toque de RT |
 | Cambiar cámara | C | Y |
 | Mirar atrás | B (mantener) | — |
 | Pedir parada en boxes | P | — |

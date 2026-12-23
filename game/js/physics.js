@@ -50,7 +50,9 @@ const PHYS_F1 = {
   tow: 0.34,          // reducción máxima de resistencia a rebufo
   otPower: 0.14,      // +14 % de potencia en modo adelantamiento
   otDuration: 6,      // s a fondo con la carga de Overtake (≈ 0,5 MJ extra)
-  otGap: 1.0,         // s al coche de delante para poder activarlo
+  otGap: 1.0,         // s al coche de delante en la detección (la FIA fija el valor en cada carrera; 1 s es el nominal)
+  otBoost: 0.5, otBoostUse: 0.55,   // sin Overtake habilitado: fracción de potencia extra y de gasto
+  otRegen: 0.085,     // recarga de la batería por segundo a freno pleno (levantando el pie, un 30 %)
   // motor: velocidad tope de cada marcha (m/s), régimen máximo, curva de par y turbo
   gears: [0, 25, 37, 49, 60.5, 71.5, 82, 92.5, 104], rpmMax: 12200, rpmIdle: 4200,
   pk0: 0.38, pk1: 0.74,             // potencia relativa = pk0 + pk1·(rpm/máx), tope 1: curva llena por la asistencia eléctrica
@@ -62,7 +64,8 @@ const PHYS_F1 = {
 };
 const PHYS_F2 = {
   ...PHYS_F1,
-  id: 'F2', statRef: 86, statBase: 1.0886, mass: 795, power: 588, engineCap: 10.8, vmax: 95, vLimiter: 93,
+  id: 'F2', statRef: 86, statBase: 1.0886, statK: 0.11,   // mismo chasis, motor y goma para todos: los equipos casi no se distinguen
+  mass: 795, power: 588, engineCap: 10.8, vmax: 95, vLimiter: 93,
   drag: 0.00093, dragOpen: 0.00093, brakeBase: 15.2, brakeAero: 0.0024, brakePedal: 1.18,
   mu: 1.535, mu0: 1.706, kDown: 0.00231, downOpen: 1, aeroFront: 0.42,
   wheelBase: 3.135, cgFront: 1.74, cgHeight: 0.3, length: 5.22, yawK2: 1.22,
@@ -150,8 +153,8 @@ export class CarPhysics {
     this.steeringTorque = 0;   // par real de dirección (Nm) — autoalineación + pianos
     this.throttle = 0; this.brake = 0;
     // modo adelantamiento (energía eléctrica): único sistema de empuje del juego
-    this.overtakeAvailable = false; this.overtakeActive = false; this.overtakeEnergy = 0; this.overtakeTimer = 0; this.overtakeDrainRate = 0;
-    this.otArmed = false; this.otK = undefined; this.otGapAtDetect = Infinity;
+    this.overtakeAvailable = false; this.overtakeActive = false; this.overtakeEnergy = 1; this.overtakeTimer = 0; this.overtakeDrainRate = 0;
+    this.otArmed = this.otNext = this.otNeutral = this.otLow = false; this.otPow = 0; this.otK = undefined; this.otGapAtDetect = Infinity;
     this.gapAhead = Infinity; this.carAhead = null;
     // límites de pista
     this.penalty = 0; this.trackLimits = 0; this.offLimits = false;
@@ -516,39 +519,48 @@ export class CarPhysics {
     this.wake += (wake * clamp((speed - 25) / 35, 0, 1) - this.wake) * Math.min(1, dt * 6);
     this.gapAhead = ahead && gapS < N / 2 ? gapS * t.ds / Math.max(speed, 15) : Infinity;
 
-    // ---------- modo Overtake (reglamento 2026) ----------
-    // Un único punto de detección antes de la última curva: si el coche pasa por él a menos de 1 s del de delante,
-    // se habilita Overtake con una carga nueva de energía eléctrica extra (0,5 MJ) usable hasta la siguiente detección.
-    // No hay Overtake en la 1.ª vuelta (la detección al final de la vuelta 1 lo habilita para la 2.ª). La energía no
-    // usada se pierde. Doble toque = activar/desactivar para repartir la carga; solo se gasta acelerando.
-    const otDur = P.otDuration * (this.statOtEff || 1);
-    const canOT = raceTime > 2 && !this.finished && !this.timedSession;
-    const det = t.otDetect ?? Math.round(N * .9);
-    const kDet = Math.floor((this.progress - det) / N);
-    if (this.otK === undefined) this.otK = kDet;
+    // ---------- Overtake: una sola batería y un solo botón ----------
+    // Reglamento deportivo FIA F1 2026, art. B7.2:
+    //  · carrera: se habilita cuando el líder pasa por primera vez la Línea de Detección; desde la Línea de Activación lo
+    //    puede usar quien cruzó la detección a menos del margen (otGap) del de delante, y le dura hasta que vuelva a cruzar
+    //    la activación habiendo pasado la detección a más de ese margen (B7.2.3 c). Añade energía extra (C5.2.10 iii).
+    //  · clasificación y entrenamientos: activado siempre (B7.2.3 b)
+    //  · baja adherencia y neutralización: deshabilitado (B7.2.2 c y d)
+    // La batería dura toda la carrera: se gasta con el botón y se recarga frenando o levantando el pie. Sin Overtake habilitado
+    // el mismo botón es el «Boost» del reglamento: despliegue normal, más suave, en cualquier punto y mientras quede carga.
+    const otDur = P.otDuration * (this.statOtEff || 1), started = raceTime > 2 && !this.finished;
+    const low = this.otLow = !!this.weather && this.weather.wet > .2, otOn = started && !low && !this.otNeutral;
+    const det = t.otDetect ?? Math.round(N * .9), act = t.otActiva ?? det + Math.round(60 / t.ds);
+    const kDet = Math.floor((this.progress - det) / N), kAct = Math.floor((this.progress - act) / N);
+    if (this.otK === undefined) { this.otK = kDet; this.otKA = kAct; }
     if (kDet > this.otK) {
-      this.otK = kDet;
-      if (this.lap >= 1 && canOT) {
-        const was = this.otArmed;
-        this.otGapAtDetect = this.gapAhead;
-        this.otArmed = !!this.carAhead && this.gapAhead < P.otGap;
-        this.overtakeEnergy = this.otArmed ? 1 : 0;
-        if (!this.otArmed) this.overtakeActive = false;
-        if (this.otArmed) this.events.push({ type: 'otHabilitado', gap: this.gapAhead });
+      this.otK = kDet; this.otGapAtDetect = this.gapAhead;
+      this.otNext = this.lap >= 1 && otOn && !this.timedSession && !!this.carAhead && this.gapAhead < P.otGap;
+    }
+    if (kAct > this.otKA) {
+      this.otKA = kAct;
+      if (!this.timedSession && this.lap >= 1 && otOn) {
+        const was = this.otArmed; this.otArmed = !!this.otNext; this.otNext = false;
+        if (this.otArmed) { this.overtakeEnergy = 1; this.events.push({ type: 'otHabilitado', gap: this.otGapAtDetect }); }
         else if (was) this.events.push({ type: 'otPerdido' });
       }
     }
-    if (!canOT) { this.otArmed = false; this.overtakeActive = false; this.overtakeEnergy = 0; }
-    const hasCharge = this.otArmed && this.overtakeEnergy > .02 && this.lap >= 2;   // nunca en la 1.ª vuelta
+    if (!otOn) { this.otArmed = this.otNext = false; } else if (this.timedSession) this.otArmed = true;
+    if (!started || this.otNeutral || this.inPit) this.overtakeActive = false;
+    const hasCharge = started && !this.otNeutral && !this.inPit && this.overtakeEnergy > (this.overtakeActive ? 0 : .04);
     const wantOn = input.ai ? !!input.otWant : (input.overtake ? !this.overtakeActive : this.overtakeActive);
-    if (wantOn && hasCharge && !this.overtakeActive) { this.overtakeActive = true; this.events.push({ type: 'adelantamientoModo' }); }
+    if (wantOn && hasCharge && !this.overtakeActive) { this.overtakeActive = true; this.events.push({ type: 'adelantamientoModo', boost: !this.otArmed }); }
     else if (!wantOn || !hasCharge) this.overtakeActive = false;
+    this.otPow = P.otPower * (this.otArmed ? 1 : low ? P.otBoost * .5 : P.otBoost);
     if (this.overtakeActive) {
-      const use = Math.max(.15, this.throttle) / otDur;   // el gasto sigue al acelerador (mínimo de servicio)
+      const use = Math.max(.15, this.throttle) / otDur * (this.otArmed ? 1 : P.otBoostUse);   // el gasto sigue al acelerador (mínimo de servicio)
       this.overtakeEnergy = Math.max(0, this.overtakeEnergy - use * dt);
       this.overtakeDrainRate = use;
-      if (this.overtakeEnergy <= 0) { this.overtakeActive = false; this.otArmed = false; this.otSpent = this.otK; this.events.push({ type: 'otAgotado' }); }
-    } else this.overtakeDrainRate = 0;
+      if (this.overtakeEnergy <= 0) { this.overtakeActive = false; this.events.push({ type: 'otAgotado' }); }
+    } else {
+      this.overtakeDrainRate = 0;
+      if (started && this.v > 14) this.overtakeEnergy = Math.min(1, this.overtakeEnergy + (this.brake > .05 ? P.otRegen * this.brake : this.throttle < .1 ? P.otRegen * .3 : 0) * dt);
+    }
     this.overtakeAvailable = hasCharge && !this.overtakeActive;
     this.overtakeTimer = this.overtakeEnergy * otDur;
 
@@ -556,7 +568,7 @@ export class CarPhysics {
     const sp0 = Math.max(0, this.v);
     // la potencia eléctrica extra pesa más a alta velocidad (en 2026 el Overtake mantiene el despliegue del MGU-K
     // hasta velocidades mucho más altas que el modo normal, que se recorta)
-    const otMul = this.overtakeActive ? 1 + P.otPower * clamp((sp0 - 25) / 45, .35, 1.25) : 1;
+    const otMul = this.overtakeActive ? 1 + this.otPow * clamp((sp0 - 25) / 45, .35, 1.25) : 1;
     const massK = this.massK = P.mass / (P.mass + this.fuel);        // el combustible pesa: recorta empuje y carga específicos
     const D = this.damage;
     // turbo: la presión tarda en llegar (en F1 la parte eléctrica rellena casi todo el hueco; en F2 se nota mucho)
@@ -565,7 +577,7 @@ export class CarPhysics {
     this.boost += (spool - this.boost) * Math.min(1, dt / (spool > this.boost ? P.turboUp / Math.max(.45, rpmN) : .12));
     const curve = Math.min(1, P.pk0 + P.pk1 * rpmN) * (1 - P.turboLag * (1 - Math.min(1, this.boost)));
     const power = P.power * this.statPower * otMul * massK * curve;
-    const vLim = P.vLimiter + (this.overtakeActive ? 4 : 0);
+    const vLim = P.vLimiter + (this.overtakeActive && this.otArmed ? 4 : 0);
     let aEng = Math.min(P.engineCap, power / Math.max(sp0, 4)) * this.throttle;
     if (sp0 > vLim - 3) aEng *= clamp((vLim - sp0) / 3, 0, 1);
     if (this.retired) aEng = 0;

@@ -39,10 +39,19 @@ const lum = c => .2126 * c.r + .7152 * c.g + .0722 * c.b;
 let NADA = null; const nada = () => { if (!NADA) { NADA = new THREE.DataTexture(new Uint8Array(4), 1, 1); NADA.needsUpdate = true; NADA.userData.shared = true; } return NADA; };
 const CACHE = new Map();
 // lienzo con los logotipos del equipo ya deformados para que se lean rectos sobre el cuerpo
-export function logosMono(team, mec = false) {
+// monos de todos los equipos de una carrera, hechos durante la carga: dibujarlos la primera vez que un rival se acerca (y otra
+// vez cada vez que salían de la memoria corta) trababa la carrera. Los rivales van a menor resolución que el equipo propio.
+const CARRERA = new Map();
+export async function monosCarrera(teams, propio, pausa) {
+  soltarMonos(); if (!IMG) return; const q = getQuality(), S = q === 'baja' ? 256 : q === 'media' ? 512 : 1024;
+  for (const t of new Set(teams)) { if (CARRERA.has(t.id)) continue; const x = logosMono(t, false, t.id === propio?.id ? S * (S < 1024 ? 2 : 1) : S); CARRERA.set(t.id, x); if (pausa) await pausa(x); }
+}
+export function soltarMonos() { const L = [...CARRERA.values()]; CARRERA.clear(); for (const t of L) if (t !== NADA) t.dispose(); }
+export function logosMono(team, mec = false, forzar = 0) {
+  if (!forzar && !mec && team && CARRERA.has(team.id)) return CARRERA.get(team.id);
   const L = TABLA[team?.id]; if (!L || !IMG) return nada();
-  const low = getQuality() === 'baja', S = low ? 512 : 1024, key = [team.id, team.c1, team.c2, mec ? 1 : 0, S].join(); let t = CACHE.get(key);
-  if (t) { CACHE.delete(key); CACHE.set(key, t); return t; }
+  const low = getQuality() === 'baja', S = forzar || (low ? 512 : 1024), key = [team.id, team.c1, team.c2, mec ? 1 : 0, S].join(); let t = CACHE.get(key);
+  if (t && !forzar) { CACHE.delete(key); CACHE.set(key, t); return t; }
   const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d', { willReadFrequently: true }), c1 = new THREE.Color(team.c1 || '#c8c8c8'), c2 = new THREE.Color(team.c2 || '#222'), tmp = document.createElement('canvas'), q = tmp.getContext('2d', { willReadFrequently: true });
   for (const h of GUIA) {
     const z = ZONA[h.n === 'casco' ? 'casco' : 'traje'], X = u => (u - z.r[0]) / z.r[2] * S, Y = v => (z.y[0] + (v - z.r[1]) / z.r[3] * (z.y[1] - z.y[0])) * S;
@@ -63,6 +72,7 @@ export function logosMono(team, mec = false) {
     g.putImageData(out, x0, y0);
   }
   t = new THREE.CanvasTexture(c); t.flipY = false; t.premultiplyAlpha = true; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = low ? 1 : 4; t.userData.shared = true;
+  if (forzar) return t;
   CACHE.set(key, t); while (CACHE.size > (low ? 3 : 6)) { const [k, v] = CACHE.entries().next().value; CACHE.delete(k); v.dispose(); }   // si alguien aún la usa, se vuelve a subir sola
   return t;
 }

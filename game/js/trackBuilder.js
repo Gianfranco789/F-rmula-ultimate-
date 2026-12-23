@@ -203,16 +203,16 @@ export function buildTrack(def, quality = 'alta', opts = {}) {
   const groundY = box.min.y - 0.35;
 
   // punto de detección de Overtake (reglamento 2026: uno solo, antes de la última curva)
-  let otDetect = Math.round(N * .9);
+  let otDetect = Math.round(N * .9), otActiva = otDetect + Math.round(60 / ds);   // activación: al salir de esa curva (puede pasar de N)
   for (let i = N - 1; i > N * .5; i--) {
     if (Math.abs(ks[i]) > .006) {
       let e = i; while (e > N * .45 && Math.abs(ks[e - 1]) > .003) e--;
-      otDetect = Math.max(Math.round(N * .45), e - Math.round(40 / ds));
+      otDetect = Math.max(Math.round(N * .45), e - Math.round(40 / ds)); otActiva = i + Math.round(25 / ds);
       break;
     }
   }
   const track = {
-    def, curve, N, ds, length, pts, tan, side, dist, curv: ks, slope, width, half, halfAt, bank, tilt, yAt: (i, lat) => pts[i].y + tilt(i, lat), otDetect,
+    def, curve, N, ds, length, pts, tan, side, dist, curv: ks, slope, width, half, halfAt, bank, tilt, yAt: (i, lat) => pts[i].y + tilt(i, lat), otDetect, otActiva,
     line: lineS, speed, wallL, wallR, kerbL, kerbR, nearest, box, groundY, urbano, medL, medR,
     group: new THREE.Group(), startLights: [], animated: [], startIndex: 0
   };

@@ -12,7 +12,7 @@ export class Narrator {
   // usa la voz del sistema en español y, sin ella, solo el subtítulo. Una única cola: nunca se solapan dos frases, y una
   // frase importante (prio 2) corta la que suena con un fundido corto.
   constructor(el) {
-    this.el = el; this.enabled = true; this.captionsOn = true; this.volume = .8; this.queue = []; this.busy = false; this.hideT = null; this.nextT = null;
+    this.el = el; this.enabled = true; this.captionsOn = true; this.voz = true; this.volume = .8; this.queue = []; this.busy = false; this.hideT = null; this.nextT = null;
     this.gen = 0; this.onDuck = null; this.spoken = 0; this.captions = 0; this.played = 0; this.audio = null; this.idleAt = 0;
     this.lista = new Set(VOZ_LISTA); this.buf = new Map(); this.live = []; this.bus = null;
     let synth = null;
@@ -42,7 +42,7 @@ export class Narrator {
     this.buf.set(id, pr); while (this.buf.size > LRU_MAX) this.buf.delete(this.buf.keys().next().value);
     return pr;
   }
-  preload(ids) { if (this.enabled) for (const id of ids) this.load(id); }
+  preload(ids) { if (this.enabled && this.voz) for (const id of ids) this.load(id); }
   // cadena de retransmisión: recorte de graves, presencia y compresión; la radio del ingeniero va con banda estrecha
   chain() {
     const a = this.audio, c = a.ctx; if (this.bus) return this.bus; const f = (type, fr, g, q) => { const n = c.createBiquadFilter(); n.type = type; n.frequency.value = fr; if (g) n.gain.value = g; if (q) n.Q.value = q; return n; };
@@ -59,7 +59,7 @@ export class Narrator {
     else if (this.queue.length > 1 && prio === 0) return false;     // no acumular comentarios de ambiente
     // cola llena: se sacrifica la frase menos importante, no la que lleva más tiempo esperando
     if (this.queue.length > 4) { let k = 0; this.queue.forEach((x, i) => { if (x.prio < this.queue[k].prio) k = i; }); if (this.queue[k].prio > prio) return false; this.queue.splice(k, 1); }
-    if (o.clips) for (const id of o.clips) this.load(id);
+    if (o.clips && this.voz) for (const id of o.clips) this.load(id);
     this.queue.push({ text, prio, ...o, exp: performance.now() + (o.ttl || 60) * 1000 });
     if (!this.busy) this.next();
     return true;
@@ -71,7 +71,7 @@ export class Narrator {
     if (!it || !this.enabled) { this.busy = false; this.idleAt = performance.now(); this._duck(false); this.hide(1200); return; }
     this.busy = true;
     const g = ++this.gen, ctx = this.audio?.ctx;
-    if (it.clips?.length && ctx?.state === 'running' && it.clips.every(id => this.lista.has(id))) {
+    if (this.voz && it.clips?.length && ctx?.state === 'running' && it.clips.every(id => this.lista.has(id))) {
       // si la red tarda más de 0,7 s, la frase ha perdido su momento: sale por la vía de reserva
       Promise.race([Promise.all(it.clips.map(id => this.load(id))), new Promise(r => setTimeout(r, 700))]).then(bs => { if (g !== this.gen) return; if (bs && bs.every(Boolean)) this.playClips(it, bs, g); else this.speak(it, g); });
       return;
@@ -88,7 +88,7 @@ export class Narrator {
     const text = it.text; this.caption(text, it.who); this.captions++;
     const dur = 900 + text.length * 62;
     const go = () => { if (g !== this.gen) return; this.nextT = setTimeout(() => { if (g === this.gen) this.next(); }, 220); };
-    if (this.hasVoice) {
+    if (this.voz && this.hasVoice) {
       try {
         const u = new SpeechSynthesisUtterance(text);
         u.voice = this.voice; u.lang = this.voice.lang; u.rate = it.who === 'comentarista' ? 1.03 : 1.12; u.pitch = it.who === 'comentarista' ? .92 : it.who === 'ingeniero' ? .85 : 1.04; u.volume = Math.max(0, Math.min(1, this.volume));

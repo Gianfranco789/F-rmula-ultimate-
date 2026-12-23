@@ -97,7 +97,7 @@ export class AIDriver {
     this.mistake = null; this.mistakeTimer = 8 + this.rand() * 16 * (0.5 + skill);
     this.slowTimer = 0; this.recover = 0; this.recoverDir = 0;
     this.react = 0.12 + this.rand() * 0.25 * (1.25 - skill);
-    this.prof = null;
+    this.prof = null; this.gestion = .035; this.ges = 0; this.push = false;
     this.otPlan = .45 + this.rand() * .4;
     // carácter: agresividad en ataque y defensa (0.3 prudente … 1 muy agresivo) y temple bajo presión
     this.aggr = .3 + this.rand() * .7;
@@ -303,6 +303,14 @@ export class AIDriver {
       const q = c.P.kDown * vt * vt * c.statAero; vt *= 1 - .6 * c.wake * c.P.dirtyAir * q / (G + q);
     }
     if (blue && Math.abs(P.kap[ip]) < .004) vt *= .93;
+    // gestión de carrera: con aire delante y margen atrás se administran gomas y batería, como en una carrera real; con alguien
+    // cerca (delante o detrás) o en la última vuelta se va a fondo. Vale igual para todos, sin mirar quién es la persona.
+    if ((this.gesT = (this.gesT || 0) - dt) < 0) {
+      this.gesT = .5; let b = Infinity; const me = c.progress + c.frac;
+      if (this.gestion && !this.push && !c.timedSession && c.lap >= 1 && c.gapAhead > 1.2) for (const o of cars) if (o !== c && !o.finished && !o.inPit) { const d = (me - o.progress - o.frac) * ds; if (d > 0 && d < b) b = d; }
+      const g = b < Infinity ? clamp((b / Math.max(30, v) - .8) / 1.2, 0, 1) : 0; this.ges = (this.ges || 0) + (g - (this.ges || 0)) * .25;
+    }
+    if (this.ges > .01) vt *= 1 - this.gestion * this.ges;
     if (this.vsc) vt = Math.min(vt * .6, 53);
     // se está yendo abierto en curva: levantar para cerrar la trazada antes de salirse
     const outErr = -(c.lat - tLat) * Math.sign(P.kap[ic]);
@@ -397,11 +405,12 @@ export class AIDriver {
     // Overtake 2026: con carga habilitada, la IA lo enciende para atacar en rectas y salidas de curva y lo apaga
     // en frenadas y curvas lentas para repartir la energía; si ya no hay nadie a tiro la reserva para la recta de meta
     out.otWant = false;
-    if ((c.overtakeAvailable || c.overtakeActive) && v > 22 && out.brake < .05) {
+    // la IA solo gasta con el Overtake habilitado; el Boost libre de la batería queda como herramienta de quien juega
+    if (c.otArmed && (c.overtakeAvailable || c.overtakeActive) && v > 22 && out.brake < .05) {
       const straight = Math.abs(P.ck[c.index]) < .03;
       const exitPush = vt > v + 6;
       const attack = ahead && aheadS < 60 && (closing > -3 || tgt);
-      if ((straight || exitPush) && out.throttle > .85 && (attack || (c.overtakeActive && c.gapAhead < this.otPlan * 1.5))) out.otWant = true;
+      if ((straight || exitPush) && out.throttle > .85 && (attack || c.timedSession || (c.overtakeActive && c.gapAhead < this.otPlan * 1.5))) out.otWant = true;
     }
 
     // ---------- atascos: marcha atrás y reorientación ----------

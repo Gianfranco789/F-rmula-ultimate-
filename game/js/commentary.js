@@ -94,8 +94,8 @@ export function createDirector({ narr, getRace, gap }) {
       S.close = ga > 0 && ga < .9 && !p.inPit ? S.close + h : 0; S.press = gb > 0 && gb < .8 && !be?.phys.inPit ? S.press + h : 0;
       if (S.close > 2.2 && r.time > 12 && cool('bat', 17)) { S.nb = (S.nb || 0) + 1; if (S.nb % 3 === 2) radio('ing_ataca'); else say('batalla', S.nb % 4 === 3 ? 'comentarista' : 'relator', { rival: ah, car: me }, 1, { ttl: 2.5 }) || radio('ing_ataca'); }
       else if (S.press > 2.4 && r.time > 12 && cool('def', 19)) { S.nd = (S.nd || 0) + 1; if (S.nd % 3 === 2) radio('ing_defiende', be?.phys.overtakeAvailable ? {} : { not: /tiene Overtake/ }); else say('defiende', 'relator', { rival: be, car: me }, 1, { ttl: 2.5 }); }
-      if (p.overtakeActive && !S.ot && cool('ot', 28)) say('overtake', 'relator', {}, 1, { ttl: 1.6 }); S.ot = !!p.overtakeActive;
-      const oR = !!be?.phys.overtakeActive && gb < 1.4; if (oR && !S.otR && cool('otr', 30)) say('overtake_rival', 'relator', {}, 1, { ttl: 1.6 }); S.otR = oR;
+      if (p.overtakeActive && p.otArmed && !S.ot && cool('ot', 28)) say('overtake', 'relator', {}, 1, { ttl: 1.6 }); S.ot = !!p.overtakeActive;
+      const oR = !!be?.phys.otArmed && !!be?.phys.overtakeActive && gb < 1.4; if (oR && !S.otR && cool('otr', 30)) say('overtake_rival', 'relator', {}, 1, { ttl: 1.6 }); S.otR = oR;
       S.slip = (p.slipstream || 0) > .5 && p.v > 60 ? S.slip + h : 0; if (S.slip > 1 && cool('slip', 48)) say('rebufo', 'relator', {}, 0);
       // ---- gomas, clima y neutralización ----
       const w = p.tyre?.wear || 0; if (w < S.wear - .2) S.wear = 0; if (w > .72 && S.wear < .72) { S.wear = w; say('gomas'); radio('ing_gomas', { has: /parar|alto|cayendo/i }); } else if (w > .45 && S.wear < .45) { S.wear = w; tec('gomas'); }

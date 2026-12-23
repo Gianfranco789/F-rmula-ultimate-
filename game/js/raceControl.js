@@ -2,6 +2,7 @@
 // comisarios (salida falsa, colisiones, exceso en boxes, banderas azules), coche de seguridad virtual y protección en
 // modo sin contacto. Sin DOM: habla con la interfaz a través de `ui` (banner, toast, say), que puede faltar.
 import { createWeather } from './weather.js';
+import { climaSegunCircuito } from './lluvia.js';
 import { wearScale, bestCompound, COMPOUNDS } from './tyres.js';
 import { hasPit, enterPit, PitControl, pitLoss, planStrategy, pitDecision } from './pit.js';
 import { tyreRule, tyreRuleMet, RACE_PENALTIES, PIT_RULE_PENALTY } from './modes/rules.js';
@@ -19,7 +20,7 @@ export function simSettings(s = {}) {
     collisions: pick(s.collisions, ['libre', 'realista', 'fantasma'], 'libre'),
     damage: pick(s.damage, ['off', 'reducido', 'completo'], 'reducido'),
     tyreWear: pick(s.tyreWear, ['off', 'x1', 'x3', 'real'], 'x3'),
-    weather: pick(s.weather, ['seco', 'nublado', 'lluvia', 'variable'], 'seco'),
+    weather: pick(s.weather, ['auto', 'seco', 'nublado', 'lluvia', 'variable'], 'seco'),
     ghostLap: s.ghostLap !== false,
     startCompound: s.startCompound in COMPOUNDS ? s.startCompound : 'auto'
   };
@@ -30,7 +31,8 @@ export function createRaceSetup({ settings, track, def, laps, category = 'F1', k
   const km = track.length / 1000, raceKm = laps * km, pct = timed || timeTrial ? 0 : laps / Math.max(1, fullLaps);
   let lapT = 0; for (let i = 0; i < track.N; i++) lapT += track.ds / Math.max(12, track.speed[i]);
   lapT *= category === 'F2' ? 1.17 : 1.02;
-  const wx = createWeather({ mode: weather || S.weather, duration: timed ? 900 : timeTrial ? 1200 : laps * lapT, hora: def.hora }, seed);
+  let modo = weather || S.weather; if (modo === 'auto') modo = timeTrial ? 'seco' : climaSegunCircuito(def.id, seed);
+  const wx = createWeather({ mode: modo, duration: timed ? 900 : timeTrial ? 1200 : laps * lapT, hora: def.hora }, seed);
   const free = timed || timeTrial;                       // vueltas rápidas: poca gasolina y goma sin desgaste relevante
   const scale = free ? (S.tyreWear === 'off' ? 0 : .5) : wearScale(S.tyreWear, raceKm);
   const pit = hasPit(track), wet0 = wx.wet > .12;
@@ -85,6 +87,7 @@ export class RaceControl {
     const d = dt * 12; this.t += d;
     if (!r.timed) this.pits();
     this.protect(d);
+    for (const c of r.cars) { c.phys.otNeutral = !!r.vsc; if (c.ai) c.ai.push = c.phys.lap >= this.setup.laps; }   // neutralización: sin Overtake (B7.2.2 c)
     if (!r.timed && !r.timeTrial) { this.vsc(d); this.blue(d); this.ruleNotice(); }
   }
   pits() {

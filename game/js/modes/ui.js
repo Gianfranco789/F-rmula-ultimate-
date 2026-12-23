@@ -1,6 +1,7 @@
 // FORMULA ULTIMATE — Interfaz de los modos: Modo historia, Campeonato, Clasificación y Carrera.
 // Pantalla única #modes (cabecera, pestañas y cuerpo) renderizada desde los datos puros; las sesiones se
 // disputan con el motor real (startRace({ event })) y sus resultados vuelven a la temporada y se guardan.
+import { LLUVIA, nivelLluvia } from '../lluvia.js';
 import { TRACKS, TEAMS, lapsForDistance } from '../tracks.js';
 import { LENGTHS, CATEGORY, pointsFor, buildCalendar } from './rules.js';
 import { sessionGrid, simulateSession, driverStandings, teamStandings, currentEvent, nextSession, eventEntries } from './season.js';
@@ -135,11 +136,12 @@ export function trackPicker(cur) {
 function drawMaps() { for (const cv of document.querySelectorAll('#modeBody canvas[data-map]')) { const d = TRACKS[+cv.dataset.map]; if (d && api.drawTrackMap) api.drawTrackMap(cv, d, 120, 70); } }
 const afterRender = () => requestAnimationFrame(() => { drawMaps(); document.querySelector('#modeBody .m-track.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); });
 const HORA_TXT = { dia: 'De día', atardecer: 'Atardecer', crepusculo: 'Crepúsculo', noche: 'De noche' };
+const lluviaTxt = (id) => { const x = LLUVIA[id]; return x ? `${nivelLluvia(id)}: ${x[0]} de ${x[1]} GP con lluvia (${Math.round(x[0] / x[1] * 100)} %)` : ''; };
 // ficha del circuito elegido: el relieve 3D está detrás, sobre la mesa del garaje
-export const whereCard = (def, extra = '') => `<div class="rs-where"><h1>${esc(def.nombre)}</h1><p class="rs-f">${(def.longitudKm || 0).toFixed(3).replace('.', ',')}<i>km</i>${api.curves?.(def) ?? ''}<i>curvas</i>${lapsForDistance(def, 1)}<i>vueltas de GP</i></p><p>${esc(def.pais || '')} · ${HORA_TXT[def.hora] || 'De día'}${def.tipo === 'urbano' ? ' · Urbano' : ''}</p>${extra}</div>`;
+export const whereCard = (def, extra = '') => `<div class="rs-where"><h1>${esc(def.nombre)}</h1><p class="rs-f">${(def.longitudKm || 0).toFixed(3).replace('.', ',')}<i>km</i>${api.curves?.(def) ?? ''}<i>curvas</i>${lapsForDistance(def, 1)}<i>vueltas de GP</i></p><p>${esc(def.pais || '')} · ${HORA_TXT[def.hora] || 'De día'}${def.tipo === 'urbano' ? ' · Urbano' : ''}</p><p class="rs-ll">${lluviaTxt(def.id)}</p>${extra}</div>`;
 // ajustes de simulación que comparten todos los modos (se guardan en Ajustes)
 const simRow = (label, k, opts, d) => row(label, seg('set:' + k, opts, String(api.getSetting?.(k) ?? d)));
-const simRows = (race) => simRow('Clima', 'weather', [['seco', 'Seco'], ['nublado', 'Nublado'], ['lluvia', 'Lluvia'], ['variable', 'Variable']], 'seco') + (race ? simRow('Neumáticos', 'startCompound', [['auto', 'El equipo decide'], ['blando', 'Blando'], ['medio', 'Medio'], ['duro', 'Duro']], 'auto') : '') + simRow('Contacto', 'collisions', [['libre', 'Con choques'], ['realista', 'Con sanciones'], ['fantasma', 'Fantasma']], 'libre') + simRow('Daños', 'damage', [['off', 'Sin daños'], ['reducido', 'Reducido'], ['completo', 'Completo']], 'reducido') + (race ? simRow('Desgaste', 'tyreWear', [['off', 'No'], ['x1', '×1'], ['x3', '×3'], ['real', 'Según distancia']], 'x3') : '');
+const simRows = (race) => simRow('Clima', 'weather', [['auto', 'Según circuito'], ['seco', 'Seco'], ['nublado', 'Nublado'], ['lluvia', 'Lluvia'], ['variable', 'Variable']], 'auto') + (race ? simRow('Neumáticos', 'startCompound', [['auto', 'El equipo decide'], ['blando', 'Blando'], ['medio', 'Medio'], ['duro', 'Duro']], 'auto') : '') + simRow('Contacto', 'collisions', [['libre', 'Con choques'], ['realista', 'Con sanciones'], ['fantasma', 'Fantasma']], 'libre') + simRow('Daños', 'damage', [['off', 'Sin daños'], ['reducido', 'Reducido'], ['completo', 'Completo']], 'reducido') + (race ? simRow('Desgaste', 'tyreWear', [['off', 'No'], ['x1', '×1'], ['x3', '×3'], ['real', 'Según distancia']], 'x3') : '');
 
 function standingsTable(s, world, opts = {}) {
   const st = driverStandings(s);

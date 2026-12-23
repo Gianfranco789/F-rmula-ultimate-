@@ -5,7 +5,7 @@
 import { ability, carRating } from './world.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-export const SKILL_RANGES = [[.845, .9], [.96, .98], [.985, 1.0]]; // Novato · Profesional · Leyenda (mismo rango que Carrera rápida)
+export const SKILL_RANGES = [[.845, .895], [.92, .935], [.95, .965]]; // Novato · Profesional · Leyenda (mismo rango que Carrera rápida)
 
 export const driverLabel = (d) => `${d.nombre[0]}. ${d.apellido}`;
 

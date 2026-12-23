@@ -143,11 +143,11 @@ try {
           // a ~0,5 s por delante (la detección, la carga y el doble toque siguen siendo los del juego, sin tocar)
           const t = g.race.track, N = t.N, f = p.phys, det = t.otDetect ?? Math.round(N * .9);
           const near = () => {
-            const left = (det - f.index + N) % N; if (f.lap < 1 || f.overtakeAvailable || left * t.ds > 160 || left * t.ds < 60 || f.gapAhead < .8) return;
+            const left = (det - f.index + N) % N; if (f.lap < 1 || f.otArmed || left * t.ds > 160 || left * t.ds < 60 || f.gapAhead < .8) return;
             const o = g.race.cars.find(c => !c.isPlayer && !c.phys.finished && !c.garage), q = o.phys, k = Math.round(f.v * .5 / t.ds), i = (f.index + k) % N;
             q.pos.copy(t.pts[i]).addScaledVector(t.side[i], t.line[i]); q.heading = Math.atan2(t.tan[i].x, t.tan[i].z); q.v = f.v; q.vLat = q.yawRate = 0; q.index = i; q.progress = f.progress + k; q.lap = f.lap; q.updateTrackPos(); q.snapRenderState();
           };
-          for (let i = 0; i < 1800; i++) { near(); g.sim(0.1); if (p.phys.overtakeAvailable && !p.phys.overtakeActive) { window.__apexAI = p.ai; p.ai = null; return true; } }
+          for (let i = 0; i < 1800; i++) { near(); g.sim(0.1); if (p.phys.otArmed && p.phys.overtakeAvailable && !p.phys.overtakeActive) { window.__apexAI = p.ai; p.ai = null; return true; } }
           return false;
         });
         let fired = false;

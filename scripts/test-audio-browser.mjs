@@ -135,6 +135,7 @@ await p2.goto(BASE.replace('&screen=menu', '') + '&auto=race&autopilot&track=0',
 await p2.waitForFunction(() => window.__game && window.__game.race && window.__fuAudio, null, { timeout: 120000 });
 const n2 = await p2.evaluate(async () => {
   const { narr } = window.__fuAudio; narr.enabled = true;
+  window.__game.race.narrIntro = true; narr.cancel();   // el saludo de la carrera no debe cruzarse con las frases de prueba
   narr.say('Prueba de subtítulos sin voz.', 2); narr.say('Segunda frase en cola.'); narr.say('Tercera.', 0);
   await new Promise(r => setTimeout(r, 300));
   const cap = document.querySelector('#narr p')?.textContent, shown = document.getElementById('narr').classList.contains('show');
@@ -162,11 +163,14 @@ await p3.waitForFunction(() => window.__game && window.__fuAudio && document.que
 await p3.waitForTimeout(1600);
 const n3 = await p3.evaluate(async () => {
   const { narr } = window.__fuAudio; narr.enabled = true;
+  // de fábrica la voz viene apagada: el texto sale y no se habla
+  const off = !narr.voz && !window.__game.settings.narrVoice; narr.say('Solo texto.'); await new Promise(r => setTimeout(r, 60)); const soloTexto = off && !window.__speechLog.spoken.includes('Solo texto.') && document.querySelector('#narr p')?.textContent === 'Solo texto.'; narr.cancel(); narr.voz = true;
   const v = narr.hasVoice;
   narr.say('Uno.'); narr.say('Dos.'); narr.say('Tres importante.', 2); narr.say('Cuatro.');
-  await new Promise(r => setTimeout(r, 2500));
-  return { lateVoice: v, log: window.__speechLog };
+  for (let t = performance.now(); performance.now() - t < 9000 && (narr.busy || performance.now() - t < 2500);) await new Promise(r => setTimeout(r, 100));   // el menú puede estar cargando autos: se espera a que termine la cola
+  return { soloTexto, busy: narr.busy, voz: narr.voz, cola: narr.queue.length, lateVoice: v, log: window.__speechLog };
 });
+ok('Voz del relator apagada de fábrica: sale el texto y no se habla', n3.soloTexto, n3.soloTexto);
 ok('Narrador: voz cargada tarde, frase importante corta la cola y nunca se solapan', n3.lateVoice && n3.log.max <= 1 && n3.log.spoken.includes('Tres importante.') && n3.log.spoken.includes('Cuatro.') && !n3.log.spoken.includes('Dos.') && errs3.length === 0, n3);
 
 console.log(`\n${pass}/${pass + fail} pruebas de audio superadas`);

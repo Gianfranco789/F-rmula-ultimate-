@@ -54,7 +54,10 @@ export class ModelDriver extends AIDriver {
       this.mistake = r < .4 ? { type: 'frenada', k: 1.1, t: 1.8 } : r < .7 ? { type: 'linea', off: (this.rand() < .5 ? -1 : 1) * 3, t: 2.2 } : { type: 'lento', k: .91, t: 1.8 };
       this.errT = 3.4 + this.rand() * 2.6;
     }
-    return super.control(dt, cars, time);
+    const out = super.control(dt, cars, time), c = this.car;
+    // como una persona: en las rectas también gasta el Boost de la batería (la IA no lo hace)
+    if (!this.sinBoost && this.kind !== 'flojo' && !c.otArmed && out.throttle > .95 && out.brake < .05 && c.v > 40 && c.v < 88 && Math.abs(c.slip || 0) < .1 && c.overtakeEnergy > (c.overtakeActive ? .05 : .5)) out.otWant = true;
+    return out;
   }
 }
 // carrera de 10 coches como la rápida del juego: jugador (su equipo) en la 8.ª plaza. Devuelve lo que pasó en pista.

@@ -135,7 +135,7 @@ void ensurePit; void PitControl; void enterPit; void encodeLap; void velX;
   ok('Determinismo: dos carreras con la misma semilla son idénticas', await sig() === await sig()); }
 // ---------- la técnica paga ----------
 { const fs = [], es = [], names = []; for (const id of process.argv.includes('--todo') ? [0, 1, 4, 7] : [1, 7]) {
-  const t = await headlessTrack(id), lap = (kind) => { const p = new CarPhysics(t, TEAMS[0], { category: 'F1', compound: 'medio', tyreTemp: 100, tyreScale: 1, tyreLive: true, fuel: 6, seed: 5, damage: 'off' }); p.placeOnGrid(t.grid[0]); const d = new ModelDriver(p, kind, 7); let T = 0; while (p.lapTimes.length < 4 && T < 480) { T += DT; p.step(DT, d.control(DT, [p], T), T, [p]); p.events.length = 0; } return p.lapTimes.slice(1).reduce((a, b) => a + b, 0) / 3; };
+  const t = await headlessTrack(id), lap = (kind) => { const p = new CarPhysics(t, TEAMS[0], { category: 'F1', compound: 'medio', tyreTemp: 100, tyreScale: 1, tyreLive: true, fuel: 6, seed: 5, damage: 'off' }); p.placeOnGrid(t.grid[0]); const d = new ModelDriver(p, kind, 7); d.sinBoost = true;   /* mide solo la técnica: sin batería */ let T = 0; while (p.lapTimes.length < 4 && T < 480) { T += DT; p.step(DT, d.control(DT, [p], T), T, [p]); p.events.length = 0; } return p.lapTimes.slice(1).reduce((a, b) => a + b, 0) / 3; };
   const c = lap('limpio'), f = lap('flojo'), e = lap('excelente');
   fs.push(f - c); es.push(c - e); names.push(`${t.def.id} ${r2(c)} · flojo +${r2(f - c)} · excelente -${r2(c - e)}`);
   }

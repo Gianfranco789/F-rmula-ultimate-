@@ -25,6 +25,7 @@ import { Narrator, computeFlag, FLAG_INFO } from './broadcast.js';
 import { createDirector } from './commentary.js';
 import { createPodium } from './podium.js';
 import { preloadPeople, createDrivers } from './people.js';
+import { monosCarrera, soltarMonos } from './monosReales.js';
 import { createPitCrew } from './pitCrew.js';
 import { createTaller } from './tallerDiferido.js';
 import { createFondo, EQUIPOS } from './fondo.js';
@@ -34,7 +35,7 @@ import { createOnline } from './online.js';
 import { createShell } from './menuShell.js';
 import { createTower } from './hudTower.js';
 import { createHudExtras } from './hudExtras.js';
-import { crestSVG } from './crest.js';
+import { crestSVG, logoOf } from './crest.js';
 import { MenuMusic } from './music.js';
 import {
   garageStore, PATTERNS, FINISHES, NUM_FONTS, SPONSOR_CATALOG, SPONSOR_LABELS,
@@ -58,12 +59,14 @@ const HUD_LEVELS = ['esencial', 'competicion', 'telemetria'];
 const HUD_LABELS = { esencial: 'Esencial', competicion: 'Competición', telemetria: 'Telemetría' };
 // móvil: arranca en calidad Media (la elección se guarda)
 const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) || (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 900);
-const settings = Object.assign({ quality: isMobile ? 'media' : 'alta', brakeAssist: true, tc: true, abs: true, cam: 0, volume: .8, blur: true, showFps: false, dynRes: true, autoQ: true, hudLevel: 'competicion', towerMode: 'auto', lapHud: true, touchSteer: 'slide', touchSens: 'normal', narrator: true, music: true, musicVol: .7, sfxVol: .9, narrVol: .9, collisions: 'libre', damage: 'reducido', tyreWear: 'x3', weather: 'seco', ghostLap: true, startCompound: 'auto', camFov: 0, narrCaptions: true }, store.get('settings', {}));
+const settings = Object.assign({ quality: isMobile ? 'media' : 'alta', brakeAssist: true, tc: true, abs: true, cam: 0, volume: .8, blur: true, showFps: false, dynRes: true, autoQ: true, hudLevel: 'competicion', towerMode: 'auto', lapHud: true, touchSteer: 'slide', touchSens: 'normal', narrator: true, narrVoice: false, music: true, musicVol: .7, sfxVol: .9, narrVol: .9, collisions: 'libre', damage: 'reducido', tyreWear: 'x3', weather: 'auto', ghostLap: true, startCompound: 'auto', camFov: 0, narrCaptions: true }, store.get('settings', {}));
 if (!['baja', 'media', 'alta', 'ultra'].includes(settings.quality)) settings.quality = 'media';
 if (!HUD_LEVELS.includes(settings.hudLevel)) settings.hudLevel = 'competicion';
 delete settings.autoGas;
 // «realista» era el valor de fábrica; ahora el contacto no se sanciona salvo que se elija de nuevo
 if (!settings.colV) { settings.colV = 2; if (settings.collisions === 'realista') settings.collisions = 'libre'; }
+// «seco» era el valor de fábrica: el clima pasa a salir de la estadística de cada circuito salvo que se elija de nuevo
+if (!settings.wxV) { settings.wxV = 2; if (settings.weather === 'seco') settings.weather = 'auto'; }
 let teamIdx = store.get('team', 0), trackIdx = store.get('track', 0);
 let laps = store.get('laps', 3), difficulty = store.get('diff', 1);
 const career = Object.assign({ races: 0, wins: 0, podiums: 0, best: {}, ttBest: {} }, store.get('career', {}));
@@ -187,7 +190,7 @@ window.addEventListener('fu-sfx', (e) => { audio.init(); if (e.detail === 'fanfa
 addEventListener('pointerdown', () => { if (!music.on) { audio.init(); syncMusic(); } }, { capture: true });
 addEventListener('keydown', () => { if (!music.on) { audio.init(); syncMusic(); } }, { capture: true });
 const narr = new Narrator(document.getElementById('narr'));
-narr.enabled = settings.narrator !== false;
+narr.enabled = settings.narrator !== false; narr.voz = !!settings.narrVoice;
 audio.setVolume(settings.volume);
 audio.setMusicVolume(settings.musicVol); audio.setSfxVolume(settings.sfxVol); narr.onDuck = (on) => audio.duck(on);
 narr.audio = audio; narr.captionsOn = settings.narrCaptions !== false; narr.volume = settings.volume * settings.narrVol;
@@ -257,16 +260,25 @@ async function warmUp(sc, cam = camera) {
     let t0 = performance.now(); for (const t of tx) { renderer.initTexture(t); if (performance.now() - t0 > 24) { await nextFrame(); t0 = performance.now(); } }
     sc.traverse(o => { if (o.frustumCulled && (o.isMesh || o.isPoints || o.isLine)) { o.frustumCulled = false; hid.push(o); } });
     renderer.setRenderTarget(rt); renderer.render(sc, cam);
+    // texturas que solo conoce el sombreador (no son propiedades del material), también las de lo que ahora está oculto
+    const pr = renderer.properties; t0 = performance.now();
+    const mats = new Set(); sc.traverse(o => { for (const m of [].concat(o.material || [])) mats.add(m); });
+    for (const m of mats) { const us = [pr.get(m)?.uniforms, m.uniforms]; for (const U of us) for (const k in U || {}) { if (/shadow/i.test(k)) continue; for (const t of [].concat(U[k]?.value)) if (t?.isTexture && !t.isRenderTargetTexture && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); if (performance.now() - t0 > 24) { await nextFrame(); t0 = performance.now(); } } } }
   } catch (e) { console.warn('Precarga', e); } finally { renderer.setRenderTarget(prev); for (const o of hid) o.frustumCulled = true; rt?.dispose(); }
 }
+// logotipos de la torre: se piden y decodifican durante la carga, no con la carrera ya en marcha
+const _logos = new Map();
+const logosTorre = (cars) => Promise.race([Promise.all(cars.map(c => { const l = logoOf(c.team); if (!l || _logos.has(l.src)) return null; const im = new Image(); im.src = l.src; _logos.set(l.src, im); return im.decode().catch(() => {}); })), new Promise(r => setTimeout(r, 4000))]);
 function setLoad(p, text) {
   shell?.progress(p);
   $('#loadBar').style.width = (p * 100).toFixed(0) + '%';
   if (text) $('#loadText').textContent = text;
 }
 const TIPS = [
-  'Overtake (2026): pasa por la detección, antes de la última curva, a menos de 1 s del de delante y tendrás energía extra la vuelta siguiente.',
-  'Doble toque de acelerador activa o pausa el Overtake: puedes repartir la carga en varias rectas. La energía que no uses se pierde.',
+  'Overtake (FIA 2026): pasa la detección, antes de la última curva, a menos de 1 s del de delante y tendrás la batería llena y toda la potencia extra.',
+  'La batería se recarga al frenar y al levantar el pie. Lo que no uses se guarda para la vuelta siguiente.',
+  'Sin Overtake habilitado, el doble toque da el Boost: menos potencia, pero lo puedes usar en cualquier parte de la vuelta.',
+  'Con pista mojada no hay Overtake: ahí mandan las gomas y la frenada.',
   'Salir con las cuatro ruedas más allá de las líneas blancas cuesta 1 s de penalización.',
   'Cambia el nivel de HUD en carrera con la tecla H (Esencial, Competición, Telemetría).',
   'Pégate al rebufo del rival en las rectas: el indicador contextual muestra distancia e intensidad.',
@@ -843,7 +855,7 @@ $('#garageRace').onclick = () => { audio.init(); audio.uiSfx('confirm'); modes.o
 $('#raceBtn').onclick = () => { audio.init(); audio.uiSfx('confirm'); modes.openRace(); };
 
 // ajustes (controles segmentados)
-const BOOL_SET = ['autoQ', 'brakeAssist', 'tc', 'abs', 'blur', 'showFps', 'dynRes', 'narrator', 'music', 'ghostLap', 'narrCaptions', 'lapHud'];
+const BOOL_SET = ['autoQ', 'brakeAssist', 'tc', 'abs', 'blur', 'showFps', 'dynRes', 'narrator', 'narrVoice', 'music', 'ghostLap', 'narrCaptions', 'lapHud'];
 function syncSettings() {
   $$('#settingsForm .seg').forEach(sg => {
     const k = sg.dataset.set; const v = settings[k];
@@ -880,6 +892,7 @@ $('#settingsForm').addEventListener('click', e => {
   if (changed && k === 'dynRes') { dyn.scale = 1; applyPixelRatio(); }
   if (changed && k === 'hudLevel') applyHudLevel(v);
   if (changed && k === 'narrCaptions') { narr.captionsOn = v; if (!v) narr.hide(); }
+  if (changed && k === 'narrVoice') { narr.cancel(); narr.voz = v; }
   if (changed && k === 'narrator') { narr.enabled = v; if (!v) narr.stop(); }
   if (changed && k === 'music') window.dispatchEvent(new CustomEvent('fu-music', { detail: v }));
   if (changed && (k === 'touchSteer' || k === 'touchSens')) applyTouchMode();
@@ -1259,6 +1272,7 @@ async function startRace(opts = {}) {
     if (ev?.timed && !isPlayer) { car.garage = true; model.root.visible = false; }
     cars.push(car);
   });
+  try { await monosCarrera(cars.map(c => c.team), cars.find(c => c.isPlayer)?.team, async t => { renderer.initTexture(t); await nextFrame(); }); } catch (e) { console.warn('Monos', e); }
   let drivers = null; try { drivers = createDrivers(raceScene, cars); } catch (e) { console.warn('Pilotos', e); }   // si falla, queda el piloto del modelo
   let pitCrew = null; if (setup.pit && !setup.free) try { pitCrew = createPitCrew({ scene: raceScene, track, getQuality: () => settings.quality, audio }); } catch (e) { console.warn('Cuadrilla', e); }
   setLoad(.85, 'Calentando neumáticos…');
@@ -1271,7 +1285,6 @@ async function startRace(opts = {}) {
   rebuildComposer(raceScene, camera, def.hora, def.id);
   camera.clearViewOffset();
   camera.position.set(0, 10, 0); camera.lookAt(0, 0, 10);
-  await warmUp(raceScene);
   const player = cars.find(c => c.isPlayer);
   buildLeds();
   applyHudLevel(settings.hudLevel);
@@ -1301,6 +1314,12 @@ async function startRace(opts = {}) {
       gl.phys = new CarPhysics(track, playerTeam, { category }); gl.phys.ghost = true;
     } catch (e) { console.warn('Fantasma sin modelo:', e); gl.model = null; }
   }
+  // el precalentado va al final, con lluvia, agua y efectos ya creados y el cielo del clima horneado: nada se compila en pista
+  { const p0 = player.phys; camera.position.copy(p0.pos).add(new THREE.Vector3(-Math.sin(p0.heading) * 7, 2.6, -Math.cos(p0.heading) * 7)); camera.lookAt(p0.pos); camera.updateMatrixWorld(); }
+  try { for (const f of track.animated || []) f(0); track.updateWorld?.(camera, 0); drivers?.update(0, camera, false); } catch (e) { console.warn('Entorno', e); }
+  try { env.setWeather?.(nextRace.weather, 0); nextRace.weatherFx?.update(0, nextRace.weather, camera, { cockpit: false }); } catch (e) { console.warn('Clima', e); }
+  await Promise.all([warmUp(raceScene), logosTorre(cars)]);
+  if (post) try { post.setScene(raceScene, camera); post.render(); } catch (e) { console.warn('Postproceso', e); }   // primer cuadro completo, detrás de la pantalla de carga
   penBannerT = 0;
   $('#penBanner').classList.remove('show');
   $('#hudSlip').classList.remove('show', 'strong');
@@ -1336,7 +1355,7 @@ function skipIntro() { if (!race || race.phase !== 'intro' || race.net) return; 
 function endRace() {
   const r = race;
   if (!r) return;
-  race = null; r.net?.leaveRace(); enPista(false);
+  race = null; r.net?.leaveRace(); enPista(false); soltarMonos();
   const raceScene = r.scene;
   if (envLab) envLab.detach();
   if (post && raceScene && scene === raceScene) post.setScene(showroom.scene, showroom.camera);
@@ -1558,20 +1577,21 @@ function updateHUD(dt) {
   // instrumento abierto: velocidad, marcha, RPM reales, luces de cambio, Overtake, pedales y ayudas
   updateInstrument({
     kmh, gear: gearTxt, reverse: !!p.reversing, rpm: p.rpm || 4000, throttle: p.throttle || 0, brake: p.brake || 0,
-    energy, otActive: active, otAvail: avail, tc: !!settings.tc, abs: !!settings.abs,
-    tcOn: !!(p.tcActive ?? (p.tcCut > .05)), absOn: !!p.absActive, otLocked: !p.otArmed, now: performance.now()
+    energy, otActive: active, otAvail: avail && p.otArmed, tc: !!settings.tc, abs: !!settings.abs,
+    tcOn: !!(p.tcActive ?? (p.tcCut > .05)), absOn: !!p.absActive, otLocked: false, now: performance.now()
   });
   instLayoutT -= dt; if (instLayoutT <= 0) { instLayoutT = .5; relayoutInstrument(); }
   updateFlags(r, dt);
   const drainPct = Math.round((p.overtakeDrainRate || 0) * 100);
 
   const ot = H('otBox');
-  ot.classList.toggle('show', (active || avail) && r.phase === 'race');
-  ot.classList.toggle('active', active); ot.classList.toggle('avail', avail);
-  if (active) { setTxt('otTitle', 'OVERTAKE ACTIVO'); setTxt('otSub', `Energía ${Math.round(energy * 100)}% · −${drainPct}%/s · doble toque para pausar`); }
-  else if (avail) { setTxt('otTitle', 'OVERTAKE DISPONIBLE'); setTxt('otSub', `${Math.round(energy * 100)}% · ${isTouch ? 'toca dos veces el acelerador' : 'pulsa dos veces el acelerador'}`); }
+  const listo = avail && p.otArmed;
+  ot.classList.toggle('show', (active || listo) && r.phase === 'race');
+  ot.classList.toggle('active', active); ot.classList.toggle('avail', listo);
+  if (active) { setTxt('otTitle', p.otArmed ? 'OVERTAKE ACTIVO' : 'BOOST ACTIVO'); setTxt('otSub', `Energía ${Math.round(energy * 100)}% · −${drainPct}%/s · doble toque para pausar`); }
+  else if (listo) { setTxt('otTitle', 'OVERTAKE DISPONIBLE'); setTxt('otSub', `${Math.round(energy * 100)}% · ${isTouch ? 'toca dos veces el acelerador' : 'pulsa dos veces el acelerador'}`); }
   H('otBar').style.width = (energy * 100).toFixed(1) + '%';
-  r.otWasAvail = avail;
+  r.otWasAvail = listo;
 
   // Rebufo contextual: distancia en metros e intensidad (solo visible cuando existe rebufo)
   const slip = clamp(p.slipstream || 0, 0, 1);
@@ -1688,7 +1708,7 @@ function radioGap(r) {
   if (!behind && !ahead) return;
   const gb = behind ? gapSeconds(r.player, behind) : NaN, ga = ahead ? gapSeconds(ahead, r.player) : NaN;
   const lines = [];
-  if (isFinite(gb)) lines.push(gb < 1 ? `${behind.team.abrev} a ${fsec(gb, 1)} s detrás · tiene Overtake` : `${behind.team.abrev} a ${fsec(gb, 1)} s detrás`);
+  if (isFinite(gb)) lines.push(gb < 1 ? `${behind.team.abrev} a ${fsec(gb, 1)} s detrás${behind.phys.otArmed ? ' · tiene Overtake' : ''}` : `${behind.team.abrev} a ${fsec(gb, 1)} s detrás`);
   if (isFinite(ga) && ga < 2.5) lines.push(`${ahead.team.abrev} a ${fsec(ga, 1)} s delante`);
   if (lines.length) setTimeout(() => race === r && toast('Radio · Hueco', lines.join(' · '), gb < 1 ? '#E10A1E' : '#899096'), 1200);
 }
@@ -1836,7 +1856,7 @@ function raceUpdate(dt) {
   // si lo pide y no puede, se le dice por qué (antes no pasaba nada y parecía roto)
   if (otPending && r.phase === 'race' && !p.overtakeActive && !p.overtakeAvailable && !r.timed && !r.timeTrial && !r.player.ai && performance.now() - (r.otWhyT || 0) > 4000 && r.time > 6) {
     r.otWhyT = performance.now();
-    toast('Overtake no disponible', p.lap < 2 ? 'Se habilita desde la vuelta 2' : p.otSpent === p.otK ? 'Energía gastada · se recarga en la próxima detección' : isFinite(p.otGapAtDetect ?? NaN) ? `Pasaste a ${fsec(p.otGapAtDetect, 1)} s del de adelante · hace falta menos de 1 s` : 'Hay que pasar la detección a menos de 1 s del de adelante', '#899096');
+    toast(p.otNeutral ? 'Overtake desactivado' : 'Batería sin carga', p.otNeutral ? 'Carrera neutralizada' : 'Se recarga al frenar o levantar el pie', '#899096');
   }
   while (acc >= FIXED) {
     acc -= FIXED;
@@ -1886,9 +1906,9 @@ function raceUpdate(dt) {
         if (c.isPlayer) toast('Overtake habilitado', `A ${fsec(e.gap, 1)} s en la detección · doble toque para usarlo`, '#E10A1E');
         else if (r.sorted[r.player.pos] === c) toast(`${c.team.abrev} tiene Overtake`, 'Te sigue a menos de 1 s · defiende la recta', '#899096');
       } else if (e.type === 'otPerdido' && c.isPlayer && r.phase === 'race') {
-        toast('Sin Overtake', 'A más de 1 s en la detección', '#899096');
+        toast('Sin Overtake', 'A más de 1 s en la detección · te queda el Boost', '#899096');
       } else if (e.type === 'otAgotado' && c.isPlayer && r.phase === 'race') {
-        toast('Energía de Overtake agotada', 'Vuelve a la detección a menos de 1 s', '#899096');
+        toast('Batería agotada', 'Se recarga al frenar o levantar el pie', '#899096');
       } else if (e.type === 'muro') {
         _p.copy(c.phys.pos).addScaledVector(r.track.side[c.phys.index], e.side * 1);
         _p.y += .3;
