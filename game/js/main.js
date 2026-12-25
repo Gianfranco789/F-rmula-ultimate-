@@ -59,7 +59,11 @@ const HUD_LEVELS = ['esencial', 'competicion', 'telemetria'];
 const HUD_LABELS = { esencial: 'Esencial', competicion: 'Competición', telemetria: 'Telemetría' };
 // móvil: arranca en calidad Media (la elección se guarda)
 const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) || (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 900);
-const settings = Object.assign({ quality: isMobile ? 'media' : 'alta', brakeAssist: true, tc: true, abs: true, cam: 0, volume: .8, blur: true, showFps: false, dynRes: true, autoQ: true, hudLevel: 'competicion', towerMode: 'auto', lapHud: true, touchSteer: 'buttons', touchSens: 'normal', narrator: true, narrVoice: false, music: true, musicVol: .7, sfxVol: .9, narrVol: .9, collisions: 'libre', damage: 'reducido', tyreWear: 'x3', weather: 'auto', ghostLap: true, startCompound: 'auto', camFov: 0, narrCaptions: true }, store.get('settings', {}));
+const FABRICA = { quality: isMobile ? 'media' : 'alta', brakeAssist: true, tc: true, abs: true, cam: 0, volume: .8, blur: true, showFps: false, dynRes: true, autoQ: true, hudLevel: 'competicion', towerMode: 'auto', lapHud: true, touchSteer: 'buttons', touchSens: 'normal', narrator: true, narrVoice: false, music: true, musicVol: .7, sfxVol: .9, narrVol: .9, collisions: 'libre', damage: 'reducido', tyreWear: 'x3', weather: 'auto', ghostLap: true, startCompound: 'auto', camFov: 0, narrCaptions: true };
+const settings = Object.assign({}, FABRICA, store.get('settings', {}));
+// guardado dañado: lo que no sea del mismo tipo que el valor de fábrica (o un número no finito) vuelve a ese valor
+for (const k in FABRICA) if (typeof settings[k] !== typeof FABRICA[k] || typeof settings[k] === 'number' && !Number.isFinite(settings[k])) settings[k] = FABRICA[k];
+for (const k of ['volume', 'musicVol', 'sfxVol', 'narrVol']) settings[k] = Math.min(1, Math.max(0, settings[k]));
 if (!['baja', 'media', 'alta', 'ultra'].includes(settings.quality)) settings.quality = 'media';
 if (!HUD_LEVELS.includes(settings.hudLevel)) settings.hudLevel = 'competicion';
 delete settings.autoGas;

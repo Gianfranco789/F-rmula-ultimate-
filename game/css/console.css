@@ -238,7 +238,11 @@ body:not([data-dev=touch]) :is(.mode-body, .settings-body, .ctrl-body) { bottom:
 }
 @media (max-height: 520px) and (max-width: 760px) { body .hud.touchon ~ .narr, body .hud.touchon .narr, body.touch .narr { left: calc(max(8px, var(--sl)) + 300px); right: calc(max(8px, var(--sr)) + 104px); top: calc(max(6px, var(--st)) + 56px); } }
 @media (max-width: 1100px) and (min-height: 521px) { .narr, body.touch .narr { max-width: 25vw; } }
-@media (max-height: 520px) { .hud .slip-badge, .hud.touchon .slip-badge, .hud.touchon[data-hud="esencial"] .slip-badge { left: var(--alX); right: auto; top: calc(max(8px, var(--st)) + 172px); } }
+/* celular: el rebufo va chico debajo del mapa; en el medio tapaba justo al auto de adelante */
+@media (max-height: 520px) {
+  .hud .slip-badge, .hud.touchon .slip-badge, .hud.touchon[data-hud="esencial"] .slip-badge { left: auto; right: max(8px, var(--sr)); top: calc(max(8px, var(--st)) + 100px); bottom: auto; box-sizing: border-box; width: 96px; min-width: 0; display: block; padding: 4px 6px 5px; clip-path: none; background: rgba(13,15,18,.5); border-bottom: 0; }
+  .slip-badge .slip-chev, .slip-badge small { display: none; } .slip-badge .slip-top { justify-content: space-between; gap: 4px; } .slip-badge .slip-top :is(b, span) { font-size: 11px; line-height: 1; letter-spacing: 0; } .slip-badge .slip-bar { width: 100%; height: 3px; margin-top: 4px; }
+}
 /* placas locales para leer sobre el garaje claro */
 .rs-where { justify-self: end; padding: 14px 18px 16px 34px; margin: -14px -18px 0 0; background: linear-gradient(270deg, rgba(8,9,11,.86), rgba(8,9,11,.78) 70%, rgba(8,9,11,0)); } .rs-where p { color: #D8DADC; }
 .hub-next { background: linear-gradient(270deg, rgba(8,9,11,.74) 60%, rgba(8,9,11,0)); padding: 10px 14px 10px 34px; margin: 0 -14px -10px 0; } .hub-next span, .hub-next small { color: #D2D5D8; }
