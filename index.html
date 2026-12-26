@@ -332,6 +332,7 @@
       <div class="krow"><span><kbd>B</kbd></span>Mirar atrás (mantener)</div>
       <div class="krow"><span><kbd>P</kbd></span>Pedir parada en boxes</div>
       <div class="krow"><span><kbd>R</kbd></span>Volver a pista</div>
+      <div class="krow"><span><kbd>Z</kbd></span>Rebobinar 6 segundos (3 por carrera)</div>
       <div class="krow"><span><kbd>Esc</kbd></span>Pausa</div>
     </div>
     <div class="cgroup">
@@ -343,6 +344,8 @@
       <div class="krow"><span><kbd>Y</kbd></span>Cámara</div>
       <div class="krow"><span><kbd>X</kbd></span>Nivel de HUD</div>
       <div class="krow"><span><kbd>B</kbd></span>Volver a pista</div>
+      <div class="krow"><span><kbd class="w">Cruceta ↓</kbd></span>Rebobinar 6 segundos</div>
+      <div class="krow"><span><kbd class="w">Cruceta ↑</kbd></span>Cambiar columna de la torre</div>
       <div class="krow"><span><kbd class="w">Start</kbd></span>Pausa</div>
     </div>
     <div class="cgroup">
@@ -353,7 +356,7 @@
     <div class="cgroup rules">
       <h3>Sistemas de competición</h3>
       <div class="rule"><b>Overtake y batería (reglamento FIA 2026)</b>Un solo botón: doble toque al acelerador para activar o pausar. La batería dura toda la carrera, se gasta acelerando y se recarga al frenar o levantar el pie. <b>Overtake</b> (potencia completa y batería llena): lo tienes si pasas la detección, antes de la última curva (raya roja en el mapa), a menos de 1 s del coche de delante; vale desde la salida de esa curva y durante la vuelta siguiente. Se habilita al final de la primera vuelta y se quita con pista mojada o con la carrera neutralizada; en clasificación es libre. <b>Boost</b> (la mitad de potencia, gasta menos): el resto del tiempo, en cualquier punto, para atacar o defenderte.</div>
-      <div class="rule"><b>Rebufo y límites de pista</b>A menos de 55 m tras un rival recibes rebufo con indicador contextual. Salir con las 4 ruedas suma +1 s de penalización.</div>
+      <div class="rule"><b>Rebufo y límites de pista</b>A menos de 55 m tras un rival recibes rebufo con indicador contextual. Salir con las 4 ruedas suma un aviso; cada 5 avisos, +0,5 s de sanción.</div>
     </div>
   </div>
 </section>
@@ -426,6 +429,7 @@
   <div class="skip" id="skipHint">Pulsa cualquier tecla para saltar</div>
 
   <!-- Controles táctiles adaptados -->
+  <button class="reb-btn" id="rebBtn" aria-label="Rebobinar 6 segundos"><svg viewBox="0 0 24 24"><path d="M11 6 4 12l7 6zM20 6l-7 6 7 6z"/></svg><b>Rebobinar</b><small id="rebN"></small></button>
   <div class="touch" id="touch">
     <div class="t-steer" id="tSteer">
       <div class="t-wheel" id="tWheel" aria-hidden="true">
