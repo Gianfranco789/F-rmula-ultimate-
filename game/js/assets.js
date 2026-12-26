@@ -47,7 +47,7 @@ export const loadModel = (name) => once(name, async () => {
 // textura suelta (WebP/PNG/JPG), p. ej. un mapa de luz horneado
 // 'baja' | 'media' usan las versiones livianas de assets/m/ (tools/texturas-ligeras.py): menos descarga y mucha menos memoria al abrirlas.
 // Las del suelo solo en Baja: en Media se ven de cerca y van completas.
-const LIG = /^(people_(cara_\d|mask|n)|world_(arboles|gente))\.webp$/, SUELO = /^world_\w+_[cn]\.webp$/;
+const LIG = /^(people_(cara_\d+|mask|n)|world_(arboles|gente))\.webp$/, SUELO = /^(world_\w+_[cn]|people_frente_\d+)\.webp$/;
 let nivel = 'alta'; export const setTexNivel = q => { nivel = q; };
 const cual = f => (nivel === 'baja' || nivel === 'media') && LIG.test(f) || nivel === 'baja' && SUELO.test(f) ? 'm/' + f : f;
 export const loadTexture = (file, { srgb = true, flipY = false } = {}) => once(file = cual(file), async () => {

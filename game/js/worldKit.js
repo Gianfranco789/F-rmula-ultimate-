@@ -140,6 +140,23 @@ export class KitBatch {
       it.st = st;
     }
   }
+  // hinchada: banderas y lonas que flamean entre el público (colores del país anfitrión y de los equipos)
+  buildBanderas(quality, pal, R) {
+    if (!this.gente.length || quality === 'baja') return null;
+    const n = Math.min({ media: 220, alta: 620, ultra: 1100 }[quality], this.gente.length * 14), P = [], C = [], F = [], O = [], I = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Color(), SX = 5, tot = this.gente.length;
+    for (let k = 0; k < n; k++) {
+      const [name, mat] = this.gente[Math.floor(R() * tot)], g = kitGeo(name), A = g.attributes.position, q = Math.floor(R() * (g.index.count / 3)) * 3, u = R(), i0 = g.index.array[q], i1 = g.index.array[q + 1], i2 = g.index.array[q + 2];
+      a.fromBufferAttribute(A, i0).lerp(b.fromBufferAttribute(A, i1), u).lerp(b.fromBufferAttribute(A, i2), R() * .5).applyMatrix4(mat);
+      const e = mat.elements, l = Math.hypot(e[8], e[10]) || 1, fx = e[8] / l, fz = e[10] / l, rx = fz, rz = -fx, w = .9 + R() * R() * 1.5, h = w * .64, y0 = a.y + .35 + R() * .5, col = pal[Math.floor(R() * pal.length)], ph = R() * 6.283, d = R() < .5 ? 1 : -1, v0 = P.length / 3, lean = (R() - .5) * .5;
+      for (let i = 0; i <= SX; i++) for (let j = 0; j <= 3; j++) {
+        const s = i / SX, t = Math.min(1, j === 0 ? 0 : j === 1 ? .5 : j === 2 ? .5 : 1), o = d * s * w + lean * t; P.push(a.x + rx * o + fx * .35, y0 + t * h, a.z + rz * o + fz * .35); c.set(col[(col.length > 2 ? (s < .34 ? 0 : s < .67 ? 1 : 2) : j < 2 ? 0 : 1) % col.length]); C.push(c.r, c.g, c.b); F.push(fx, fz, s, ph);
+      }
+      for (let i = 0; i < SX; i++) for (const j of [0, 2]) { const q0 = v0 + i * 4 + j, q1 = q0 + 4; I.push(q0, q1, q1 + 1, q0, q1 + 1, q0 + 1); }
+    }
+    void O; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(F, 4)); g.setIndex(I); g.computeBoundingSphere(); g.boundingSphere.radius += 3;
+    const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }); m.onBeforeCompile = (sh) => { sh.uniforms.uTime = WU.uTime; sh.uniforms.uLuz = m.userData.luz; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aF; uniform float uTime; varying float vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat wv = sin(uTime * 7.5 + aF.w - aF.z * 6.) ; vO = .82 + .18 * wv * aF.z; transformed.xz += aF.xy * wv * .16 * aF.z; transformed.y += .22 * sin(uTime * 2.4 + aF.w) - .12 * aF.z * aF.z;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vO; uniform float uLuz;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vO * uLuz;'); }; m.userData.luz = { value: .62 }; m.customProgramCacheKey = () => 'fuHinchada';
+    const me = new THREE.Mesh(g, m); me.name = 'mundo_banderas'; me.matrixAutoUpdate = false; return me;
+  }
   // público: una malla estática con todas las tiras (alfa); se mueve un poco en el sombreador
   buildGente(quality) {
     if (!this.gente.length) return null;

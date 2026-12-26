@@ -60,11 +60,22 @@ export function paceFactors(t, cat, data = PACE[cat]?.[t.def?.id]) {
   m[cat] = { data, k }; return k;
 }
 
+// Lo que limita de verdad a un coche dañado es su peor eje: sin alerón delantero falta carga delante aunque la total casi no cambie,
+// y con un pinchazo manda la rueda exterior de ese eje. Sin daños vale exactamente 1.
+export function limiteEje(c) {
+  const w = c.tyre?.w; let mu = 1;
+  if (w && (w[0].punct || w[1].punct || w[2].punct || w[3].punct)) {
+    const eje = (a, b) => Math.min(a, b) * .72 + Math.max(a, b) * .28, m = (w[0].grip + w[1].grip + w[2].grip + w[3].grip) / 4 || 1;
+    mu = Math.min(1, Math.min(eje(w[0].grip, w[1].grip) * .97, eje(w[2].grip, w[3].grip) * .86) / m);
+  }
+  return { mu, kd: Math.pow(c.damage.frontK, 1.25) };
+}
+
 // Perfil de velocidad de la vuelta (m/s por punto) para el estado actual del coche. Lo usan la IA y la ayuda de frenada.
 export function speedProfile(c, cornerK = .93, brakeK = .85, out = null, kPt = null) {
   const t = c.track, N = t.N, ds = t.ds, P = racingPath(t), R = c.P;
   const v = out || new Float32Array(N);
-  const mu = R.mu * c.statGrip * c.kGrip, kd = R.kDown * c.statAero * c.damage.aeroK * c.massK, muk = mu * cornerK, vmax = R.vmax;
+  const E = limiteEje(c), mu = R.mu * c.statGrip * c.kGrip * E.mu, kd = R.kDown * c.statAero * c.damage.aeroK * c.massK * E.kd, muk = mu * cornerK, vmax = R.vmax;
   for (let i = 0; i < N; i++) {
     const m = kPt ? muk * kPt[i] : muk, bi = t.bank ? -Math.sign(P.kap[i]) * t.bank[i] : 0, denom = (P.kv[i] + 1e-5) * (1 - m * bi) - m * kd;      // bi: peralte a favor de la curva
     v[i] = denom > 0 ? Math.min(vmax, Math.sqrt(Math.max(m * .3, m + bi) * G / denom)) : vmax;
@@ -119,8 +130,10 @@ export class AIDriver {
     const wet = c.water || 0, k = 1 - wet * (.05 + (1 - sk) * .5);
     this.prof = speedProfile(c, this.cornerK * k, this.brakeK * (1 - wet * .1), this.prof, paceFactors(c.track, c.P.id));
     this.P = racingPath(c.track); this.kPt = paceFactors(c.track, c.P.id);
-    this.profGrip = c.kGrip; this.profAero = c.damage.aeroK * c.massK; this.profT = 0;
+    this.profGrip = c.kGrip; this.profAero = c.damage.aeroK * c.massK; { const E = limiteEje(c); this.profEje = E.mu * E.kd; } this.profT = 0;
   }
+
+  ejeCambio(c) { const E = limiteEje(c); return Math.abs(E.mu * E.kd - this.profEje) > .01; }
 
   relS(o, myS) {
     const N = this.car.track.N;
@@ -133,7 +146,7 @@ export class AIDriver {
     const c = this.car;
     // el perfil se rehace cuando el agarre cambia de verdad (desgaste, lluvia, daños) y como mucho una vez cada 1,5 s
     this.profT = (this.profT || 0) + dt;
-    if (!this.prof || (this.profT > 1.5 && (Math.abs(c.kGrip - this.profGrip) > .006 || Math.abs(c.damage.aeroK * c.massK - this.profAero) > .006))) this.buildProfile();
+    if (!this.prof || (this.profT > 1.5 && (Math.abs(c.kGrip - this.profGrip) > .006 || Math.abs(c.damage.aeroK * c.massK - this.profAero) > .006 || c.damaged && this.ejeCambio(c) || c.tyre?.w.some(w => w.punct) && this.ejeCambio(c)))) this.buildProfile();
     const t = c.track, N = t.N, ds = t.ds, P = this.P;
     const v = Math.max(0, c.v);
     const half = t.halfAt ? Math.min(t.halfAt[c.index], t.halfAt[(c.index + Math.round((6 + v * .35) / ds)) % N]) : t.half;      // el ancho cambia a lo largo de la vuelta

@@ -191,6 +191,6 @@ export function createShell(A) {
   }
   function zoneFor(mode, sub) { const z = MODE_ZONE[mode] || MODE_ZONE.race; let [k, x, y] = z; if (innerHeight < 520) { x *= .9; if (k === 'quick') y = -.07; } A.showroom.setMenuContext(k); A.showroom.setShift(x, y); }
   // el escenario se dibuja a ritmo pleno en portada, núcleo y garaje; detrás de listas y formularios basta una fracción
-  let acc = 0; function shouldRender(dt) { const s = A.state.screen, q = A.settings.quality; if (s === 'loading') return false; acc += dt; const full = s === 'title' || s === 'menu' || s === 'garage', step = full ? (q === 'baja' ? 1 / 32 : 0) : q === 'baja' ? .5 : q === 'media' ? 1 / 22 : 1 / 32; if (acc < step) return 0; const r = acc; acc = 0; return Math.min(.1, r); }
+  let acc = 0; function shouldRender(dt) { const s = A.state.screen, q = A.settings.quality; if (s === 'loading') return false; acc += dt; const full = s === 'title' || s === 'menu' || s === 'garage' || A.showroom.enEscena, step = full ? (q === 'baja' ? 1 / 32 : 0) : q === 'baja' ? .5 : q === 'media' ? 1 / 22 : 1 / 32; if (acc < step) return 0; const r = acc; acc = 0; return Math.min(.1, r); }
   return { openTitle, leaveTitle, screenChanged, onShow, zoneFor, prompts, setInfo, hubFocus, key, pollPad, focusFirst, enhance, shouldRender, loading, progress, settingsTab, get hub() { return hub; }, get device() { return dev; } };
 }

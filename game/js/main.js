@@ -20,16 +20,18 @@ import { buildInstrument, updateInstrument, layoutInstrument } from './hudInstru
 import * as TX from './textures.js';
 import { SKILL_RANGES, timedReleaseOrder, orderByBest, estimateStageTime, lapCv } from './modes/bridge.js';
 import { knockoutCuts } from './modes/rules.js';
+import { caraDe } from './modes/historia.js';
 import { initModes } from './modes/ui.js';
 import { Narrator, computeFlag, FLAG_INFO } from './broadcast.js';
 import { createDirector } from './commentary.js';
 import { createPodium } from './podium.js';
-import { preloadPeople, createDrivers } from './people.js';
+import { preloadPeople, preloadCara, createDrivers } from './people.js';
 import { monosCarrera, soltarMonos } from './monosReales.js';
 import { createPitCrew } from './pitCrew.js';
 import { createTaller } from './tallerDiferido.js';
 import { createFondo, EQUIPOS } from './fondo.js';
 import { createCameras } from './cameras.js';
+import { Rebobinador } from './rebobinar.js';
 import { createCine } from './cine.js';
 import { createOnline } from './online.js';
 import { createShell } from './menuShell.js';
@@ -256,6 +258,14 @@ function show(id) {
 // vez que entra en cuadro y aparece tarde o da un tirón en plena recta.
 // Los sombreadores se compilan UNA vez, con el mismo destino con que se dibujará la carrera (lienzo en Baja, HDR en el resto): si el
 // destino no coincide, Three genera otra versión de cada uno. La espera es asíncrona: el controlador compila en paralelo.
+async function precargarGrupo(g, sc) {
+  const rt = settings.quality === 'baja' ? null : new THREE.WebGLRenderTarget(32, 18, { type: THREE.HalfFloatType }), prev = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(rt); const listo = renderer.compileAsync(g, camera, sc); renderer.setRenderTarget(prev); const seen = new Set(); let t0 = performance.now();
+    const tx = []; g.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.image && !seen.has(t)) { seen.add(t); tx.push(t); } } });
+    for (const t of tx) { renderer.initTexture(t); if (performance.now() - t0 > 10) { await nextFrame(); t0 = performance.now(); } } await listo;
+  } catch (e) { console.warn('Precarga del podio', e); } finally { rt?.dispose(); }
+}
 async function warmUp(sc, cam = camera) {
   const hid = [], direct = settings.quality === 'baja', rt = direct ? null : new THREE.WebGLRenderTarget(32, 18, { type: THREE.HalfFloatType }), prev = renderer.getRenderTarget();
   try {
@@ -285,7 +295,8 @@ const TIPS = [
   'La batería se recarga al frenar y al levantar el pie. Lo que no uses se guarda para la vuelta siguiente.',
   'Sin Overtake habilitado, el doble toque da el Boost: menos potencia, pero lo puedes usar en cualquier parte de la vuelta.',
   'Con pista mojada no hay Overtake: ahí mandan las gomas y la frenada.',
-  'Salir con las cuatro ruedas más allá de las líneas blancas cuesta 1 s de penalización.',
+  'Límites de pista: salir con las cuatro ruedas suma un aviso, y cada cinco avisos son 0,5 s de sanción.',
+  '¿Te saliste o chocaste? Puedes rebobinar unos 6 segundos, hasta tres veces por carrera.',
   'Cambia el nivel de HUD en carrera con la tecla H (Esencial, Competición, Telemetría).',
   'Pégate al rebufo del rival en las rectas: el indicador contextual muestra distancia e intensidad.',
   'Personaliza tu librea, patrocinadores y mejoras funcionales en el Garaje 3D.'
@@ -955,11 +966,13 @@ addEventListener('keydown', e => {
     if (e.code === 'Escape') togglePause();
     if (e.code === 'KeyP' && !e.repeat) { if (state.paused) togglePause(); else hx?.pitBtn(true); }
     if (!state.paused && e.code === 'KeyR') respawn();
+    if (e.code === 'KeyZ' && !e.repeat) rebobinar();
   }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyP') hx?.pitBtn(false); });
 addEventListener('blur', () => { keys.clear(); hx?.pitBtn(false); for (const k in touch) touch[k] = 0; });
 addEventListener('pointerdown', () => { if (state.mode === 'race' && race && race.phase === 'intro') skipIntro(); else if (state.mode === 'race' && race?.podium && !race.podium.over && race.podium.t > .8) skipPodium(race); });
+$('#rebBtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); rebobinar(); });
 $('#prompt').addEventListener('pointerdown', e => { if (e.currentTarget.classList.contains('act')) { e.stopPropagation(); respawn(); } });
 // táctil: dirección (mitad izquierda), pedales (derecha), pausa/cámara/HUD arriba izquierda
 //  - 'slide': volante analógico de origen flotante. El pulgar se apoya en cualquier punto de la zona y el giro
@@ -1121,10 +1134,11 @@ function readInput(dt = 0) {
     if (p.buttons[2]?.pressed && !padPrev.x) cycleHudLevel();
     if (p.buttons[3]?.pressed && !padPrev.y) cycleCam();
     if (p.buttons[12]?.pressed && !padPrev.up) cycleTower();
+    if (p.buttons[13]?.pressed && !padPrev.down) rebobinar();
     if (!!p.buttons[4]?.pressed !== !!padPrev.pit) hx?.pitBtn(!!p.buttons[4]?.pressed);
     if (p.buttons[9]?.pressed && !padPrev.start) togglePause();
     if (p.buttons[1]?.pressed && !padPrev.b && state.screen === 'hud') respawn();
-    padPrev = { a: p.buttons[0]?.pressed, x: p.buttons[2]?.pressed, y: p.buttons[3]?.pressed, start: p.buttons[9]?.pressed, b: p.buttons[1]?.pressed, back: p.buttons[5]?.pressed, pit: p.buttons[4]?.pressed, up: p.buttons[12]?.pressed, any };
+    padPrev = { a: p.buttons[0]?.pressed, x: p.buttons[2]?.pressed, y: p.buttons[3]?.pressed, start: p.buttons[9]?.pressed, b: p.buttons[1]?.pressed, back: p.buttons[5]?.pressed, pit: p.buttons[4]?.pressed, up: p.buttons[12]?.pressed, down: p.buttons[13]?.pressed, any };
     break;
   }
   const overtake = detectOvertake(throttle, inputClock);
@@ -1311,6 +1325,7 @@ async function startRace(opts = {}) {
     retire: () => { if (race !== nextRace || nextRace.phase !== 'race') return; nextRace.abandon = true; centerMsg('Abandono', 'Daños irreparables', 2600); finishPlayer(true); }
   });
   nextRace.visual = new CarVisualState(raceScene, track);
+  nextRace.reb = !ev?.net && !ev?.timed && !timeTrial ? new Rebobinador(nextRace) : null;
   // fantasma de la mejor vuelta (contrarreloj)
   if (timeTrial && setup.S.ghostLap) {
     const gl = nextRace.ghostLap = new GhostLap(def.id, category, track.N);
@@ -1337,7 +1352,7 @@ async function startRace(opts = {}) {
   race.sorted = standings();
   state.mode = 'race';
   show('hud');
-  $('#touch').classList.toggle('show', isTouch); applyTouchMode();
+  $('#touch').classList.toggle('show', isTouch); applyTouchMode(); $('#rebBtn').classList.remove('show'); document.body.classList.remove('rebobinando');
   $('#hud').classList.toggle('touchon', isTouch);
   $('#hud').classList.toggle('tt', timeTrial);
   $('#hud').classList.toggle('timed', !!race.timed);
@@ -1402,6 +1417,18 @@ function respawn() {
   p.snapRenderState();
   haptics.reset();
   toast('De vuelta a pista', '', '#F3F2EE');
+}
+
+// rebobinar: vuelve unos segundos atrás (3 por carrera). El botón y el aviso solo salen después de un error
+function rebobinar() {
+  if (!race?.reb || state.paused || state.screen !== 'hud') return;
+  if (!race.reb.empezar()) { if (race.phase === 'race' && !race.reb.act && !race.reb.quedan) toast('Sin rebobinados', 'Eran 3 por carrera', '#899096'); return; }
+  race.reb.avisoT = -99; $('#rebBtn').classList.remove('show'); haptics.reset(); audio.ui(); document.body.classList.add('rebobinando');
+}
+function avisoRebobinar(r) {
+  const b = r.reb; if (!b) return; const p = r.player.phys, mal = p.spinning || Math.abs(p.slipAngle) > .6 && p.v > 8 || p.wallHit > 6 || p.wallContact > 0 && p.v > 10 || p.surface === 'hierba' || p.surface === 'grava' || Math.abs(p.lat) > r.track.halfAt[p.index] + 3 && !p.inPit;
+  if (mal && r.phase === 'race' && !r.player.ai) b.avisoT = r.time;
+  const on = b.puede && r.time - b.avisoT < 6 && r.time >= b.avisoT, el = $('#rebBtn'); if (on !== el.classList.contains('show')) { el.classList.toggle('show', on); if (on) $('#rebN').textContent = `${isTouch ? '' : 'Tecla Z · '}quedan ${b.quedan}`; }
 }
 
 function togglePause() {
@@ -1856,7 +1883,8 @@ function raceUpdate(dt) {
     if (inp.throttle > .5 && !r.perfectStart && r.reactT < .35) { r.perfectStart = true; r.flash = .25; tv.launch(true); toast('Gran salida', 'Reacción ' + (r.reactT * 1000 | 0) + ' ms', '#ffffff'); }
   }
   // simulación de paso fijo (independiente del framerate) + interpolación de render
-  acc += Math.min(dt, .05);
+  const atras = !!r.reb?.avanzar(dt); if (!atras) { document.body.classList.remove('rebobinando'); r.reb?.guardar(Math.min(dt, .05)); } avisoRebobinar(r);
+  if (atras) acc = 0; else acc += Math.min(dt, .05);
   let physCars = r.cars.filter(c => !c.garage).map(c => c.phys);
   let otPending = !!inp.overtake;
   // si lo pide y no puede, se le dice por qué (antes no pasaba nada y parecía roto)
@@ -1973,7 +2001,9 @@ function raceUpdate(dt) {
   }
   // visuales
   const t = performance.now() / 1000;
-  if (r.podium && !r.podium.over) { r.podium.t += dt; r.podium.api.update(dt, r.podium.t, camera); if (r.podium.t > (r.podium.api.duration || 13)) endPodium(r); }
+  if (!r.carasPodio && r.phase === 'race' && !r.timed && !r.timeTrial && p.progress > r.track.N * (r.laps - .6)) prepararCaras(r);
+  if (r.podium && !r.podium.over && r.podium.espera && (r.podium.esp += dt) < 1.4) { /* la ceremonia se termina de subir a la placa detrás del corte */ }
+  else if (r.podium && !r.podium.over) { r.podium.espera = false; r.podium.t += dt; r.podium.api.update(dt, r.podium.t, camera); if (r.podium.t > (r.podium.api.duration || 13)) endPodium(r); }
   for (const c of r.cars) {
     if (c.garage || c.onPodium) continue;
     animateCar(c.model, c.phys, dt, t);
@@ -2033,16 +2063,25 @@ function finishPlayer(dnf = false) {
   $('#prompt').classList.remove('show');
 }
 
+// a poco del final se cargan las caras de los que pueden subir al podio, de a una: tú, los cuatro primeros… cada uno con la suya
+async function prepararCaras(r) {
+  const m = r.carasPodio = new Map(), usadas = new Set([0]); m.set(r.player, 0);
+  for (const c of [...r.cars].filter(c => !c.isPlayer && !c.phys.dnf).sort((a, b) => b.phys.progress - a.phys.progress).slice(0, 5)) { let k = caraDe((c.team.piloto || '').split(' ').pop()), n = 0; const L = [2, 3, 7, 8, 9, 10]; while (usadas.has(k) && n < 6) k = L[n++]; usadas.add(k); m.set(c, k); }
+  for (const k of m.values()) { await preloadCara(k, settings.quality !== 'baja'); await nextFrame(); if (race !== r) return; }
+}
 function startPodium(r, sorted) {
   const top3 = sorted.slice(0, 3), nombres = top3.map(c => c.team.piloto).join(' · ');
   if (top3.length < 3 || r.podium) return;
   try {
-    const api = createPodium(r.scene, r.track, top3.map(c => ({ team: c.team, model: c.model })), {
+    const api = createPodium(r.scene, r.track, top3.map(c => ({ team: c.team, model: c.model, cabeza: r.carasPodio?.get(c) })), {
       fx: r.fx, title: `GRAN PREMIO DE ${r.def.pais.toUpperCase()}`, sub: `${r.def.nombre.toUpperCase()} · FORMULA ULTIMATE`, onFirework: () => audio.firework(),
       drivers: r.drivers, mePos: sorted.indexOf(r.player) + 1 || 99, onPodium: () => { $('#podiumTag b').textContent = 'PODIO'; $('#podiumTag small').textContent = 'Toca o pulsa una tecla para ver la clasificación'; setTxt('podiumTitle', nombres); audio.fanfare(); audio.crowd(9, 1); tv.podium(); }
     });
     for (const c of r.cars) { if (top3.includes(c)) c.onPodium = true; else if (c.model) (c.model.root || c.model).visible = false; }
-    r.podium = { api, t: 0, over: false, pending: false };
+    const pd = r.podium = { api, t: 0, over: false, pending: false, espera: true, esp: 0 };
+    { const w = $('#wipe'); w.classList.remove('go'); void w.offsetWidth; w.classList.add('go'); }
+    // personas, copas y tablero se compilan antes de empezar: si no, el primer segundo del podio iba a tirones
+    precargarGrupo(api.group, r.scene).finally(() => { pd.espera = false; });
     $('#hud').classList.add('cinematic'); $('#tvTag').classList.remove('show');
     $('#podiumTag').classList.add('show');
     if (api.inicioPodio > 0) { const f = r.player && sorted.indexOf(r.player) < 3 ? r.player : top3[0]; $('#podiumTag b').textContent = 'PARQUE CERRADO'; $('#podiumTag small').textContent = 'Toca o pulsa una tecla para ir al podio'; setTxt('podiumTitle', f.team.piloto); audio.crowd(11, 1); }

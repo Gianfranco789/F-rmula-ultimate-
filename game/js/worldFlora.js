@@ -62,6 +62,9 @@ export function buildForest(c) {
     const sel = lim <= ult ? L.filter((t, i) => t[4] === 0 && (i * lim / ult) % 1 + lim / ult >= 1) : L.filter((t, i) => t[4] === 0 || ((i - ult) * (lim - ult) / (L.length - ult)) % 1 + (lim - ult) / (L.length - ult) >= 1);
     for (const [x, z, k, s] of sel) { const y = track.heightAt(x, z), e = k === 5 ? 5 : k === 1 ? con : k === 2 ? pal : def_(tall, hoja, x, z); trees.push([x, y, z, s, e, R() < .5 ? 0 : 1]); }
   }
+  if (c.geo && dens > .9 && !baja) { // bosques cerrados de verdad (Ardenas, Monza, Suzuka): se espesa alrededor de cada pie cartografiado
+    const n0 = trees.length, tope = Math.round(nT * (dens > 1.5 ? 1.5 : 1.15)), vueltas = dens > 1.5 ? 4 : 2; for (let q = 0; q < vueltas && trees.length < tope; q++) for (let j = 0; j < n0 && trees.length < tope; j++) { const t0 = trees[j]; if (t0[4] === 5 || R() > .7) continue; const a = R() * 6.283, r = 5 + R() * 11, x = t0[0] + Math.cos(a) * r, z = t0[2] + Math.sin(a) * r, nn = track.nearest(x, z, 12); if (nn.i >= 0 && nn.d < 26) continue; add(x, z, t0[3] * (.8 + R() * .4), t0[4]); }
+  }
   for (let t = 0; !c.geo && t < nT * 24 && trees.length < nT; t++) {
     const f = R();
     if (f < .36) { // masas con claros
@@ -144,12 +147,12 @@ export function buildNearDetail(c) {
         if (!z) { if (sf === 0 && V - .4 > l0) lat = f < .22 ? l0 + h * h * .8 : f < .4 ? V - .25 - h * .7 : f < .7 ? l0 + h * (V - l0) : V + .8 + h * 5; else if (!c.urbano || suelo !== 'ciudad') lat = V + .8 + h * 5.5; }
         if (lat < 0 || Math.abs(lat) < l0 || c.underpass[i] || (lat < V && tipoEn(track, i, s, lat + .01) > 0 && tipoEn(track, i, s, lat + .01) < 4)) {   // ficha: ni una mata sobre asfalto, pintura o grava
           grass.setMatrixAt(id, ZERO); continue; }
-        const j = h01(k * 9.1, i), [x, y, zz] = P(i, s * lat, 0), t = track.tan[i], e = (j - .5) * ds; const beyond = lat > V + .5, yy = beyond ? Math.min(y, y) : y; _q.setFromAxisAngle(UP, j * 40); const sz = (suelo === 'dunas' ? .42 : suelo === 'desierto' ? .16 : .2) + h * (dry ? .5 : .2) + (lat > V - 1 ? .16 : 0); _s.set(sz * 1.25, sz, sz * 1.25); grass.setMatrixAt(id, _m.compose(_p.set(x + t.x * e, yy + .01, zz + t.z * e), _q, _s)); const v = (.8 + j * .45) * li; grass.setColorAt(id, _c.setRGB(v * 1.05, v, v * .9));
+        const j = h01(k * 9.1, i), [x, y, zz] = P(i, s * lat, 0), t = track.tan[i], e = (j - .5) * ds; const beyond = lat > V + .5, yy = beyond ? Math.min(y, y) : y; _q.setFromAxisAngle(UP, j * 40); const sz = (suelo === 'dunas' ? .42 : suelo === 'desierto' ? .16 : .11) + h * (dry ? .5 : .11) + (lat > V - 1 ? .12 : 0); _s.set(sz * 1.25, sz, sz * 1.25); grass.setMatrixAt(id, _m.compose(_p.set(x + t.x * e, yy + .01, zz + t.z * e), _q, _s)); const v = (.8 + j * .45) * li; grass.setColorAt(id, _c.setRGB(v * 1.05, v, v * .9));
       }
       for (let k = 0; k < perS; k++) {
         const h = h01(i * 2.3 + k, s + 11), f = h01(i + 3 * k, 17 + s), id = b0 * perS + k, dark = f < .3; let lat, sz;
-        if (sf === 1 && !z) { lat = f < .3 ? l0 - 1.6 + h * 1.8 : l0 + h * (V - l0 - .3); sz = .018 + h01(k, i) * .035; const tp = tipoEn(track, i, s, lat); if (f >= .3 && tp >= 0 && tp !== 1) { stone.setMatrixAt(id, ZERO); continue; } } else if (k < perS * .3 && !z) { lat = hw - .5 - h * h * 1.6; sz = .008 + h01(k, i) * .014; } else { stone.setMatrixAt(id, ZERO); continue; }
-        const j = h01(k * 5.3, i), [x, y, zz] = P(i, s * lat, sf === 1 && lat > hw ? .02 : .045), t = track.tan[i], e = (j - .5) * ds; _q.setFromAxisAngle(UP, j * 40); _s.setScalar(sz); stone.setMatrixAt(id, _m.compose(_p.set(x + t.x * e, y + sz * .3, zz + t.z * e), _q, _s)); const v = (sf === 1 ? .35 + j * .35 : .02 + j * .02) * li; stone.setColorAt(id, _c.setRGB(v, v * .92, v * .8)); void dark;
+        if (sf === 1 && !z) { lat = f < .1 ? l0 - .5 + h * .7 : l0 + h * (V - l0 - .3); sz = .012 + h01(k, i) * .022; const tp = tipoEn(track, i, s, lat); if (f >= .1 && tp >= 0 && tp !== 1) { stone.setMatrixAt(id, ZERO); continue; } } else if (k < perS * .16 && !z) { lat = hw - .25 - h * h * .9; sz = .003 + h01(k, i) * .005; } else { stone.setMatrixAt(id, ZERO); continue; }
+        const j = h01(k * 5.3, i), [x, y, zz] = P(i, s * lat, sf === 1 && lat > hw ? .02 : .045), t = track.tan[i], e = (j - .5) * ds; _q.setFromAxisAngle(UP, j * 40); _s.setScalar(sz); stone.setMatrixAt(id, _m.compose(_p.set(x + t.x * e, y + sz * .3, zz + t.z * e), _q, _s)); const v = (sf === 1 ? .35 + j * .35 : .045 + j * .03) * li; stone.setColorAt(id, _c.setRGB(v, v * .92, v * .8)); void dark;
       }
     }
   };

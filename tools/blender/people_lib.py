@@ -2,7 +2,7 @@
 # Requiere MPFB2 instalado como extensión (BLENDER_USER_RESOURCES) y el paquete "makehuman_system_assets_cc0".
 #   FU_MH = carpeta de trabajo con  bl/extensions/user_default/mpfb , assets/ (paquete CC0) y pylib/ (pillow, scipy)
 import bpy, bmesh, os, sys, math, numpy as np
-MH = os.environ.get('FU_MH', '/tmp/claude-0/s/651015956059/scratchpad/mh'); sys.path.append(MH + '/pylib')
+MH = os.environ['FU_MH']; sys.path.append(MH + '/pylib')
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = HERE + '/out'; ASSETS = MH + '/assets'; WORK = MH + '/work'
 os.makedirs(WORK, exist_ok=True); os.makedirs(OUT, exist_ok=True)
 

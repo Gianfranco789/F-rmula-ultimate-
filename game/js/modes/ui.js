@@ -240,7 +240,7 @@ function caminoCard() {
     <div class="hi-sl"><b>${e.slFin}<small>/${H.SL_MIN}</small></b><div><span>Superlicencia ${cs.phase === 'mercado' ? 'final' : 'si la temporada terminara hoy'}</span><i class="hi-bar"><u style="width:${Math.min(100, e.slFin / H.SL_MIN * 100)}%"></u></i><small>${falta ? `Te faltan ${falta}: un ${H.SL_F2.reduce((a, v, i) => e.sl + v >= H.SL_MIN ? i + 1 : a, 0)}.º puesto final o mejor te da los puntos.` : 'Puntos suficientes para ser titular en F1.'}</small></div></div>
     <div class="hi-puertas">${e.puertas.map(({ t, n }) => `<div>${crestSVG(t, { size: 30 })}<span>${esc(t.nombre)}</span><i class="hi-bar"><u style="width:${n}%"></u></i><b>${n >= 60 ? 'Quiere ficharte' : n >= 42 ? 'Te sigue de cerca' : n >= 25 ? 'Te observa' : 'Sin interés'}</b></div>`).join('')}</div>
     <div class="hi-dos">${bar(e.confianza, 'Confianza del equipo')}${bar(e.presion, 'Presión', e.presion >= 65 ? 'mal' : '')}</div>
-    ${e.pos ? `<p class="hi-riv">Tú <b>P${e.pos}</b> · Valmaggia <b>P${e.rivalPos}</b> en el campeonato</p>` : ''}</div>`;
+    ${e.pos ? `<p class="hi-riv">Tú <b>P${e.pos}</b> · ${esc(e.rivalD?.apellido || 'Tu rival')} <b>P${e.rivalPos}</b> en el campeonato</p>` : ''}</div>`;
 }
 const estadoF1 = (e) => `<div class="m-card hi-camino"><span class="m-k">TU SITUACIÓN</span><div class="hi-dos">${bar(e.confianza, 'Confianza del equipo')}${bar(e.presion, 'Presión', e.presion >= 65 ? 'mal' : '')}</div></div>`;
 function planCard(sess, s, ev) {
@@ -860,6 +860,8 @@ function onAction(e) {
     case 'newCareer': {
       const nombre = (F.nombre || '').trim() || 'Alex', apellido = (F.apellido || '').trim() || 'Rivera';
       cs = C.newCareer({ nombre, apellido, nat: F.nat, num: Math.max(2, Math.min(99, F.num | 0 || 27)), calendar: F.calendar, length: F.length, difficulty: F.difficulty, sprints: !!F.sprints }, { f1Teams: TEAMS, nTracks: TRACKS.length });
+      // el rival cambia en cada historia: se recuerdan los últimos para no repetirlos
+      try { cs.evitar = JSON.parse(localStorage.getItem('fu.rivales') || '[]'); } catch { cs.evitar = []; }
       persistCareer(); view.form = null; break;
     }
     case 'negotiate': view.negotiate = id; view.negForm = null; view.negResult = null; view.keepScroll = true; break;
@@ -876,7 +878,7 @@ function onAction(e) {
       if (r.result === 'contraoferta') view.negForm = { salary: o.salary, years: o.years, level: o.level, role: o.role };
       persistCareer(); view.keepScroll = true; break;
     }
-    case 'sign': { const of = cs.offers.find(x => x.id === id); const r = C.signOffer(cs, id); persistCareer(); if (r.ok && of) signingFanfare(cs.world.teams[of.loan?.toTeamId || of.teamId], of); view.negotiate = null; say(r.ok ? '<b>Contrato firmado.</b>' : esc(r.error), r.ok ? 'ok' : 'warn'); if (cs.phase !== 'contrato_inicial' && view.tab !== 'mercado') view.tab = 'resumen'; break; }
+    case 'sign': { const of = cs.offers.find(x => x.id === id); const nueva = !cs.historia, r = C.signOffer(cs, id); persistCareer(); if (nueva && cs.historia) try { localStorage.setItem('fu.rivales', JSON.stringify([cs.world.drivers[cs.historia.rivalId].apellido, ...(cs.evitar || [])].slice(0, 4))); } catch { /* sin almacenamiento: el rival sale igual por sorteo */ } if (r.ok && of) signingFanfare(cs.world.teams[of.loan?.toTeamId || of.teamId], of); view.negotiate = null; say(r.ok ? '<b>Contrato firmado.</b>' : esc(r.error), r.ok ? 'ok' : 'warn'); if (cs.phase !== 'contrato_inicial' && view.tab !== 'mercado') view.tab = 'resumen'; break; }
     case 'reject': C.rejectOffer(cs, id); persistCareer(); view.keepScroll = true; break;
     case 'refuseLoan': C.refuseLoan(cs, id); persistCareer(); say('Rechazas la cesión: quedas libre y entras en el mercado.', 'warn'); break;
     case 'escena': lanzarEscena(0); return;

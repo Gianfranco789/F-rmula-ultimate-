@@ -19,11 +19,11 @@ export function createDialogo({ api, sfx }) {
     if (!el) montar(); const yo = st = { g, resolver, fin, i: -1, fase: 'carga', eq };
     q('.dg-t').innerHTML = `<b>${esc(g.t)}</b>`; q('.dg-n').innerHTML = ''; q('.dg-l').textContent = ''; q('.dg-o').innerHTML = ''; el.className = 'on carga'; document.body.classList.add('en-escena'); el.style.setProperty('--eq', eq.equipo.c1);
     const quienes = ['tu', ...new Set(g.l.map(l => l[0]).filter(k => k !== 'tu' && !CAST[k].voz))];
-    let ok = false; try { ok = await Promise.race([api.escena.poner({ lugar: g.lugar, equipo: eq.equipo, rivalEquipo: eq.rival, quienes, cabezas: Object.fromEntries(quienes.map(k => [k, CAST[k].cabeza])) }, !!LUGARES[g.lugar]?.coche), new Promise(r => setTimeout(() => r(false), 9000))]); } catch (e) { console.warn('[historia] escena 3D', e); }
+    let ok = false; try { ok = await Promise.race([api.escena.poner({ lugar: g.lugar, equipo: eq.equipo, rivalEquipo: eq.rival, quienes, cabezas: Object.fromEntries(quienes.map(k => [k, (g.reparto?.[k] || CAST[k]).cabeza])) }, !!LUGARES[g.lugar]?.coche), new Promise(r => setTimeout(() => r(false), 9000))]); } catch (e) { console.warn('[historia] escena 3D', e); }
     if (st !== yo) return; el.className = 'on' + (ok ? '' : ' plano'); yo.fase = 'l'; avanzar();
   }
   function decir(k, texto, gesto, animo) {
-    const c = CAST[k]; q('.dg-n').innerHTML = `<b>${esc(k === 'tu' ? st.g.tu : c.nombre)}</b>${k === 'tu' ? '' : `<small>${esc(c.rol)}</small>`}`;
+    const c = { ...CAST[k], ...st.g.reparto?.[k] }; q('.dg-n').innerHTML = `<b>${esc(k === 'tu' ? st.g.tu : c.nombre)}</b>${k === 'tu' ? '' : `<small>${esc(c.rol)}</small>`}`;
     const p = q('.dg-l'); p.textContent = ''; el.classList.remove('lista'); st.txt = texto; let n = 0; clearInterval(tm);
     const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches; tm = setInterval(() => { n = quieto ? texto.length : n + 2; p.textContent = texto.slice(0, n); if (n >= texto.length) completo(); }, 32);
     api.escena.linea(k, gesto, animo || 0, Math.min(6, texto.length / 17));

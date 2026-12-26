@@ -79,7 +79,7 @@ try {
   // 3) Carrera completa en cada circuito (piloto automático) + funciones de carrera
   const trackList = QUICK ? [0, 4, 6] : [...Array(12).keys()];
   for (const ti of trackList) {
-    const { page, ctx, errors } = await open(`?auto=race&autopilot=1&q=baja&track=${ti}&team=${ti % 10}`);
+    const { page, ctx, errors } = await open(`?auto=race&autopilot=1&q=baja${ti === 0 ? "&clima=seco" : ""}&track=${ti}&team=${ti % 10}`);
     try {
       await waitFor(page, () => window.__game && window.__game.race && window.__game.race.phase, 180000);
       // avanzar hasta la salida

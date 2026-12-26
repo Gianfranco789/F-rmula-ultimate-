@@ -28,4 +28,17 @@ ok('Sin errores en escenas ni ofertas', !errs.length, [...new Set(errs)].slice(0
 ok('Todas las escenas aparecen', ['firma', 'ingeniero', 'rival', 'prensa', 'pieza', 'choque', 'mitad', 'agente', 'libre1', 'orden', 'final', 'ascenso', 'cierref1', 'cierrereserva', 'cierreotra'].every(k => vistas.has(k)), [...vistas].join(' '));
 for (const cal of ['reducido', 'completo']) { const g = (l) => tabla[l + ' ' + cal]; ok(`Llegar depende de lo hecho (${cal})`, g('dominante').F1 >= 45 && g('muy bueno').F1 > g('medio').F1 && g('medio').F1 <= 25 && g('flojo').F1 <= 3); }
 ok('El campeón de F2 siempre tiene un asiento de titular en F1', campeones[0] > 50 && campeones[0] === campeones[1], campeones.join(' campeones, titulares: '));
+// reparto: el rival cambia entre historias, cada equipo tiene su jefe y el ingeniero te acompaña
+{
+  const nueva = (seed, evitar = [], k = 0) => { const cs = C.newCareer({ nombre: 'Lía', apellido: 'Prueba', nat: 'Argentina', num: 27, calendar: 'reducido', seed }, { f1Teams: TEAMS, nTracks: TRACKS.length }); cs.evitar = evitar; C.signOffer(cs, cs.offers[k].id); return cs; };
+  let ev = []; const L = []; for (let i = 0; i < 12; i++) { const cs = nueva(20260101 + i * 97, ev), a = cs.world.drivers[cs.historia.rivalId].apellido; L.push(a); ev = [a, ...ev].slice(0, 4); }
+  ok('El rival no se repite en 5 historias seguidas', L.every((a, i) => !L.slice(Math.max(0, i - 4), i).includes(a)), L.join(' '));
+  const cs = nueva(77), w = cs.world, p = W.player(w), r1 = H.reparto(cs), t1 = W.raceTeamId(p); ok('Cuatro caras distintas en la historia', new Set([0, r1.ing.cabeza, r1.jefe.cabeza, r1.rival.cabeza]).size === 4, JSON.stringify(r1));
+  const t2 = W.teamsOf(w, 'F2').find(t => t.id !== t1), rv = w.drivers[cs.historia.rivalId]; W.release(w, W.lineupOf(w, t2.id)[0], 'x'); W.release(w, p, 'x'); W.sign(w, p, t2, { role: 'titular', years: 2, salary: 100 }); const r2 = H.reparto(cs);
+  ok('Al cambiar de equipo cambia el jefe y sigue el ingeniero', r2.jefe.nombre !== r1.jefe.nombre && r2.jefe.cabeza !== r1.jefe.cabeza && r2.ing.nombre === r1.ing.nombre, r1.jefe.nombre + ' → ' + r2.jefe.nombre);
+  cs.historia.cola = []; w.year++; cs.phase = 'temporada'; W.release(w, rv, 'x'); H.comienzoTemporada(cs); const nr = w.drivers[cs.historia.rivalId], ids = cs.historia.cola.map(c => c.id);
+  ok('Si el rival deja la F2 hay otro que sí corre', nr.id !== rv.id && w.teams[W.raceTeamId(nr)].cat === 'F2' && W.raceTeamId(nr) !== t2.id && ids.join() === 'firma,rival', `${rv.apellido} → ${nr.apellido} ${ids}`);
+  const g = H.escena(cs); ok('El jefe nuevo se presenta', g.t === 'Un equipo nuevo' && g.l[0][1].includes(r2.jefe.nombre) && g.reparto.jefe.nombre === r2.jefe.nombre, g.l[0][1]);
+  const viejo = JSON.parse(JSON.stringify(nueva(5))); viejo.historia.v = 1; delete viejo.historia.equipo; ok('Una partida guardada antes sigue abriendo', !!H.escena(viejo)?.reparto && H.reparto(viejo).ing.nombre === 'Samuel Adeyemi');
+}
 process.exit(bad ? 1 : 0);

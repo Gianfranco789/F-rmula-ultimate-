@@ -1,4 +1,4 @@
-# Personas (3/3): resuelve los movimientos, los hornea en el esqueleto, crea niveles de detalle y exporta out/people.glb y out/people_caras.glb
+# Personas (3/3): resuelve los movimientos, los hornea en el esqueleto, crea niveles de detalle y exporta out/people.glb
 #   people_anim.py                      exporta      · people_anim.py -- ver clip,clip [n]   hoja de fotogramas en work/clip_*.png
 import sys, os, time, json; sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from people_lib import *
@@ -85,7 +85,7 @@ def lod(name, src, tris):
     if q.data.shape_keys: active(q); bpy.ops.object.shape_key_remove(all=True)
     m = q.modifiers.new('d', 'DECIMATE'); m.ratio = tris / tri(q); m.use_collapse_triangulate = True; apply_all(q); m = q.modifiers.new('Armature', 'ARMATURE'); m.object = rig; q.parent = rig; return q
 lod('traje_m', 'traje', 3400); lod('casco_m', 'casco', 700); lod('gorra_m', 'gorra', 420)
-for i in range(4): lod(f'cara_{i}_m', f'cara_{i}', 1700); (f'pelo_{i}' in ob) and lod(f'pelo_{i}_m', f'pelo_{i}', 900)
+
 # ---- rival: persona sentada ya posada (sin esqueleto), ≤2 000 triángulos en dos piezas
 drv = next(c for c in CL if c.name == 'conducir'); setpose(drv, 1.0); bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get()
 def frozen(name, parts, tris, ymin):
@@ -104,4 +104,3 @@ def export(path, names, anim):
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_yup=True, export_apply=False, export_animations=anim, export_animation_mode='ACTIONS', export_force_sampling=False, export_optimize_animation_size=False, export_skins=True, export_morph=True, export_morph_normal=True, export_materials='EXPORT', export_extras=False, export_def_bones=False, export_rest_position_armature=True, export_influence_nb=4)
 rig.animation_data.action = None
 export(OUT + '/people.glb', ['traje', 'traje_m', 'casco', 'casco_m', 'visera', 'balaclava', 'hans', 'gorra', 'gorra_m', 'auricular', 'rival_cuerpo', 'rival_casco'], True)
-export(OUT + '/people_caras.glb', [o.name for o in ob if o.type == 'MESH' and o.name[:4] in ('cara', 'pelo')], False)

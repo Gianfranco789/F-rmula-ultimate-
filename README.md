@@ -10,6 +10,7 @@ Juego de carreras de monoplazas en 3D para el navegador, en español. Está hech
 - Categorías F1 y F2, con 11 equipos cada una.
 - Carrera rápida, clasificación, campeonato y modo historia.
 - Garaje para cambiar colores, diseño y mejoras del coche.
+- Rebobinar unos 6 segundos, 3 veces por carrera (tecla Z o botón en pantalla).
 - Boxes, desgaste de neumáticos, daños y límites de pista. La lluvia sale con la frecuencia real de cada Gran Premio.
 - Overtake según el reglamento FIA 2026 (art. B7.2), con una batería que se recarga al frenar; sin Overtake, el mismo botón da el Boost.
 - Teclado, mando y pantalla táctil en horizontal.

@@ -16,7 +16,7 @@ const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
 await ctx.route('**/*', r => ['127.0.0.1', 'localhost'].includes(new URL(r.request().url()).hostname) ? r.continue() : r.abort());
 const page = await ctx.newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message));
-await page.goto(`http://127.0.0.1:${server.address().port}/index.html?q=baja&auto=race&autopilot=1&track=0`);
+await page.goto(`http://127.0.0.1:${server.address().port}/index.html?q=baja&auto=race&autopilot=1&track=0&clima=seco`);
 await page.waitForFunction(() => window.__game?.race && ['intro', 'lights', 'race'].includes(window.__game.race.phase), null, { timeout: 120000 });
 let pass = 0, fail = 0;
 const ok = (n, c, info) => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'} ${n}  ${info === undefined ? '' : JSON.stringify(info)}`); };
@@ -59,7 +59,7 @@ ok('La batería solo sube frenando o levantando el pie, y solo baja con el modo 
 ok('La IA usa el Overtake habilitado y nunca el Boost', R.activations > 0 && R.used > .3 && R.aiBoost === 0, { activations: R.activations, used: +R.used.toFixed(2), boost: R.aiBoost });
 
 // 1.ª vuelta sin Overtake + jugador: doble toque activa y pausa, el gasto sigue al acelerador
-await page.goto(`http://127.0.0.1:${server.address().port}/index.html?q=baja&auto=race&track=0`);
+await page.goto(`http://127.0.0.1:${server.address().port}/index.html?q=baja&auto=race&track=0&clima=seco`);
 await page.waitForFunction(() => window.__game?.race && window.__game.race.phase === 'intro', null, { timeout: 120000 });
 const P = await page.evaluate(async () => {
   const { AIDriver } = await import('./js/ai.js');

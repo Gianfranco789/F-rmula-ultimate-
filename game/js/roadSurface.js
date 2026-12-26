@@ -68,8 +68,8 @@ uniform sampler2D tA, tAN; uniform float uEdad, uWorn; uniform vec3 uTint; unifo
       float box(float x, float a, float b, float w){ return smoothstep(a - w, a + w, x) * (1. - smoothstep(b - w, b + w, x)); }`,
     map: `
       vec2 p = vWP.xz; float lat = vRd.x, al = vRd.y, bk = vColor.g, dl = lat - (vColor.b * 2. - 1.) * uHalf; float fw = fwidth(lat) + 1e-4;
-      vec3 a1 = texture2D(tA, p).rgb, a2 = texture2D(tA, mat2(.8, -.6, .6, .8) * p * .31).rgb;
-      vec3 col = mix(a1, a2, .22); { float md = clamp(fw * 16., .16, .9); vec3 mean = texture2D(tA, p, 7.).rgb; col = mix(col, mean, md); } col *= vec3(1.03, 1., .96) * .86 * uTint;
+      vec3 a1 = texture2D(tA, p * 1.9).rgb, a2 = texture2D(tA, mat2(.8, -.6, .6, .8) * p * .83).rgb;   // árido fino: la pista se lee lisa, no como grava
+      vec3 col = mix(a1, a2, .3); { float md = clamp(.42 + fw * 14., .42, .95); vec3 mean = texture2D(tA, p, 7.).rgb; col = mix(col, mean, md); } col *= vec3(1.03, 1., .96) * .86 * uTint;
       float m1 = wN(p * .055), m2 = wN(p * .33 + 9.), m3 = wN(p * 1.7);
       col *= mix(1.02, .66 + .36 * m1 + .24 * m2 + .1 * m3, .55 + .5 * uEdad);   // manchas a tres escalas (menos en asfalto nuevo)
       { float ag = wN(vec2(lat * .9, al * .012 + 60.)); col *= .88 + .24 * ag; }
@@ -96,7 +96,7 @@ uniform sampler2D tA, tAN; uniform float uEdad, uWorn; uniform vec3 uTint; unifo
       gR = clamp((exp(-dl * dl / 5.2) * .52 + (exp(-pow(abs(dl) - .82, 2.) / .16)) * .24) * (.72 + .5 * vt), 0., 1.) * uWorn;
       float sk = smoothstep(.5, .78, vt2 * .55 + vt * .5) * bk * exp(-dl * dl / 6.5) * smoothstep(.2, .55, wN(vec2(lat * 3.3, al * .021 + 40.)) + .15 * bk);
       gR = clamp(gR + bk * .22 * exp(-dl * dl / 4.), 0., 1.);
-      col *= 1. - .46 * gR; col = mix(col, vec3(.018), sk * .72);
+      col *= 1. - .56 * gR; col = mix(col, vec3(.018), sk * .8);
       // polvo y canicas fuera de la trazada
       float off = smoothstep(2.4, 5.5, abs(dl)); col = mix(col, col * vec3(1.16, 1.12, 1.04) + .008, off * (.45 + .4 * m2)); col = mix(col, uPolvo.rgb * (.55 + .25 * m3), uPolvo.a * smoothstep(1.6, 6.5, abs(dl) + 1.6 * (m2 - .5)) * (.35 + .65 * m2) * (1. - .8 * wetK()));
       // línea blanca de límite, gastada
@@ -106,7 +106,7 @@ uniform sampler2D tA, tAN; uniform float uEdad, uWorn; uniform vec3 uTint; unifo
       col *= mix(1., .5, wW); col = mix(col, col * .62, wP);
       diffuseColor.rgb = col * vColor.r;
       #ifdef FU_HQ
-      { vec2 t1 = texture2D(tAN, p).xy * 2. - 1.; vec2 t2 = texture2D(tAN, p * .31).xy * 2. - 1.; nT = (t1 + t2 * .6) * (1. - .45 * gR) * (1. - .6 * wW); }
+      { vec2 t1 = texture2D(tAN, p * 1.9).xy * 2. - 1.; vec2 t2 = texture2D(tAN, p * .83).xy * 2. - 1.; nT = (t1 * .55 + t2 * .35) * (1. - .45 * gR) * (1. - .6 * wW); }
       #else
       nT = vec2(0.);
       #endif
@@ -119,7 +119,7 @@ uniform sampler2D tA, tAN; uniform float uEdad, uWorn; uniform vec3 uTint; unifo
 // hierba / arena / grava / asfalto de escapatoria: mismo material parametrizado por textura.
 // vertexColor = luz horneada y tono; aExtra (solo terreno) = cercanía a la pista
 export function groundMaterial(kind, { hq, tint = [1, 1, 1], macroA = [1.1, 1.03, .85], macroB = [.82, .92, .82], mow = 0, mowDir = [1, 0], key = '' }) {
-  const S = { hierba: ['hierba', .5, .7, .92], arena: ['arena', .3333, .55, .95], grava: ['grava', .625, 1.1, 1.0], asfalto: ['asfalto', 1, .5, .98] }[kind];
+  const S = { hierba: ['hierba', .5, .7, .92], arena: ['arena', .3333, .55, .95], grava: ['grava', .625, 1.1, 1.0], asfalto: ['asfalto', 1.7, .32, .98] }[kind];
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, vertexColors: true });
   m.userData.ownEnv = kind === 'asfalto' ? .7 : .45;
   return common(m, 'fuGr' + kind + key, hq, {
@@ -129,7 +129,7 @@ export function groundMaterial(kind, { hq, tint = [1, 1, 1], macroA = [1.1, 1.03
     map: `vec2 p = vWP.xz; vec2 q = p * ${S[1].toFixed(4)};
       float dist = length(vViewPosition), fd = smoothstep(18., 160., dist);
       vec3 a1 = texture2D(tA, q).rgb, a2 = texture2D(tA, mat2(.8, -.6, .6, .8) * q * .23 + .3).rgb, a3 = texture2D(tA, mat2(-.28, .96, -.96, -.28) * q * .041).rgb;
-      vec3 col = ${kind === 'asfalto' ? 'mix(mix(a1, texture2D(tA, q, 7.).rgb, clamp(length(fwidth(q)) * 14., .3, .85)), a2, .08)' : 'mix(mix(a1, a2, .35 + .25 * wN(p * .11)), a3, .22 + .3 * fd)'} * ${S[3].toFixed(2)};
+      vec3 col = ${kind === 'asfalto' ? 'mix(mix(a1, texture2D(tA, q, 7.).rgb, clamp(.4 + length(fwidth(q)) * 10., .4, .92)), a2, .08)' : 'mix(mix(a1, a2, .35 + .25 * wN(p * .11)), a3, .22 + .3 * fd)'} * ${S[3].toFixed(2)};
       float mac = wN(p * .0046) * .5 + wN(p * .017 + 7.3) * .3 + wN(p * .083) * .2;
       ${kind === 'hierba' ? 'col = mix(vec3(dot(col, vec3(.3, .59, .11))), col, .74) * vec3(1.04, .98, .96);' : ''} col *= mix(uMB, uMA, smoothstep(.25, .75, mac)) * uTint; col *= .88 + .24 * wN(p * .42);
       float mw = abs(fract(dot(p, uMD) / 9.) - .5) * 2.; col *= 1. + vEx * uMow * (smoothstep(.44, .56, mw) - .5) * .2;

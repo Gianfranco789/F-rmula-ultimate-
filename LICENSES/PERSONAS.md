@@ -1,6 +1,6 @@
 # Personas (pilotos, mecánicos e ingenieros)
 
-Archivos: `game/assets/people.glb`, `people_caras.glb`, `people_cara_0..3.webp`, `people_mask.webp`, `people_mask_mec.webp`, `people_n.webp`, `people_orm.webp`.
+Archivos: `game/assets/people.glb`, `people_cara_0..11.glb`, `people_cara_0..11.webp`, `people_frente_0..11.webp` (primer plano: poros, arrugas y barba dibujados por `people_heads.py`), `people_mask.webp`, `people_mask_mec.webp`, `people_n.webp`, `people_orm.webp`.
 
 | Origen | Qué se usa | Licencia |
 |---|---|---|

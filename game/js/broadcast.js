@@ -147,7 +147,7 @@ export function computeFlag(r, state) {
   // blanca y negra: 3.º o 4.º aviso por límites (como en F1/F2)
   if ((p.tl?.warnings || 0) >= 3 && now - (state.bnT ?? -99) < 6) return 'bn';
   const ahead = (c) => { let d = ((c.phys.progress - p.progress) % N + N) % N; return d * t.ds; };
-  let flag = null, best = Infinity;
+  let flag = null, best = Infinity; const lentos = state.lentos || (state.lentos = new Map());
   for (const c of r.cars) {
     if (c.isPlayer || c.garage || c.phys.finished || c.phys.inPit) continue;
     if (now < 10 && (c.phys.lap || 0) <= 1 && !c.dnf && !(c.phys.wallContact > 0)) continue; // aún saliendo de la parrilla
@@ -156,10 +156,14 @@ export function computeFlag(r, state) {
       const v = Math.abs(c.phys.v);
       // lentitud relativa a la velocidad normal de ese punto (una chicane lenta no es un coche lento)
       const ratio = v / Math.max(14, (t.speed && t.speed[c.phys.index]) || 40);
+      // en una horquilla con tráfico van todos despacio: solo es «lento» quien lo es un rato seguido y sin otro coche justo delante
+      const cola = r.cars.some(o => { if (o === c || o.garage || o.phys.inPit) return false; const g = ((o.phys.progress - c.phys.progress) % N + N) % N * t.ds; return g > 0 && g < 45; });
+      if (ratio >= .5 || cola) lentos.delete(c); else if (!lentos.has(c) || lentos.get(c) > now) lentos.set(c, now);
+      const lleva = lentos.has(c) ? now - lentos.get(c) : 0;
       const off = c.phys.surface && c.phys.surface !== 'asfalto' && c.phys.surface !== 'piano';
       if (v < 4 && Math.abs(c.phys.lat) < (t.halfAt?.[c.phys.index] ?? t.half) + 1) { if (d < best || flag !== 'doble_amarilla') { flag = 'doble_amarilla'; best = d; } }
-      else if (flag !== 'doble_amarilla' && ((off && v < 30) || (c.phys.wallContact || 0) > 0 || (ratio < .3 && now > 8))) { flag = 'amarilla'; best = Math.min(best, d); }
-      else if (!flag && ratio < .5 && now > 8) flag = 'blanca';
+      else if (flag !== 'doble_amarilla' && ((off && v < 30) || (c.phys.wallContact || 0) > 0 || (ratio < .3 && lleva > .7 && now > 8))) { flag = 'amarilla'; best = Math.min(best, d); }
+      else if (!flag && lleva > 2.5 && now > 8) flag = 'blanca';
     }
   }
   if (flag) return flag;

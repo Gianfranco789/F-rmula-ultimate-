@@ -292,7 +292,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
     u.saturation.value = L.sat; u.contrast.value = L.con; u.vignette.value = L.vig;
     u.tintShadow.value.set(...L.ts); u.tintHigh.value.set(...L.th);
     u.bloomK.value = L.bloom[0];
-    u.tone.value = L.tone || 0; u.sharp.value = direct ? 0 : name === 'menu' ? .35 : .55;
+    u.tone.value = L.tone || 0; u.sharp.value = direct ? 0 : name === 'menu' ? .35 : .2;
     if (bright) bright.uniforms.threshold.value = L.bloom[1];
   }
   return {

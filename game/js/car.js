@@ -1384,12 +1384,12 @@ function teamMaterials(team, isPlayer, livery = null, hero = false) {
   if (fp) {
     hi = fp.matte
       ? new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, color: '#ececec', roughness: fp.roughness, metalness: fp.metalness, envMapIntensity: 0.9 })
-      : new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, color: '#f0f0f0', roughness: fp.roughness, metalness: fp.metalness, clearcoat: fp.clearcoat, clearcoatRoughness: fp.clearcoatRoughness, envMapIntensity: 1.28 });
+      : new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, color: '#f0f0f0', roughness: fp.roughness, metalness: fp.metalness, clearcoat: fp.clearcoat, clearcoatRoughness: fp.clearcoatRoughness * .6, envMapIntensity: 1.65 });
     lo = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, color: '#eaeaea', roughness: fp.roughness, metalness: fp.metalness });
   } else {
     hi = st.matte
       ? new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, color: '#ececec', roughness: .56, metalness: .04, envMapIntensity: 0.9 })
-      : new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, color: '#efefef', roughness: .34, metalness: .08, clearcoat: .96, clearcoatRoughness: .06, envMapIntensity: 1.28 });
+      : new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, color: '#efefef', roughness: .3, metalness: .1, clearcoat: 1, clearcoatRoughness: .035, envMapIntensity: 1.7 });
     lo = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, color: '#eaeaea', roughness: st.matte ? .58 : .32, metalness: .06 });
   }
   if (hero && hi.isMeshPhysicalMaterial) {

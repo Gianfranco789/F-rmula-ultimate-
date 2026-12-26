@@ -6,6 +6,23 @@ import { rnd, player, teamsOf, lineupOf, raceTeamId, effRole, carRank, release, 
 import { driverStandings, currentEvent } from './season.js';
 
 const cl = (v, a = 0, b = 100) => Math.min(b, Math.max(a, v)), R = Math.round;
+// Reparto de cada partida: nadie se repite en dos historias seguidas ni en dos equipos. cabeza = modelo de people.js
+export const RIVALES = [
+  { nombre: 'Matteo', apellido: 'Valmaggia', abrev: 'VLM', nat: 'Italia', cabeza: 3 }, { nombre: 'Lukas', apellido: 'Reinholt', abrev: 'RNH', nat: 'Alemania', cabeza: 7 }, { nombre: 'Thiago', apellido: 'Monteverde', abrev: 'MVD', nat: 'Brasil', cabeza: 8 },
+  { nombre: 'Idris', apellido: 'Bellamare', abrev: 'BLM', nat: 'Francia', cabeza: 9 }, { nombre: 'Ren', apellido: 'Hayasaka', abrev: 'HYS', nat: 'Japón', cabeza: 2 }, { nombre: 'Kaito', apellido: 'Morinobe', abrev: 'MRB', nat: 'Japón', cabeza: 10 }
+];
+const JEFES = [['Kenji Arakawa', 4], ['Walter Hochfeld', 5], ['Emmanuel Okorie', 6], ['Shunsuke Tamaoki', 4], ['Alain Desrosiers', 5], ['Desmond Achterbeek', 6]], INGENIEROS = [['Samuel Adeyemi', 1], ['Fergus Dunmore', 11]], CARAS_PILOTO = [2, 3, 7, 8, 9, 10];
+const semilla = (t) => { let h = 7; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+/** Cara de un piloto cualquiera de la parrilla: siempre la misma para el mismo apellido (caras genéricas, no retratos). */
+export const caraDe = (apellido) => RIVALES.find(r => r.apellido === apellido)?.cabeza ?? CARAS_PILOTO[semilla(apellido) % CARAS_PILOTO.length];
+const persona = ([nombre, cabeza], rol) => ({ nombre, cabeza, rol });
+// jefe: uno por equipo, con otra cara si vienes de otro sitio · ingeniero: te acompaña toda la carrera · rival: su propio piloto
+export function reparto(save) {
+  const h = save.historia, w = save.world, R = h.reparto ||= {}, t = raceTeamId(player(w)) || Object.keys(w.teams)[0], rd = w.drivers[h.rivalId]; R.jefes ||= {};
+  R.ing ||= h.v >= 2 ? persona(INGENIEROS[w.seed % INGENIEROS.length], CAST.ing.rol) : persona(INGENIEROS[0], CAST.ing.rol);
+  if (!R.jefes[t]) { const ya = Object.values(R.jefes), k0 = h.v >= 2 || ya.length ? semilla(t + w.seed) : 0, L = JEFES.map((_, i) => JEFES[(k0 + i) % JEFES.length]); R.jefes[t] = persona(L.find(j => !ya.some(y => y.nombre === j[0]) && ya.at(-1)?.cabeza !== j[1]) || L[0], CAST.jefe.rol); }
+  return { ing: R.ing, jefe: R.jefes[t], rival: { nombre: rd ? nom(rd) : CAST.rival.nombre, cabeza: caraDe(rd?.apellido), rol: CAST.rival.rol } };
+}
 export const CAST = {
   tu: { cabeza: 0 }, ing: { nombre: 'Samuel Adeyemi', rol: 'Ingeniero de pista', cabeza: 1 }, jefe: { nombre: 'Kenji Arakawa', rol: 'Jefe de equipo', cabeza: 2 },
   rival: { nombre: 'Matteo Valmaggia', rol: 'Tu rival', cabeza: 3 }, agente: { nombre: 'Julia Ferrer', rol: 'Tu representante · videollamada', voz: true },
@@ -20,16 +37,16 @@ const nom = (d) => `${d.nombre} ${d.apellido}`;
 
 // ---------- comienzo: al firmar el primer contrato entra el rival en un equipo de nivel parecido ----------
 export function iniciar(save) {
-  const w = save.world, p = player(w), mio = w.teams[raceTeamId(p)];
+  const w = save.world, p = player(w), libres = RIVALES.filter(r => !(save.evitar || []).includes(r.apellido) && r.apellido !== p.apellido), yo = (libres.length ? libres : RIVALES)[semilla(w.seed) % (libres.length || RIVALES.length)], mio = w.teams[raceTeamId(p)];
   const t = teamsOf(w, 'F2').filter(x => x.id !== mio.id).sort((a, b) => Math.abs(a.car - mio.car) - Math.abs(b.car - mio.car) || b.car - a.car)[0];
   const fuera = lineupOf(w, t.id).sort((a, b) => ability(a) - ability(b))[0]; if (fuera) release(w, fuera, 'sustituido');
   const usados = new Set(Object.values(w.drivers).map(d => d.num)); let num = 77; while (usados.has(num)) num--;
-  const d = createDriver(w, { cat: 'F2', age: 20, lo: 71, hi: 74, potLo: 84, potHi: 87, nombre: 'Matteo', apellido: 'Valmaggia', abrev: 'VLM', num, nat: 'Italia' });
+  const d = createDriver(w, { cat: 'F2', age: 20, lo: 71, hi: 74, potLo: 84, potHi: 87, nombre: yo.nombre, apellido: yo.apellido, abrev: yo.abrev, num, nat: yo.nat });
   w.drivers[d.id] = d; sign(w, d, t, { role: 'titular', years: 2, salary: salaryFor(w, d, t, 'titular') });
   // tres puertas a la F1: un equipo modesto, uno medio y uno grande
   const f1 = teamsOf(w, 'F1').sort((a, b) => a.car - b.car), g = Math.floor(f1.length / 3), en = (a, b) => f1[a + Math.floor(rnd(w) * Math.max(1, b - a))].id;
   const puertas = [en(0, g), en(g, 2 * g), en(2 * g, f1.length)];
-  save.historia = { v: 1, rivalId: d.id, confianza: 50, presion: 35, prensa: 50, rival: 0, mate: 0, sl: { [w.year - 1]: SL_INICIO }, interes: Object.fromEntries(puertas.map((id, i) => [id, [22, 15, 8][i]])), puertas, pieza: 0, reto: null, retos: [0, 0], cola: [], vistas: {}, diario: [] };
+  save.historia = { v: 2, rivalId: d.id, equipo: mio.id, confianza: 50, presion: 35, prensa: 50, rival: 0, mate: 0, sl: { [w.year - 1]: SL_INICIO }, interes: Object.fromEntries(puertas.map((id, i) => [id, [22, 15, 8][i]])), puertas, pieza: 0, reto: null, retos: [0, 0], cola: [], vistas: {}, diario: [] };
   encolar(save, 'firma'); encolar(save, 'ingeniero');
 }
 export const activa = (save) => !!save?.historia;
@@ -37,7 +54,7 @@ function encolar(save, id, ctx = {}) { const h = save.historia, k = `${id}-${sav
 export const pendiente = (save) => save?.historia?.cola[0] || null;
 
 // ---------- efectos ----------
-const NOM = { confianza: 'Confianza del equipo', presion: 'Presión', prensa: 'Prensa', rival: 'Relación con Valmaggia', mate: 'Relación con tu compañero', interes: 'Interés de F1', sl: 'Superlicencia', pieza: 'Mejora del coche' };
+const NOM = { confianza: 'Confianza del equipo', presion: 'Presión', prensa: 'Prensa', rival: 'Relación con tu rival', mate: 'Relación con tu compañero', interes: 'Interés de F1', sl: 'Superlicencia', pieza: 'Mejora del coche' };
 export function aplicar(save, e = {}) {
   const h = save.historia, out = [];
   for (const [k, v] of Object.entries(e)) {
@@ -55,7 +72,7 @@ const anotar = (save, t) => { const h = save.historia; h.diario.unshift({ year: 
 // ---------- plan de carrera: el ingeniero propone y tú eliges cuánto arriesgas ----------
 const RETOS = {
   remonta: { t: (n) => `Gana ${n} posiciones desde la salida`, ok: (i, n) => i.pos && i.grid && i.grid - i.pos >= n },
-  rival: { t: () => 'Termina por delante de Valmaggia', ok: (i) => i.pos && (!i.rivalPos || i.pos < i.rivalPos) },
+  rival: { t: (n) => `Termina por delante de ${n || 'tu rival'}`, ok: (i) => i.pos && (!i.rivalPos || i.pos < i.rivalPos) },
   mate: { t: () => 'Termina por delante de tu compañero', ok: (i) => i.beatTeammate === true || (i.pos && i.beatTeammate == null) },
   puntos: { t: (n) => `Termina entre los ${n} primeros`, ok: (i, n) => i.pos && i.pos <= n },
   limpia: { t: () => 'Carrera limpia: sin abandonar y con 1 aviso como máximo', ok: (i) => !i.dnf && i.warnings <= 1 }
@@ -67,7 +84,7 @@ export function planes(save, sess, grid) {
   if (h.planes?.key !== key) {
     const pos = grid ? grid.indexOf(p.id) + 1 : 11, exp = (carRank(w, raceTeamId(p) || p.tempSeat) - 1) * 2 + 2, seed = rnd(w), f2 = s.cat === 'F2';
     const seguro = seed < .5 ? { k: 'limpia' } : pos > 14 ? { k: 'remonta', n: 2 } : { k: 'mate' };
-    const valiente = f2 && seed > .3 && seed < .75 ? { k: 'rival' } : pos > 8 ? { k: 'remonta', n: Math.min(8, Math.max(4, R((pos - 1) * .4))) } : { k: 'puntos', n: Math.max(1, Math.min(8, R(Math.min(exp, pos) * .7))) };
+    const valiente = f2 && seed > .3 && seed < .75 ? { k: 'rival', n: w.drivers[h.rivalId]?.apellido } : pos > 8 ? { k: 'remonta', n: Math.min(8, Math.max(4, R((pos - 1) * .4))) } : { k: 'puntos', n: Math.max(1, Math.min(8, R(Math.min(exp, pos) * .7))) };
     h.planes = { key, lista: [seguro, { ...valiente, x: 1 }], sel: 0 };
   }
   return h.planes;
@@ -110,7 +127,17 @@ export function trasRonda(save, r) {
   if (at(.8)) encolar(save, 'orden', { pos });
   if (r === n - 2) encolar(save, 'final', { pos, sl: superlicencia(h, w.year) + slPorPuesto(pos), equipo: mejorPuerta(save) });
 }
-export function comienzoTemporada(save) { if (activa(save) && save.phase === 'temporada' && player(save.world).contract && w2(save) === 'F2') encolar(save, 'rival'); }
+export function comienzoTemporada(save) { if (activa(save) && save.phase === 'temporada' && player(save.world).contract && w2(save) === 'F2') presentar(save); }
+// al empezar cada temporada: si cambiaste de equipo te recibe su jefe; si tu rival ya no corre en F2 (subió, se retiró), el puesto lo toma el mejor de los que quedan
+function presentar(save) {
+  const h = save.historia, w = save.world, p = player(w), t = raceTeamId(p); if (h.equipo && h.equipo !== t) encolar(save, 'firma', { nuevo: true }); h.equipo = t;
+  const r = w.drivers[h.rivalId]; let cambio = false;
+  if (!r || w.teams[raceTeamId(r)]?.cat !== 'F2' || effRole(r) !== 'titular') {
+    const n = teamsOf(w, 'F2').filter(x => x.id !== t).flatMap(x => lineupOf(w, x.id)).filter(d => !d.isPlayer).sort((a, b) => ability(b) - ability(a))[0];
+    if (n) { anotar(save, `${r ? nom(r) + ' ya no corre en la F2. ' : ''}${nom(n)} es ahora tu rival.`); h.rivalId = n.id; h.rival = 0; cambio = true; }
+  }
+  encolar(save, 'rival', { otraVez: !cambio && w.year > (h.debut ??= w.year), mate: raceTeamId(w.drivers[h.rivalId]) === t });
+}
 const w2 = (save) => save.world.teams[raceTeamId(player(save.world))]?.cat;
 export const mejorPuerta = (save) => [...save.historia.puertas].sort((a, b) => save.historia.interes[b] - save.historia.interes[a])[0];
 
@@ -168,19 +195,21 @@ export function estado(save) {
 export function escena(save, c = pendiente(save)) {
   if (!c) return null; const h = save.historia, w = save.world, p = player(w), t = w.teams[raceTeamId(p)] || Object.values(w.teams)[0], x = c.ctx || {}, E = x.equipo ? w.teams[x.equipo].nombre : 'un equipo de F1';
   const s = save.seasons.F2, mate = s?.lineup.find(e => e.teamId === t.id && e.driverId !== p.id), M = mate ? w.drivers[mate.driverId].apellido : 'tu compañero', obj = p.contract?.objectives?.[0], TK = s ? w.teams[raceTeamId(w.drivers[h.rivalId])]?.nombre || 'otro equipo' : '';
+  const rep = reparto(save), rd = w.drivers[h.rivalId], RV = rd?.apellido || 'Tu rival', RN = rd?.nombre || '', ING = rep.ing.nombre.split(' ')[0];
   const G = {
-    firma: () => ({ t: 'La firma', lugar: 'despacho', l: [['jefe', `Esto es ${t.nombre}, ${p.nombre}. Aquí tienes un coche, un ingeniero y una temporada.`, 'reposo', .5], ['jefe', 'Te lo digo claro: no fichamos a debutantes para que aprendan despacio. Hay una lista de espera para ese asiento.', 'brazos_cruzados'], ['jefe', 'Un buen año aquí y la Fórmula 1 te mira. Un mal año y no se acuerda nadie. ¿Qué has venido a hacer?', 'brazos_cruzados']],
-      o: [['«A ganar. Un año aquí y a la F1.»', { presion: 9, prensa: 5, confianza: 3, interes: 2 }, 'Me gusta. Ahora demuéstralo, porque lo voy a repetir en cada reunión.'], ['«A trabajar carrera a carrera.»', { presion: -5, confianza: 4 }, 'Cabeza fría. Eso, en este campeonato, vale medio segundo.'], ['«A tener el mejor coche posible.»', { confianza: 1, pieza: .5, presion: 2 }, 'Entonces siéntate con Samuel. Si le das buenos datos, él te da un buen coche.']] }),
-    ingeniero: () => ({ t: 'Tu ingeniero', lugar: 'box', l: [['ing', `Samuel. Voy a ser la voz que oigas por la radio. Con ${M} al otro lado del box, los dos usáis el mismo coche: no hay excusas.`, 'tableta', .4], ['ing', 'Antes de cada carrera te daré un plan prudente y uno ambicioso. El ambicioso suma el doble… si sale.', 'tableta'], ['ing', 'Nos queda una tarde de pruebas. ¿En qué la gastamos?', 'reposo']],
+    firma: () => ({ t: x.nuevo ? 'Un equipo nuevo' : 'La firma', lugar: 'despacho', l: x.nuevo ? [['jefe', `${rep.jefe.nombre}. Dirijo ${t.nombre}. Lo que hiciste en tu equipo anterior me sirvió para llamarte; desde hoy no cuenta.`, 'reposo', .4], ['jefe', `${ING} viene contigo: fue tu condición y me pareció sensata. El resto lo aprendes aquí.`, 'brazos_cruzados'], ['jefe', '¿Con qué idea llegas?', 'reposo']] : [['jefe', `Esto es ${t.nombre}, ${p.nombre}. Aquí tienes un coche, un ingeniero y una temporada.`, 'reposo', .5], ['jefe', 'Te lo digo claro: no fichamos a debutantes para que aprendan despacio. Hay una lista de espera para ese asiento.', 'brazos_cruzados'], ['jefe', 'Un buen año aquí y la Fórmula 1 te mira. Un mal año y no se acuerda nadie. ¿Qué has venido a hacer?', 'brazos_cruzados']],
+      o: [['«A ganar. Un año aquí y a la F1.»', { presion: 9, prensa: 5, confianza: 3, interes: 2 }, 'Me gusta. Ahora demuéstralo, porque lo voy a repetir en cada reunión.'], ['«A trabajar carrera a carrera.»', { presion: -5, confianza: 4 }, 'Cabeza fría. Eso, en este campeonato, vale medio segundo.'], ['«A tener el mejor coche posible.»', { confianza: 1, pieza: .5, presion: 2 }, 'Entonces siéntate con ' + ING + '. Si le das buenos datos, él te da un buen coche.']] }),
+    ingeniero: () => ({ t: 'Tu ingeniero', lugar: 'box', l: [['ing', `${ING}. Voy a ser la voz que oigas por la radio. Con ${M} al otro lado del box, los dos usáis el mismo coche: no hay excusas.`, 'tableta', .4], ['ing', 'Antes de cada carrera te daré un plan prudente y uno ambicioso. El ambicioso suma el doble… si sale.', 'tableta'], ['ing', 'Nos queda una tarde de pruebas. ¿En qué la gastamos?', 'reposo']],
       o: [['En el ritmo a una vuelta', { interes: 1, confianza: 2, presion: 1 }, 'Salir delante es media carrera. Hecho.', { quali: 2 }], ['En cuidar los neumáticos', { confianza: 2, presion: -2 }, 'Bien pensado: la carrera larga es la que da más puntos.', { tyre: 3 }], ['En practicar salidas y defensa', { confianza: 2 }, 'La primera vuelta de la F2 es una guerra. Vamos a prepararla.', { race: 2 }]] }),
-    rival: () => ({ t: 'Valmaggia', lugar: 'box', l: [['rival', `Así que tú eres quien ficharon en ${t.nombre}. Matteo Valmaggia, ${TK}.`, 'brazos_cruzados', .3], ['rival', 'Los mismos ojeadores que te miran a ti me miran a mí. Y arriba hay un asiento, no dos.', 'brazos_cruzados'], ['rival', 'Nada personal. Cuando me veas en el retrovisor, facilita las cosas.', 'reposo', .6]],
+    rival: () => ({ t: RV, lugar: 'box', l: x.mate ? [['rival', `Mismo box, mismo coche. Ya no hay a quién echarle la culpa, ¿eh?`, 'brazos_cruzados', .4], ['rival', 'El año pasado te medías conmigo desde lejos. Ahora van a comparar cada vuelta.', 'brazos_cruzados'], ['rival', 'Y arriba sigue habiendo un solo asiento.', 'reposo']]
+      : x.otraVez ? [['rival', `Otro año más por aquí. Yo sigo en esto con ${TK}.`, 'brazos_cruzados', .3], ['rival', 'Ya nos conocemos. Sé dónde frenas y tú sabes dónde ataco.', 'brazos_cruzados'], ['rival', 'Uno de los dos no va a estar en la F2 el año que viene. Pienso ser yo.', 'reposo', .5]] : [['rival', `Así que tú eres quien ficharon en ${t.nombre}. ${RN} ${RV}, ${TK}.`, 'brazos_cruzados', .3], ['rival', 'Los mismos ojeadores que te miran a ti me miran a mí. Y arriba hay un asiento, no dos.', 'brazos_cruzados'], ['rival', 'Nada personal. Cuando me veas en el retrovisor, facilita las cosas.', 'reposo', .6]],
       o: [['«En el retrovisor te voy a ver yo.»', { rival: -20, presion: 4, prensa: 4 }, 'Ja. Al menos va a ser divertido.'], ['«Que gane el mejor.»', { rival: 15, presion: -2 }, 'Eso dicen todos en la primera carrera. Suerte.'], ['No decir nada y seguir', { rival: -5, presion: -3, confianza: 1 }, 'Ni una palabra. Ya me contestarás en la pista.']] }),
-    prensa: () => ({ t: 'Primera rueda de prensa', lugar: 'prensa', l: [['prensa', x.bien ? `P${x.pos} en tu primer fin de semana. ¿Te sorprende o esperabas más?` : 'Un debut difícil. ¿Se te ha hecho grande la categoría?'], ['tu', x.bien ? 'El coche iba bien y el equipo hizo un gran trabajo.' : 'Es la primera carrera. Hay mucho que revisar.', 'reposo', x.bien ? .5 : 0], ['prensa', 'Valmaggia dice que este año solo hay un piloto listo para la F1, y que es él. ¿Qué le contestas?']],
+    prensa: () => ({ t: 'Primera rueda de prensa', lugar: 'prensa', l: [['prensa', x.bien ? `P${x.pos} en tu primer fin de semana. ¿Te sorprende o esperabas más?` : 'Un debut difícil. ¿Se te ha hecho grande la categoría?'], ['tu', x.bien ? 'El coche iba bien y el equipo hizo un gran trabajo.' : 'Es la primera carrera. Hay mucho que revisar.', 'reposo', x.bien ? .5 : 0], ['prensa', RV + ' dice que este año solo hay un piloto listo para la F1, y que es él. ¿Qué le contestas?']],
       o: [['«Que hable. Yo corro.»', { presion: -3, prensa: 3, rival: 3 }, 'Titular elegante. Gracias.'], ['«Me verá subir a mí.»', { prensa: 9, presion: 8, rival: -15, interes: 2 }, 'Esto abre portada mañana.'], ['«Prefiero hablar del equipo.»', { confianza: 5, prensa: -3 }, 'Entendido. En tu box lo van a agradecer.']] }),
     pieza: () => ({ t: 'Una pieza nueva', lugar: 'muro', l: [['ing', x.si ? 'Llegó el suelo nuevo. Hay una sola unidad para este fin de semana… y el jefe quiere que la uses tú.' : `Llegó el suelo nuevo. Hay una sola unidad y, de momento, el jefe se inclina por ${M}.`, 'tableta', x.si ? .7 : 0], ['ing', x.si ? 'Es más rápido, pero nervioso. Si lo rompes, no hay repuesto.' : 'No está cerrado. Si quieres pelearla, es ahora.', 'reposo']],
       o: x.si ? [['Montarla ya', { pieza: 1, presion: 5, confianza: 1, mate: -8 }, 'Montada. Cuídame los pianos.'], [`Que la pruebe ${M} primero`, { mate: 20, confianza: 5, pieza: .5 }, 'Un gesto que no se olvida. La tendrás en la próxima.']] : [['Ir a hablar con el jefe', { confianza: -3, pieza: .75, presion: 6, mate: -10 }, 'Le has convencido a medias: media jornada para cada uno.'], ['Ganártela en la pista', { confianza: 5, presion: 2 }, 'Esa es la respuesta que quería oír él, te lo aseguro.'], ['Ayudar a ajustarla con tus datos', { mate: 12, confianza: 4, pieza: .25 }, 'Con tus datos la entendemos antes. Buen trabajo de equipo.']] }),
     choque: () => ({ t: 'Cara a cara', lugar: 'box', l: x.dnf ? [['ing', 'Fin de carrera. El coche está peor de lo que parece y los mecánicos van a pasar la noche aquí.', 'brazos_cruzados'], ['ing', 'Nadie te va a señalar por atacar. Pero los puntos que faltan hoy van a hacer falta en la última.', 'reposo']] : [['rival', x.delante ? 'Bonita defensa. Un poco más y acabamos los dos en el muro.' : 'Te estuve esperando toda la carrera y no llegaste.', 'brazos_cruzados', x.delante ? 0 : .6], ['rival', 'La próxima no levanto el pie. Tenlo claro.', 'reposo']],
-      o: x.dnf ? [['Quedarte la noche con los mecánicos', { confianza: 8, presion: 2 }, 'Te vieron con el mono sucio a las tres de la mañana. Eso vale más que un podio.'], ['Pedir perdón al equipo e irte a descansar', { confianza: 2, presion: -5 }, 'Descansa. Mañana lo miramos con calma.'], ['«El coche no iba.»', { confianza: -8, presion: -2 }, 'Los datos dicen otra cosa. Mejor no lo repitas en voz alta.']] : [['«Yo tampoco.»', { rival: -15, presion: 4, interes: 1.5 }, 'Entonces nos vemos en la primera curva.'], ['«Buena carrera, Matteo.»', { rival: 18, presion: -4 }, '…Buena carrera. La próxima es mía.'], ['Dar media vuelta', { rival: -5, presion: -1 }, 'Eso, vete.']] }),
+      o: x.dnf ? [['Quedarte la noche con los mecánicos', { confianza: 8, presion: 2 }, 'Te vieron con el mono sucio a las tres de la mañana. Eso vale más que un podio.'], ['Pedir perdón al equipo e irte a descansar', { confianza: 2, presion: -5 }, 'Descansa. Mañana lo miramos con calma.'], ['«El coche no iba.»', { confianza: -8, presion: -2 }, 'Los datos dicen otra cosa. Mejor no lo repitas en voz alta.']] : [['«Yo tampoco.»', { rival: -15, presion: 4, interes: 1.5 }, 'Entonces nos vemos en la primera curva.'], [`«Buena carrera, ${RN}.»`, { rival: 18, presion: -4 }, '…Buena carrera. La próxima es mía.'], ['Dar media vuelta', { rival: -5, presion: -1 }, 'Eso, vete.']] }),
     mitad: () => ({ t: 'Mitad de temporada', lugar: 'despacho', l: [['jefe', `Vamos por la mitad y estás ${x.pos}.º en el campeonato.${obj?.type === 'champPos' ? ` Firmamos P${obj.target} o mejor.` : ''}`, 'brazos_cruzados'], ['jefe', ['No voy a adornarlo: así no llegas a fin de año conmigo. Tengo a dos chicos llamando cada semana.', 'Cumples, pero nadie se enamora de un piloto que cumple. Te falta un golpe sobre la mesa.', 'Estás por encima de lo que pedí. La gente de arriba empieza a preguntarme por ti y no me gusta perder pilotos.'][x.nivel], x.nivel === 2 ? 'reposo' : 'brazos_cruzados', x.nivel === 2 ? .6 : 0], ['jefe', '¿Qué necesitas de mí?', 'reposo']],
       o: [['«Confianza. Los resultados van a llegar.»', x.nivel ? { confianza: 5, presion: -6 } : { confianza: 1, presion: -2 }, x.nivel ? 'La tienes.' : 'La confianza no se pide. Se gana.'], ['«Más coche.»', x.nivel ? { pieza: 1, confianza: -2, presion: 4 } : { confianza: -6, presion: 5 }, x.nivel ? 'Tendrás el siguiente paquete. Que se note.' : '¿Más coche? Primero lleva este donde tiene que estar.'], ['«Un objetivo más alto.»', { presion: 10, confianza: 7, interes: 2.5 }, 'Hecho. Podio antes de fin de año. Lo apunto.']] }),
     agente: () => ({ t: 'Llamada de Julia', lugar: 'telefono', l: [['agente', x.bien ? `Siéntate. Me ha llamado ${E}. Quieren tus datos de telemetría.` : `He tanteado a ${E}. Saben quién eres, poco más. Hay que darles un motivo.`], ['tu', x.bien ? '¿Es en serio?' : '¿Y qué necesitan ver?', 'reposo', x.bien ? .8 : 0], ['agente', 'Puedo moverme fuerte, pero en tu equipo se enteran de todo. ¿Cómo lo jugamos?']],
@@ -198,7 +227,7 @@ export function escena(save, c = pendiente(save)) {
       o: x.r === 'f1' ? [['«Vamos a ver ese contrato.»', { presion: -10 }, 'Te lo has ganado. Todo.']] : [['Ver las ofertas', { presion: -6 }, 'Piénsalo con calma. Esta decisión marca tu carrera.']] }),
     ascenso: () => ({ t: 'Piloto de Fórmula 1', lugar: 'estreno', equipo: x.equipo, l: [['tu', 'Es más bajo de lo que imaginaba.', 'reposo', .6], ['ing', `¿Creías que te ibas a librar de mí? ${E} preguntó quién te hablaba por la radio.`, 'brazos_cruzados', .7], ['ing', `Desde aquí, los que tienes al lado son los que veías por la tele. Este es tu coche, ${p.nombre}.`, 'reposo', .5], ['tu', 'Entonces vamos a usarlo.', 'pulgar', 1]], o: [['Empezar la nueva etapa', { presion: 5, confianza: 5, prensa: 8 }, 'Ya eres piloto de Fórmula 1.']] })
   };
-  const g = G[c.id]?.(); return g ? { id: c.id, ...g, tu: nom(p), equipo: g.equipo || t.id, rivalEquipo: raceTeamId(w.drivers[h.rivalId]) } : null;
+  const g = G[c.id]?.(); return g ? { id: c.id, ...g, tu: nom(p), reparto: rep, equipo: g.equipo || t.id, rivalEquipo: raceTeamId(w.drivers[h.rivalId]) } : null;
 }
 export function resolver(save, i) {
   const h = save.historia, c = pendiente(save); if (!c) return null; const g = escena(save, c), o = g?.o[i] || g?.o[0]; h.cola.shift(); if (!o) return null;

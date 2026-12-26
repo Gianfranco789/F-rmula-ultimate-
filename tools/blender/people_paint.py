@@ -3,7 +3,7 @@
 import os, sys, math, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import map_coordinates, gaussian_filter
-MH = os.environ.get('FU_MH', '/tmp/claude-0/s/651015956059/scratchpad/mh'); WORK = MH + '/work'; HERE = os.path.dirname(os.path.abspath(__file__))
+MH = os.environ['FU_MH']; WORK = MH + '/work'; HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = HERE + '/../../optional/offline-fonts/titillium-0'; OUT = HERE + '/../../game/assets/'
 D = np.load(WORK + '/maps.npz'); pos, rg, nr, wa = D['pos'], D['rg'], D['nr'], D['wa']; S = pos.shape[0]; LIFT = .0166346
 x, y, z = pos[..., 0], pos[..., 1], pos[..., 2] - LIFT; ax = np.abs(x); ok = rg >= 0; arm, leg = wa[..., 0], wa[..., 1]
@@ -124,5 +124,4 @@ Hf = fill(H, ok); nx, ny = -gx(Hf, 1) / dens(1), gx(Hf, 0) / dens(0); e_ = np.ze
 N[..., 0] += nx * .8; N[..., 1] += ny * .8; N /= np.linalg.norm(N, axis=-1, keepdims=True); N = fill(N, ok); im = Image.fromarray(((N * .5 + .5) * 255).clip(0, 255).astype('u1')); im.save(WORK + '/people_n.png'); im.save(OUT + 'people_n.webp', quality=88, method=6)
 ao = np.asarray(Image.open(WORK + '/bake_AO.png').convert('L').resize((S, S), Image.BILINEAR)).astype('f4') / 255; ao[~bk] = 1; ao = .25 + .75 * ao; orm = np.stack([ao, fill(RG, ok), np.zeros_like(ao)], -1)
 im = Image.fromarray((orm * 255).clip(0, 255).astype('u1')).resize((1024, 1024), Image.LANCZOS); im.save(WORK + '/people_orm.png'); im.save(OUT + 'people_orm.webp', quality=80, method=6)
-for i in range(4): Image.open(f'{WORK}/head_{i}.png').save(OUT + f'people_cara_{i}.webp', quality=84, method=6, alpha_quality=80)
 os.system('ls -la ' + OUT + 'people_*')

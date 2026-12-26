@@ -357,6 +357,10 @@ export function buildWorld(c) {
   if (night) K.lit = (x, z) => { const n = track.nearest(x, z, 5), d = n.i >= 0 ? n.d : 300; return .1 + .9 * Math.exp(-Math.max(0, d - 26) / 38); };
   const km = kitMaterial(quality), bm = K.build(km); if (bm) group.add(bm);
   const ge = K.buildGente(quality); if (ge) { ge.material.emissiveIntensity = night ? .05 : dusk ? .12 : .2; group.add(ge); }
+  { // banderas del país anfitrión y de los equipos con más hinchada
+    const E = [['#C8102E', '#F2C400'], ['#FF8000', '#111418'], ['#00A19B', '#0B0D10'], ['#0B1D51', '#E10A1E'], ['#00594F', '#C8E000']], PAIS = { monza: [['#008C45', '#F4F5F0', '#CD212A'], ['#C8102E', '#C8102E'], ['#C8102E', '#F2C400']], montecarlo: [['#CE1126', '#FFFFFF']], silverstone: [['#0A2A6B', '#C8102E'], ['#FFFFFF', '#C8102E']], spa: [['#111111', '#F3D02F', '#D21034'], ['#FF7A00', '#FF7A00']], suzuka: [['#FFFFFF', '#C8102E'], ['#FFFFFF', '#FFFFFF']], interlagos: [['#009739', '#FEDD00'], ['#FEDD00', '#012169']], marinabay: [['#EF3340', '#FFFFFF']], sakhir: [['#FFFFFF', '#CE1126']], albertpark: [['#012169', '#FFCD00'], ['#00843D', '#FFCD00']], montreal: [['#D80621', '#FFFFFF', '#D80621']], zandvoort: [['#FF7A00', '#FF7A00'], ['#AE1C28', '#21468B'], ['#FF7A00', '#111418']], yasmarina: [['#00732F', '#FFFFFF'], ['#EF3340', '#111111']] }[def.id] || [];
+    const bz = K.buildBanderas(quality, [...PAIS, ...PAIS, ...PAIS, ...E], R); if (bz) { bz.material.userData.luz.value = night ? .3 : dusk ? .5 : .68; group.add(bz); }
+  }
   if (SG.i.length) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(SG.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(SG.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(SG.u, 2)); g.setIndex(SG.i); g.computeBoundingSphere();
     const at = signAtlas(TEAMS), m = new THREE.MeshStandardMaterial({ map: at, roughness: .55, metalness: 0, emissive: '#ffffff', emissiveMap: at, emissiveIntensity: night ? .32 : dusk ? .14 : .02, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });

@@ -200,7 +200,6 @@ function podioBasico(scene, track, top3, opts = {}) {
 }
 
 const cl = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, ss = v => { v = cl(v); return v * v * (3 - 2 * v); }, mix = (a, b, k) => a + (b - a) * k;
-const HEADS = [0, 3, 2, 1];
 // textura con proporción real (sin estirar): número de tablero, telón…
 function panel(w, h, draw) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h);
@@ -220,7 +219,7 @@ function ceremonia(scene, track, top3, opts) {
   const add = (g, m, x, y, z, par = group) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; par.add(o); return o; };
   // altura del asfalto en coordenadas del escenario (rasante real + bombeo de 7 cm)
   const suelo = (x, z) => { const f = i0 - z / t.ds, i = Math.floor(f), k = f - i, a = t.pts[((i % N) + N) % N].y, b = t.pts[(((i + 1) % N) + N) % N].y; return a + (b - a) * k - P0.y + (Math.abs(x) < half ? .07 * (1 - (x / half) ** 2) : .03); };
-  const focus = opts.mePos <= 3 ? opts.mePos - 1 : 0, F = top3[focus], gana = opts.mePos === 1, sube = opts.mePos <= 3;
+  const focus = opts.mePos <= 3 ? opts.mePos - 1 : 0, F = top3[focus], HEADS = top3.map((c, k) => c?.cabeza ?? [0, 3, 2][k]), gana = opts.mePos === 1, sube = opts.mePos <= 3;
 
   // ---- escenario
   const dark = std({ color: 0x16191d, roughness: .5 }), wh = std({ color: 0xeceae4, roughness: .42 }), org = std({ color: 0xe85b32, roughness: .4, emissive: 0xe85b32, emissiveIntensity: .35 }), alu = std({ color: 0xa9afb5, roughness: .32, metalness: .9 });
@@ -260,11 +259,11 @@ function ceremonia(scene, track, top3, opts) {
   const Pp = [], person = o => { const p = createPerson(o); if (!p) throw new Error('sin personas'); Pp.push(p); return p; }, put = (p, x, z, yaw, y) => { group.add(p.root); p.root.position.set(x, y ?? suelo(x, z), z); p.root.rotation.set(0, yaw, 0); return p; };
   const hero = person({ team: F.team, cabeza: HEADS[focus], ropa: 'casco' }); hero.mood = .5; (F.model.body || F.model.root || F.model).add(hero.root); hero.play('conducir', { fade: 0, t: 1 }).update(0);
   const xc = Math.max(-half + 1.3, -5.1), crew = [], nC = low ? 3 : 6, spots = [[0, 0], [.95, -1.15], [-.35, 1.25], [.1, -2.3], [-.55, 2.5], [-.75, -1.2]];
-  for (let i = 0; i < nC; i++) { const p = createCrew('brazos', F.team, { cabeza: (HEADS[focus] + 1 + i) % 4, ropa: i % 3 === 1 ? 'gorra' : i % 3 === 2 ? 'pelo' : 'auricular' }); if (!p) break; Pp.push(p); const x = xc + spots[i][0], z = 7.6 + spots[i][1]; put(p, x, z, Math.atan2(X0 - x, Z0 - z)); p.home = [x, z]; p.mood = .9; p.k = i; crew.push(p); }
+  for (let i = 0; i < nC; i++) { const p = createCrew('brazos', F.team, { cabeza: (HEADS[focus] + 1 + i) % 4, ropa: i % 3 === 1 ? 'gorra' : i % 3 === 2 ? 'pelo' : 'auricular' }); if (!p) break; p.vivo = !low; Pp.push(p); const x = xc + spots[i][0], z = 7.6 + spots[i][1]; put(p, x, z, Math.atan2(X0 - x, Z0 - z)); p.home = [x, z]; p.mood = .9; p.k = i; crew.push(p); }
   // valla publicitaria detrás del equipo
   const vt = keep(panel(1024, 307, (g, w, h) => { g.fillStyle = '#16191d'; g.fillRect(0, 0, w, h); g.fillStyle = '#e85b32'; g.fillRect(0, h - 12, w, 12); g.fillStyle = '#f3f2ee'; g.font = '900 64px "Titillium Web", Arial, sans-serif'; g.textBaseline = 'middle'; g.font = '900 84px "Titillium Web", Arial, sans-serif'; g.fillText('FORMULA ULTIMATE', 60, 96); [7, 2, 4].forEach((k, i) => pintarSocio(g, k, 60 + i * 306, 170, 292, 73)); }));
   const vm = std({ map: vt, roughness: .5 }); for (let i = 0; i < 3; i++) { const x = xc - 1.05, z = 5.2 + i * 3.05, b = add(geo(new THREE.BoxGeometry(.05, .9, 3)), vm, x, suelo(x, z) + .5, z); b.castShadow = true; }
-  const pods = top3.map((c, k) => { if (!c) return null; const p = person({ team: c.team, cabeza: HEADS[k], ropa: k === 1 ? 'pelo' : 'gorra', detalle: low ? 'media' : 'alta', altura: [1, .985, 1.02][k] }); put(p, tops[k].x, tops[k].z, -tops[k].x * .05, tops[k].y); p.root.visible = false; p.mood = [1, .7, .75][k]; return p; });
+  const pods = top3.map((c, k) => { if (!c) return null; const p = person({ team: c.team, cabeza: HEADS[k], ropa: k === 1 ? 'pelo' : 'gorra', detalle: low ? 'media' : 'alta', altura: [1, .985, 1.02][k] }); p.vivo = true; put(p, tops[k].x, tops[k].z, -tops[k].x * .05, tops[k].y); p.root.visible = false; p.mood = [1, .7, .75][k]; return p; });
   loadModel('menu_trophy').then(M => { if (dead) return; const src = M?.nodes?.trophy; pods.forEach((p, k) => { if (!p) return; const g = new THREE.Group(); let o; if (src) { o = src.clone(true); o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); } else { o = trophy(1.6); o.traverse(q => { if (q.isMesh) { keep(q.geometry); keep(q.material); } }); } o.visible = true; o.scale.multiplyScalar(k ? .85 : 1); o.scale.y *= k ? .66 : .72; o.position.y = -.10; g.add(o); g.traverse(q => { q.castShadow = true; }); p.copa = g; if (fase === 'podio' && !champ) p.setProp(g); }); });
 
   // ---- confeti
@@ -275,10 +274,11 @@ function ceremonia(scene, track, top3, opts) {
   // ---- guion (segundos). Cada tramo del parque cerrado: [nombre, duración]
   const vs = gana ? 1.12 : 1.4, G = gana ? { llega: 2.3, sale: 7.4 / vs, arriba: 3.2, baja: 3.5 / 1.12, corre: 0, abraza: 2.7, casco: 3.9 } : sube ? { llega: 0, sale: 7.4 / vs, arriba: 2.0, baja: 3.5 / 1.2, corre: 0, abraza: 0, casco: 0 } : { llega: 0, sale: 0, arriba: 2.6, baja: 0, corre: 0, abraza: 0, casco: 0 };
   const L0 = { x: X0 + side * 1.29, z: Z0 }, B = crew[0] ? { x: crew[0].root.position.x, z: crew[0].root.position.z } : { x: xc, z: 7.6 }, dB = Math.hypot(B.x - L0.x, B.z - L0.z); if (gana) G.corre = Math.max(.4, (dB - .5) / 3.5);
-  const S = {}; let acc = 0; for (const k in G) { S[k] = acc; acc += G[k]; } const T1 = acc, TP = sube ? 13.5 : 9.5, CH = sube ? 7 : 5, duration = T1 + TP;
+  const TURNO = [2, 1, 0].filter(k => k !== focus).concat(focus), mano = (a, b, k) => (Math.sin(reloj * a + b) + .5 * Math.sin(reloj * a * 2.1 + b * 3)) * k; let reloj = 0;      // mano: temblor suave del operador de cámara
+  let cierre = false; const S = {}; let acc = 0; for (const k in G) { S[k] = acc; acc += G[k]; } const T1 = acc, TP = sube ? 15.2 : 11, CH = sube ? 6.6 : 4.6, C2 = CH + (sube ? 2.6 : 1.8), FIN = CH + (sube ? 5.2 : 3.6), duration = T1 + TP;
   let fase = '', champ = false, dead = false, fwT = .6, cork = -1; const ent = {};
   const once = (k, f) => { if (!ent[k]) { ent[k] = 1; f(); } };
-  const cam = (c, px, py, pz, lx, ly, lz, fov) => { pw.set(px, py + suelo(px, pz), pz); group.localToWorld(c.position.copy(pw)); up.set(lx, ly + suelo(lx, lz), lz); c.lookAt(group.localToWorld(up)); const f = c.aspect < 1 ? Math.min(75, fov * 1.55) : fov; if (Math.abs(c.fov - f) > .01) { c.fov = f; c.updateProjectionMatrix(); } };
+  const cam = (c, px, py, pz, lx, ly, lz, fov) => { pw.set(px + mano(.7, 1, .014), py + suelo(px, pz) + mano(.55, 2, .011), pz); group.localToWorld(c.position.copy(pw)); up.set(lx + mano(.5, 4, .012), ly + suelo(lx, lz) + mano(.43, 5, .009), lz); c.lookAt(group.localToWorld(up)); const f = c.aspect < 1 ? Math.min(75, fov * 1.55) : fov; if (Math.abs(c.fov - f) > .01) { c.fov = f; c.updateProjectionMatrix(); } };
   const wq = new THREE.Quaternion(), bq = new THREE.Quaternion(), vel = new THREE.Vector3(), wp = new THREE.Vector3();
   const volante = () => { const sw = F.model.steerWheel; if (!sw || !F.model.stwOut) return; hero.root.updateWorldMatrix(true, true); hero.obj.getWorldPosition(wp); hero.obj.getWorldQuaternion(wq); F.model.body.worldToLocal(sw.position.copy(wp)); F.model.body.getWorldQuaternion(bq); sw.quaternion.copy(bq.invert().multiply(wq)); };
 
@@ -296,7 +296,7 @@ function ceremonia(scene, track, top3, opts) {
       if (s < S.abraza) { hero.root.position.set(L0.x + ux * D * u, suelo(L0.x, L0.z + uz * D * u), L0.z + uz * D * u); }
       else once('abraza', () => { hero.root.position.set(L0.x + ux * D, suelo(L0.x + ux * D, L0.z + uz * D), L0.z + uz * D); hero.play('abrazo', { fade: .18 }); crew[0]?.play('abrazo', { fade: .18, t: .4 }); if (crew[0]) crew[0].root.rotation.y = Math.atan2(-ux, -uz); });
     }
-    if (G.casco && s >= S.casco) once('casco', () => { hero.play('quitar_casco', { fade: 0, once: true, speed: .98 }); hero.setRopa('casco_cara'); hero.root.position.x += .55; hero.root.position.z += .5; hero.root.rotation.y = 1.25; hero.mood = .25; crew[0]?.play('aplaudir', { fade: 0 }); });
+    if (G.casco && s >= S.casco) once('casco', () => { hero.play('quitar_casco', { fade: 0, once: true, speed: .98 }); hero.setRopa('casco_cara'); hero.vivo = true; hero.root.position.x += .55; hero.root.position.z += .5; hero.root.rotation.y = 1.25; hero.mood = .25; crew[0]?.play('aplaudir', { fade: 0 }); });
     for (const p of crew) p.root.visible = gana && s >= S.corre;      // el equipo entra en plano con la carrera; antes taparía la cámara en pistas estrechas
     for (const p of crew) if (p.k || s < S.abraza) p.play(s < S.sale + .5 && G.llega ? (p.k % 2 ? 'aplaudir' : 'festejo') : ['festejo', 'aplaudir', 'saludar', 'festejo', 'aplaudir', 'festejo'][p.k], { fade: .35, t: p.k * .37, speed: .92 + p.k * .05 });
     // realización
@@ -313,14 +313,24 @@ function ceremonia(scene, track, top3, opts) {
   }
   function podio(s, dt, c) {
     once('podio', () => {
-      fase = 'podio'; hero.root.visible = false; conf.visible = true; pods.forEach((p, k) => { if (!p) return; p.root.visible = true; if (p.copa) p.setProp(p.copa); p.play(k ? 'trofeo_quieto' : 'trofeo', { fade: 0, t: k * .8 }); });
+      fase = 'podio'; hero.root.visible = false; conf.visible = true; pods.forEach((p, k) => { if (!p) return; p.root.visible = true; if (p.copa) p.setProp(p.copa); p.play('trofeo_quieto', { fade: 0, t: k * 1.3 }); });
       crew.forEach((p, i) => { const x = -3.7 + i * 1.25, z = 4.3 + (i % 2) * .7; p.root.visible = true; put(p, x, z, Math.atan2(-x * .3, -5) + 0); p.play(['festejo', 'aplaudir'][i % 2], { fade: 0, t: i * .3 }); });
       for (const e of cars) if (e) { e.x = [-4.2, 0, 4.2][[1, 0, 2][e.k]] * Math.min(1, (half - 1.2) / 5.3); poner(e, 9.2 + (e.k ? .7 : 0)); }
       group.traverse(o => { if (o.userData.tablero) o.visible = false; }); if (T1 > 0) opts.onPodium?.();
     });
-    if (s > CH && !champ) { champ = true; pods.forEach((p, k) => { if (!p) return; p.setProp('champan'); p.play('champan', { fade: .45, t: k * .5, speed: 1 + k * .06 }); }); }
-    if (champ) pods.forEach((p, k) => {       // chorro desde la boca de la botella, con pulsos
-      if (!p || !opts.fx || s < CH + .9 + k * .25 || s > TP - .8) return; p.obj.localToWorld(wp.set(0, .14, 0)); vel.set(0, 1, 0).applyQuaternion(p.obj.getWorldQuaternion(wq)); const dx = vel.x, dy = vel.y, dz = vel.z, n = low ? 5 : 16, pw_ = .75 + .25 * Math.sin(s * 9 + k * 2);
+    // cada uno levanta su copa cuando le toca (el protagonista al final, con el primer plano) y los demás lo miran y lo saludan
+    const turno = s < 1.6 ? 0 : s < CH * .4 ? 1 : 2; if (!champ) pods.forEach((p, k) => {
+      if (!p) return; const o = TURNO.indexOf(k), t0 = [.25, 1.6, CH * .4][o]; if (s >= t0 && !p.alzo) { p.alzo = s; p.play('trofeo', { fade: .7, t: .1 }); } else if (p.alzo && s > p.alzo + 4.6 && o < 2) p.play('trofeo_quieto', { fade: 1 });
+      const q = pods[TURNO[turno]]; if (o !== turno && q) { p.gaze = (p.g3 ||= new THREE.Vector3()).copy(tops[TURNO[turno]]).setY(tops[TURNO[turno]].y + 1.7); group.localToWorld(p.gaze); if (!p.si || s > p.si) { p.si = s + 2 + k * .7; p.asentir(); } } else p.gaze = o === 2 && s > CH * .55 && c ? c.position : null;
+    });
+    // con el champán se giran unos hacia otros, sin salirse del escalón
+    if (champ && s < FIN) pods.forEach((p, k) => { if (!p) return; const u = s - CH, d = k === 0 ? .62 * Math.sin(u * 1.15 + .4) : (k === 1 ? 1 : -1) * (.62 + .22 * Math.sin(u * 1.5 + k)); p.yw = (p.yw ?? 0) + (d - (p.yw ?? 0)) * (1 - Math.exp(-dt * 2.4)); p.root.rotation.y = -tops[k].x * .05 + p.yw; p.gaze = (p.g3 ||= new THREE.Vector3()).copy(tops[k ? 0 : d > 0 ? 2 : 1] || tops[0]); p.gaze.y += 1.6; group.localToWorld(p.gaze); p.mirar = .7; });
+    if (s > CH && !champ) { champ = true; pods.forEach((p, k) => { if (!p) return; p.setProp('champan'); p.play('champan', { fade: .8, t: k * .5, speed: 1 + k * .06 }); }); }
+    // cierre, tras un corte de cámara: copas otra vez arriba para el ganador y los otros dos aplauden y saludan a la gente
+    if (s >= FIN && !cierre) { cierre = true; pods.forEach((p, k) => { if (!p) return; p.gaze = null; p.mirar = 1; p.setProp(k ? null : p.copa); p.play(['trofeo', 'saludar', 'aplaudir'][k], { fade: 0, t: k ? .3 : .9 }); }); }
+    if (cierre) pods.forEach((p, k) => { if (!p) return; const d = [.18 * Math.sin(s * .8), .42, -.42][k]; p.yw += (d - p.yw) * (1 - Math.exp(-dt * 3)); p.root.rotation.y = -tops[k].x * .05 + p.yw; if (k && tops[0]) { const mira = Math.sin(s * 1.1 + k * 2) > .2; p.gaze = mira ? (p.g3 ||= new THREE.Vector3()).copy(tops[0]).setY(tops[0].y + 1.7) : null; if (mira) group.localToWorld(p.gaze); } });
+    if (champ && !cierre) pods.forEach((p, k) => {       // chorro desde la boca de la botella, con pulsos
+      if (!p || !opts.fx || s < CH + .9 + k * .25 || s > FIN - .3) return; p.obj.localToWorld(wp.set(0, .14, 0)); vel.set(0, 1, 0).applyQuaternion(p.obj.getWorldQuaternion(wq)); const dx = vel.x, dy = vel.y, dz = vel.z, n = low ? 5 : 16, pw_ = .75 + .25 * Math.sin(s * 9 + k * 2);
       for (let i = 0; i < n; i++) { const a = (4.6 + Math.random() * 2.2) * pw_, j = .75; vel.set(dx * a + (Math.random() - .5) * j, dy * a + (Math.random() - .5) * j + .5, dz * a + (Math.random() - .5) * j); opts.fx.sparks.emit(wp, vel, { color: [.95, .93, .84], alpha: .9, size: .05 + Math.random() * .06, grow: .1, life: .55 + Math.random() * .5, drag: .7, grav: 8 }); }
     });
     for (let i = 0; i < cN; i++) { const q = cd[i]; if (q.p.y > .37 - (q.p.z > 1 ? .35 : 0)) { q.p.y -= q.v * dt; q.p.x += Math.sin(s * 1.6 + i) * dt * .28; q.r.x += dt * q.s; q.r.y += dt * q.s * .7; } Q.setFromEuler(q.r); conf.setMatrixAt(i, M4.compose(q.p, Q, ONE)); } conf.instanceMatrix.needsUpdate = true;
@@ -328,14 +338,16 @@ function ceremonia(scene, track, top3, opts) {
       fwT = .6 + Math.random() * .7; wp.set((Math.random() - .5) * 16, 9 + Math.random() * 5, -8 - Math.random() * 5); group.localToWorld(wp); const hue = [[1, .45, .2], [1, .95, .85], [1, .78, .35], [.6, .8, 1]][Math.random() * 4 | 0];
       for (let k = 0; k < (low ? 26 : 60); k++) { const a = Math.random() * 6.283, b = Math.acos(2 * Math.random() - 1), v = 7 + Math.random() * 3; vel.set(Math.sin(b) * Math.cos(a) * v, Math.cos(b) * v, Math.sin(b) * Math.sin(a) * v); opts.fx.sparks.emit(wp, vel, { color: hue, alpha: 1, size: .2, grow: -.14, life: .9 + Math.random() * .6, drag: 1.6, grav: 4 }); } opts.onFirework?.();
     }
-    if (!c) return; const y = P0.y; const C = (px, py, pz, lx, ly, lz, f) => { pw.set(px, py, pz); c.position.copy(group.localToWorld(pw)); c.lookAt(group.localToWorld(up.set(lx, ly, lz))); const v = c.aspect < 1 ? Math.min(78, f * 1.75) : f; if (Math.abs(c.fov - v) > .01) { c.fov = v; c.updateProjectionMatrix(); } };
+    if (!c) return; const y = P0.y; const C = (px, py, pz, lx, ly, lz, f) => { px += mano(.7, 1, .016); py += mano(.55, 2, .012); lx += mano(.5, 4, .014); ly += mano(.43, 5, .01); pw.set(px, py, pz); c.position.copy(group.localToWorld(pw)); c.lookAt(group.localToWorld(up.set(lx, ly, lz))); const v = c.aspect < 1 ? Math.min(78, f * 1.75) : f; if (Math.abs(c.fov - v) > .01) { c.fov = v; c.updateProjectionMatrix(); } };
     const a1 = CH * .42, fx_ = tops[Math.min(2, sube ? focus : 0)];
     if (s < a1) { const k = ss(s / a1); C(-3.4 + 2 * k, 2.3 - .2 * k, 8.4 - 1.6 * k, 0, 1.95, -1, 39 - 3 * k); }                                 // general, por encima del equipo
-    else if (s < CH) { const k = (s - a1) / (CH - a1); C(fx_.x - 1.75 + .35 * k, fx_.y + 1.62, 1.55 - .2 * k, fx_.x + .06, fx_.y + 1.5, -1.05, 36); for (const p of pods) if (p) p.gaze = c.position; }   // primer plano del protagonista
-    else { const k = (s - CH) / (TP - CH); C(2.7 - 2.1 * k, 1.75 + .2 * k, 3.85 - .15 * k, -.05, 1.8, -1, 52); }
+    else if (s < CH) { const k = (s - a1) / (CH - a1); C(fx_.x - 1.75 + .35 * k, fx_.y + 1.62, 1.55 - .2 * k, fx_.x + .06, fx_.y + 1.5, -1.05, 36); }   // primer plano del protagonista
+    else if (s < C2) { const k = (s - CH) / (C2 - CH); C(2.6 - 1.5 * k, 1.75 + .12 * k, 3.9 - .3 * k, -.05, 1.8, -1, 50); }                    // los tres con el champán
+    else if (s < FIN) { const k = (s - C2) / (FIN - C2), l = fx_.x > 0 ? 1 : -1; C(fx_.x + l * (1.75 - .4 * k), fx_.y + 1.05 + .1 * k, 1.35, fx_.x - l * .12, fx_.y + 1.42, -1, 46); }      // de cerca y desde abajo
+    else { const k = ss((s - FIN) / (TP - FIN)); C(-1.7 + 1.9 * k, 2.35 + .75 * k, 4.7 + 3.9 * k, 0, 1.95, -1, 44); }                          // la grúa sube y se abre
   }
   function update(dt, time, camera) {
-    if (time < T1) parque(time, dt, camera); else podio(time - T1, dt, camera);
+    reloj += dt; if (time < T1) parque(time, dt, camera); else podio(time - T1, dt, camera);
     for (const p of Pp) if (p.root.visible) p.update(dt * 1);
     if (fase !== 'podio' && ent.sale && !ent.arriba) volante();
   }

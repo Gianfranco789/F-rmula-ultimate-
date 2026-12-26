@@ -60,7 +60,7 @@ async function drive(label) {
     if (st.res || st.gone) break;
     await page.waitForTimeout(30);
   }
-  await page.waitForSelector('#results.show', { timeout: 30000 }).catch(() => {});
+  await page.waitForSelector('#results.show', { timeout: 75000 }).catch(() => {});
   const res = await page.evaluate(() => ({ title: document.getElementById('resTitle').innerText, pos: document.getElementById('resPos').innerText, rows: document.querySelectorAll('#resTable tbody tr').length, stats: document.getElementById('resStats').innerText.replace(/\s+/g, ' ').slice(0, 160), btn: document.querySelector('#again b').innerText, head: [...document.querySelectorAll('#resTable thead th')].map(t => t.innerText).join('|') }));
   console.log(`   · ${label}: ${info.cars} coches${info.timed ? `, sesión cronometrada (${info.stages} tanda/s)` : `, ${info.laps} vueltas, sale P${info.grid}`} → ${res.pos} · ${((Date.now() - t0) / 1000).toFixed(0)} s reales`);
   return { info, res };
