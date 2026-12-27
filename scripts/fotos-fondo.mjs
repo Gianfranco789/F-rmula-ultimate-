@@ -1,5 +1,5 @@
 // Saca del propio juego (calidad Alta) las fotos de fondo de los menús → PNG en OUT; después: python3 tools/fondos.py OUT
-// uso: node scripts/fotos-fondo.mjs OUT menus|autosA|autosB|pistas0..2
+// uso: node scripts/fotos-fondo.mjs OUT menus|autosA|autosB|f2A|f2B|pistas0..2
 import { chromium } from 'playwright'; import { startServer } from '../server.mjs'; import { mkdirSync } from 'node:fs';
 const [OUT, que] = process.argv.slice(2); mkdirSync(OUT, { recursive: true });
 const sv = await startServer(0, '127.0.0.1'), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -23,7 +23,7 @@ if (/^pistas/.test(que)) {
     await p.evaluate(() => __game.cine.setMode('foto')); for (let i = 0; i < 6; i++) { await p.evaluate(i => { const s = __game.cine.state; if (i) s.shotT = 99; __pinta(.17, .05, 2, .4); }, i); await foto('menu-' + i); }
   } else {
     const ids = await p.evaluate(async () => { const { TEAMS } = await import('./js/tracks.js'), W = await import('./js/modes/world.js'); window.__T = [...TEAMS.filter(t => t.cat !== 'F2'), ...W.F2_TEAMS.map(t => ({ ...t, cat: 'F2' }))]; await (await import('./js/car.js')).preloadCars(); return __T.map(t => t.id); });
-    for (const id of ids.filter((_, i) => i % 2 === (que === 'autosB' ? 1 : 0))) { await p.evaluate(id => { __game.cine.setMode('auto', { team: __T.find(t => t.id === id), livery: null }); __pinta(0, 0, 3, .5); }, id); await foto('auto-' + id); console.log(id); }
+    for (const id of ids.filter(i => !que.startsWith('f2') || i.startsWith('f2-')).filter((_, i) => i % 2 === (que.endsWith('B') ? 1 : 0))) { await p.evaluate(id => { __game.cine.setMode('auto', { team: __T.find(t => t.id === id), livery: null }); __pinta(0, 0, 3, .5); }, id); await foto('auto-' + id); console.log(id); }
   }
 }
 await b.close(); process.exit(0);

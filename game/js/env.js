@@ -37,7 +37,7 @@ import { solEn } from './circuitData.js';
 const PRESETS = {
   // mediodía: cielo limpio y algo velado, luz blanca
   dia: {
-    elev: 44, azim: 35, sun: '#ffedd0', sunI: 5.1, hemiSky: '#9dbbe6', hemiGround: '#5b5543', hemiI: .62,
+    elev: 44, azim: 35, sun: '#ffedd0', sunI: 5.1, hemiSky: '#aebccd', hemiGround: '#665e4c', hemiI: .7,
     zenith: '#3a6fb0', horizon: '#bcd2e4', ground: '#9aa6ad', glow: '#fff4dc', glowAmt: .25, glowPow: 30, sunSize: .0008, sunDisc: 30,
     cloudCover: .55, cloudCol: '#ffffff', cloudShade: '#a9b4c2', cloudScale: .55, streak: 1.6, cloudAmt: .85,
     fog: '#b9cadb', fogD: .00021, exposure: 1.0, envI: 1.0, horizonSharp: .5, groundEnv: '#5e625e'
@@ -94,7 +94,8 @@ const VENUE = {
   // agosto en la costa holandesa: velo marino y nubes bajas
   zandvoort: { zenith: '#5587b8', horizon: '#d6e0e4', cloudCover: .45, cloudAmt: .92, fogD: .00026, sunI: 4.8 },
   // el color de la niebla nocturna acompaña al resplandor de la ciudad (Marina Bay) o al desierto (Sakhir)
-  yasmarina: { cloudCover: .7, cloudAmt: .5, horizon: '#efb083' },
+  // largada a las 17:00, con el sol a pocos grados: azul arriba y dorado sólo cerca del horizonte
+  yasmarina: { zenith: '#3b5f9e', cloudCover: .62, cloudAmt: .5, horizon: '#e8bd98', horizonSharp: .36, glow: '#ffb377', glowAmt: .5, glowPow: 9, cloudCol: '#ffe0c2', cloudShade: '#8a86a0', sun: '#ffcb9c', hemiSky: '#b3bdd0', hemiGround: '#6f665a', fog: '#b3a49c' },
   marinabay: { horizon: '#4a4350', zenith: '#070b18', fog: '#1f1e27' }, sakhir: { horizon: '#2f2a30', zenith: '#04070f', cloudCover: .8 }
 };
 // de día se usa el sol de mitad de carrera; el crepúsculo arranca en la largada y evoluciona (setMomento)

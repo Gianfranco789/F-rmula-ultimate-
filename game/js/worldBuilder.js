@@ -9,6 +9,7 @@ import { buildForest, buildNearDetail } from './worldFlora.js';
 import { prepGeo, buildGeo } from './geoWorld.js';
 import { TEAMS } from './tracks.js';
 import { buildHitos } from './hitos.js';
+import { buildHorizonte } from './horizonte.js';
 
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const C = (h) => new THREE.Color(h);
@@ -74,7 +75,7 @@ export function buildWorld(c) {
   const along = (name, i, lat, dir, o = {}) => { i = wrap(i); const [x, y, z] = P(i, lat, o.dy || 0); return K.put(name, x, y, z, tan[i].x * dir, tan[i].z * dir, o); }; // frente en el sentido ±marcha
   const free2 = (x, z, r) => freeAt(x, z, r) && !inWater(x, z, r * .7 + 3);
 
-  const HT = buildHitos(c);   // hitos reales del circuito (hitos.js): reservan sitio en occ antes que las piezas genéricas
+  c.filas = K.filas; const HT = buildHitos(c);   // hitos reales del circuito (hitos.js): reservan sitio en occ antes que las piezas genéricas
   // rótulos: cuadriláteros del atlas, fusionados
   const SG = { p: [], n: [], u: [], i: [] };
   const sign = (x, y0, z, nx, nz, w, h, reg, em = 0) => {
@@ -176,6 +177,21 @@ export function buildWorld(c) {
       let q = stand(ty, i - Math.round(62 / ds), s, 5, col); if (!q) q = stand(ty, i - Math.round(130 / ds), -s, 3, col); if (q) used.push(i);
     }
   }
+  // ================================================= LADERAS CON PÚBLICO (entrada general): taludes de hierba con gente sentada, detrás de la valla
+  if (!baja && (suelo === 'prado' || suelo === 'dunas')) {
+    const paso = Math.round(12 / ds), tope = { media: 26, alta: 46, ultra: 60 }[quality], pasto = fin(suelo === 'dunas' ? '#70724a' : '#646e40', .97), sitio = new Map(), FIL = 5, FON = 9; let nL = 0;
+    const cabe = (i, s) => { // hueco libre detrás de la valla, sin tribuna, árbol cartografiado encima ni desnivel
+      if (pitZone(i, s) || standMask[s][i] || underpass[i] || tunel(i, .02)) return false; const V = vw(s)[i], y = pts[i].y; for (const d of [6, 9.5, 13]) { const [x, , z] = P(i, s * (V + d)); if (!freeAt(x, z, 1.6) || inWater(x, z, 5) || track.heightAt(x, z) < y - 2.6 || track.heightAt(x, z) > y + 5) return false; } return true; };
+    for (const [ia] of vAp) for (const s of [track.curv[ia] > 0 ? -1 : 1, track.curv[ia] > 0 ? 1 : -1]) for (let k = -7; k <= 9 && nL < tope; k++) { const q = Math.floor(wrap(ia + k * paso) / paso), key = s * (q + 1); if (sitio.has(key) || Math.sin(q * .9 + s) < -.55) continue; const i = q * paso; if (i + paso >= N || !cabe(i, s) || !cabe(wrap(i + (paso >> 1)), s) || !cabe(wrap(i + paso), s)) continue; sitio.set(key, 2.9); nL++; }
+    if (suelo === 'dunas') for (const s of [-1, 1]) for (let q = 0; (q + 1) * paso < N; q++) { const i = q * paso, key = s * (q + 1); if (!sitio.has(key) && cabe(i, s) && cabe(wrap(i + (paso >> 1)), s) && cabe(wrap(i + paso), s)) sitio.set(key, 0); }      // cordón de dunas sin público
+    for (const key of sitio.keys()) {
+      const s = Math.sign(key), i0 = (Math.abs(key) - 1) * paso, KG = new KitGeo(), G2 = []; const punto = (i, d, h) => { const [x, y, z] = P(wrap(i), s * (vw(s)[wrap(i)] + 3.6 + d)); return [x, Math.max(track.heightAt(x, z), y - .3 - Math.max(0, 1 - d) * 1.2) + h, z]; }, alt = (e) => { const A = sitio.get(key), q = Math.abs(key) + e / 2; return A || 2.6 + 2.2 * Math.sin(q * .83 + s) * Math.sin(q * .31) + .5 * Math.sin(q * 2.9); }, izq = sitio.has(s * (Math.abs(key) - 1)), der = sitio.has(s * (Math.abs(key) + 1));
+      for (let e = 0; e <= 2; e++) { const i = i0 + Math.round(e * paso / 2), bord = e === 0 && !izq || e === 2 && !der ? .12 : 1, fl = [0, FON, FON + 3].map((d, k) => punto(i, d, k === 1 ? alt(e) * bord : -.4)), f = F(wrap(i), s); G2.push(fl.map((p, k) => KG.v(p[0], p[1], p[2], f[0] * (k ? .1 : .3), .95, f[1] * (k ? .1 : .3), pasto, (k ? 1 : .8) * dark[wrap(i)]))); }
+      for (let e = 0; e < 2; e++) for (let k = 0; k < 2; k++) s < 0 ? KG.q(G2[e][k], G2[e + 1][k], G2[e + 1][k + 1], G2[e][k + 1]) : KG.q(G2[e + 1][k], G2[e][k], G2[e][k + 1], G2[e + 1][k + 1]);
+      const [mx, , mz] = P(wrap(i0 + (paso >> 1)), s * (vw(s)[wrap(i0)] + 8)); K.addGeo(KG.build(), null, mx, mz, 500, 1100); occ.push({ x: mx, z: mz, r: 7 });
+      if (sitio.get(key)) for (let r = 0; r < FIL; r++) for (let e = 0; e < 2; e++) { if (R() < .2) continue; const d = 1.6 + r * 1.55, m = e ? .7 : .3, a = punto(i0 + Math.round((e * .5 + .04) * paso), d, 0), b = punto(i0 + Math.round((e * .5 + .46) * paso), d, 0), alz = (q, ii) => { const u = d / FON, lim = (e + (ii ? .46 * 2 : .04 * 2)) / 2, w = Math.min(izq ? 1 : Math.min(1, .12 + lim * 1.76), der ? 1 : Math.min(1, .12 + (1 - lim) * 1.76)); q[1] += u * 2.9 * w - .12; return q; }; void m; K.filas.push([alz(a, 0), alz(b, 1), F(wrap(i0), s), R()]); }
+    }
+  }
   // ================================================= VALLA ANTIESCOMBROS (la malla se funde a cobertura media en la distancia)
   if (!baja || urbano) {
     const FG = { p: [], n: [], u: [], c: [], i: [] }, PF = [[0, .35], [0, 3.3], [.15, 3.85], [.45, 4.3], [.85, 4.55]], st = Math.max(1, Math.round(6 / ds));
@@ -206,7 +222,7 @@ export function buildWorld(c) {
     const s = pz.side, bt = C(ID.body || '#d5d8dc'), teams = TEAMS.slice(0, 11), nM = NG + pz.nx, boxRow = [];
     for (let k = 0; k < nM; k++) {
       const m = pz.bodyA + (k + .5) * MOD, i = m2i(m), g = k - pz.x0, tm = g >= 0 && g < NG ? teams[g] : null, lat = s * (pz.face + 1.2);
-      put('garaje', i, lat, { color: tm ? tm.c1 : '#8b9097', lod: 90, cull: 2500 }); if (!HT.sinPaddock) put('paddock', i, lat, { color: ID.canopy || '#e6e8ea', lod: 90, cull: 3500 });
+      put('garaje', i, lat, { color: tm ? tm.c1 : '#8b9097', lod: 52, cull: 2500 }); if (!HT.sinPaddock) put('paddock', i, lat, { color: ID.canopy || '#e6e8ea', lod: 90, cull: 3500 });
       if (k % 2 && !HT.sinPaddock) put('bandera', i, lat - s * 2.6, { dy: 9.6, color: ['#c1121f', '#1c4f9c', '#e0a800', '#1f7a3d', '#e8590c', '#5a2a8a'][(k >> 1) % 6], lod: 80, cull: 900 });
       const [x, , z] = P(i, lat + s * 5.5); occ.push({ x, z, r: 9 }); void bt;
       const f = F(i, s), [sx, sy, sz] = P(i, s * (pz.face - .06)); sign(sx, sy + 3.98, sz, f[0], f[1], 7.2, .92, tm ? SIGN.equipo(g) : SIGN.fu);
@@ -368,7 +384,7 @@ export function buildWorld(c) {
   }
   WU.uNight.value = night ? 1 : dusk ? .75 : 0; WU.uGlow.value = night ? 1 : 1.2;
   let first = true;
-  track.updateWorld = (cam, dt) => { K.update(cam.position, first); geo?.update(cam.position, first); flora.update(cam, first); near?.update(cam, first); first = false; WU.uTime.value += dt; };
+  track.updateWorld = (cam, dt) => { if (first) buildHorizonte(c); K.update(cam.position, first); geo?.update(cam.position, first); flora.update(cam, first); near?.update(cam, first); first = false; WU.uTime.value += dt; };
   if (geo) geo.D = geo.ocupa = null;   // sólo hacían falta para construir
   track.kit = K; void M; void S; void surf;
 }

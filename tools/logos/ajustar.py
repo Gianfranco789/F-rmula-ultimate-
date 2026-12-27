@@ -9,7 +9,7 @@ def masks(folder, cat):
     m = {'lado': a[..., 0] > 200, 'rp': a[..., 1] > 200, 'fp': a[..., 2] > 200}
     m['lado'] = m['lado'] & (a[..., 1] < 60); m = {k: nd.binary_closing(np.pad(v, 3), iterations=2)[3:-3, 3:-3] & True for k, v in m.items()}
     return m
-NUM = {'F1': (-1.20, .765, .20, .125), 'F2': (-1.32, .70, .20, .14)}       # hueco del dorsal
+NUM = {'F1': (-1.20, .765, .20, .125), 'F2': (-1.24, .735, .20, .13)}       # hueco del dorsal
 def fit(items, m, cat, log=''):
     free = {k: v.astype(np.int32) for k, v in m.items()}; out = {}
     def cells(z, y, w, h, e=0): return (int(round((2.95 - z - w/2)*K)) - e, int(round((1.2 - y - h/2)*K)) - e, int(round((2.95 - z + w/2)*K)) + e, int(round((1.2 - y + h/2)*K)) + e)

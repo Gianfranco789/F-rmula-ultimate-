@@ -110,11 +110,11 @@ export class Session {
     const ha = Math.atan2(t.tan[i].x, t.tan[i].z), hb = Math.atan2(t.tan[j].x, t.tan[j].z), h = ha + wrap(hb - ha) * f + n.rel, h0 = p.heading;
     p.heading = h; p.yawRate = clamp(wrap(h - h0) / dt, -4, 4); p.v += (S.v - p.v) * (1 - Math.exp(-dt * 12)); p.vLat = 0;
     p.index = i; p.progress = b; p.updateTrackPos(); p.pos.y = p.y;
-    p.steer = p.steerInput = S.steer; p.throttle = S.thr; p.brake = S.brk; p.overtakeActive = !!(S.fl & 1); p.inPit = !!(S.fl & 2); p.boost = 0;
+    p.steer = p.steerInput = S.steer; p.throttle = S.thr; p.brake = S.brk; p.overtakeActive = !!(S.fl & 1); if (p.P.drs) { p.drsOpen = !!(S.fl & 16); p.aeroMode += clamp((p.drsOpen ? 1 : 0) - p.aeroMode, -dt / .16, dt / .4); } p.inPit = !!(S.fl & 2); p.boost = 0;
     p.accel = (S.thr - S.brk * 3) * 10; p.pitch += (clamp(-p.accel * .0006, -.012, .012) * -1 - p.pitch) * Math.min(1, dt * 6); p.roll += (clamp(p.yawRate * p.v * .00035, -.016, .016) - p.roll) * Math.min(1, dt * 6);
     p.lap = Math.max(p.lap, S.lap); p.bestLap = S.best; p.penalty = S.pen; if (p.tyre && p.tyre.compound !== S.comp && this.setComp) this.setComp(p, S.comp);
     p.gear = clamp(1 + Math.floor(Math.abs(p.v) / 11.5), 1, 8); p.rpm = p.P.rpmIdle + (p.P.rpmMax - p.P.rpmIdle) * clamp(.45 + .5 * ((Math.abs(p.v) / 11.5) % 1), 0, 1);
-    if (S.fl & 4 && !p.finished) { p.finished = true; p.finishTime = S.fin; } if (S.fl & 8) { c.dnf = true; p.retired = true; }
+    if (S.fl & 4 && !p.finished) { p.finished = true; p.finishTime = S.fin; } if (S.fl & 8) { c.dnf = true; p.retired = true; } if (S.fl & 32) c.dsq = true;
     if (n.snap) { n.snap = false; p.snapRenderState(); }
   }
   // cada paso: relevo de la IA, desconectados y envío (20 por segundo)
@@ -127,7 +127,7 @@ export class Session {
       const P = this.people.find(p => p.peer === n.owner), out = !P || P.in !== this.rid || n.at && now - n.at > 12000;
       if (!out) n.gone = 0; else if (!n.gone) n.gone = now; if (n.gone && now - n.gone > 4000 && !c.garage && !c.phys.finished) { c.dnf = true; c.garage = true; c.model.root.visible = false; r.rc.changed = true; this.onGone?.(c); }
     }
-    const pack = c => { const p = c.phys, t = p.track, i = p.index, hT = Math.atan2(t.tan[i].x, t.tan[i].z); return [c.net.k, +(p.progress + p.frac).toFixed(2), Math.round(p.lat * 100), Math.round(wrap(p.heading - hT) * 1000), Math.round(p.v * 10), Math.round(p.steer * 100), Math.round(p.throttle * 10), Math.round(p.brake * 10), (p.overtakeActive ? 1 : 0) | (p.inPit ? 2 : 0) | (p.finished && p.finishTime > 0 && !p.estimated ? 4 : 0) | (c.dnf ? 8 : 0), p.lap, isFinite(p.bestLap) ? Math.round(p.bestLap * 1000) : 0, p.finished && isFinite(p.finishTime) ? Math.round(p.finishTime * 1000) : 0, Math.round((p.penalty || 0) * 100), Math.max(0, COMP.indexOf(p.tyre?.compound))]; };
+    const pack = c => { const p = c.phys, t = p.track, i = p.index, hT = Math.atan2(t.tan[i].x, t.tan[i].z); return [c.net.k, +(p.progress + p.frac).toFixed(2), Math.round(p.lat * 100), Math.round(wrap(p.heading - hT) * 1000), Math.round(p.v * 10), Math.round(p.steer * 100), Math.round(p.throttle * 10), Math.round(p.brake * 10), (p.overtakeActive ? 1 : 0) | (p.inPit ? 2 : 0) | (p.finished && p.finishTime > 0 && !p.estimated ? 4 : 0) | (c.dnf ? 8 : 0) | (p.drsOpen ? 16 : 0) | (c.dsq ? 32 : 0), p.lap, isFinite(p.bestLap) ? Math.round(p.bestLap * 1000) : 0, p.finished && isFinite(p.finishTime) ? Math.round(p.finishTime * 1000) : 0, Math.round((p.penalty || 0) * 100), Math.max(0, COMP.indexOf(p.tyre?.compound))]; };
     this.sent++; this.room.presence({ s: { r: this.rid, t: +r.time.toFixed(3), c: r.cars.filter(c => !c.remote && !c.garage).map(pack) } }).catch(() => {});
   }
   async close() { this.alive = false; clearInterval(this.tick); this.off?.(); this.offC?.(); this.subs.clear(); try { await this.room.leave(); } catch { } }

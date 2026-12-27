@@ -113,18 +113,32 @@ export function standingsTable(points, results) {
 }
 
 // ---------- neumáticos y paradas obligatorias ----------
-// F1, Gran Premio en seco: al menos dos compuestos secos distintos (≥ 1 parada). F2, carrera principal: una parada.
-// Sprints: ninguna. Solo se exige con al menos el 25 % de la distancia real; en mojado la norma de F1 no se aplica.
+// F1, Gran Premio en seco: al menos dos compuestos secos distintos (≥ 1 parada); en mojado la norma no se aplica.
+// F2, carrera principal (deportivo 2026, art. 24.15 y 38.9): una parada obligatoria, que no cuenta antes de la sexta vuelta, con
+// coche de seguridad virtual ni en la última vuelta; y los dos compuestos secos del evento, salvo que se use goma de agua.
+// Incumplirlo es descalificación. Sprints: ninguna. Solo se exige con al menos el 25 % de la distancia real de esa carrera.
 export const PIT_RULE_MIN_DISTANCE = 0.25;
-export const PIT_RULE_PENALTY = 30;      // s si se termina sin cumplirla
-export function tyreRule(cat, kind, pct, { wet = false, hasPit = true } = {}) {
-  if (!hasPit || pct < PIT_RULE_MIN_DISTANCE - .005 || kind === 'sprint') return { minStops: 0, minDry: 1 };
-  if (cat === 'F2') return { minStops: 1, minDry: 1 };
+export const PIT_RULE_PENALTY = 30;      // s si se termina sin cumplirla (F1)
+export const F2_FEATURE = 170 / 305;     // la principal de F2 dura 170 km
+export const F2_VUELTA_MIN = 6;
+export function tyreRule(cat, kind, pct, { wet = false, hasPit = true, laps = 99 } = {}) {
+  const f2 = cat === 'F2', k = f2 ? pct / F2_FEATURE : pct;
+  if (!hasPit || k < PIT_RULE_MIN_DISTANCE - .005 || kind === 'sprint' || f2 && laps < 4) return { minStops: 0, minDry: 1 };
+  // en carreras más cortas la ventana se reduce en proporción (6 vueltas de 30 → 2 de 10)
+  if (f2) return { minStops: 1, minDry: 2, dsq: true, desde: Math.max(1, Math.min(laps - 2, Math.round(F2_VUELTA_MIN * Math.min(1, k)))), hasta: laps - 1 };
   return wet ? { minStops: 0, minDry: 1 } : { minStops: 1, minDry: 2 };
 }
 export function tyreRuleMet(rule, { stops = 0, dryUsed = 1, wetUsed = false } = {}) {
+  if (rule.dsq) return stops >= rule.minStops && (wetUsed || dryUsed >= rule.minDry);
   if (rule.minDry > 1) return wetUsed || (stops >= rule.minStops && dryUsed >= rule.minDry);
   return stops >= rule.minStops;
+}
+// ¿cuenta como obligatoria una parada en esta vuelta? Devuelve null si cuenta o el motivo. En la última vuelta válida se
+// admite aunque haya VSC: sin esa tolerancia nadie podría cumplir la norma.
+export function paradaNula(rule, lap, vsc) {
+  if (!rule.dsq) return null;
+  if (lap < rule.desde) return 'pronto'; if (lap > rule.hasta) return 'ultima';
+  return vsc && lap < rule.hasta ? 'vsc' : null;
 }
 // sanciones de tiempo que aplica dirección de carrera (s)
 export const RACE_PENALTIES = { salidaFalsa: 5, velocidadBoxes: 5, colision: 5, colisionGrave: 10, vsc: 5, banderaAzul: 5 };

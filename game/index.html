@@ -291,6 +291,7 @@
       <div class="opt"><span>Efectos de velocidad<small>Desenfoque suave en los bordes</small></span><div class="seg" data-set="blur"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
       <div class="opt"><span>Mostrar FPS</span><div class="seg" data-set="showFps"><button data-v="0">No</button><button data-v="1">Sí</button></div></div>
       <div class="opt"><span>Mapas de los circuitos<small>Edificios, calles, agua y arbolado: © colaboradores de OpenStreetMap · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:inherit">openstreetmap.org/copyright</a> (ODbL)</small></span></div>
+      <div class="opt"><span>Sonido de los motores<small>Grabaciones reales de monoplazas, adaptadas: Ears68 (CC0) y «Indy Car Passby» de MichaelSearsAudio (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>, recortada y filtrada) · <a href="https://freesound.org/people/MichaelSearsAudio/sounds/670114/" target="_blank" rel="noopener" style="color:inherit">freesound.org</a></small></span></div>
     </div>
     <div class="sgroup" data-t="camara">
       <div class="opt"><span>Cámara inicial</span><div class="seg" data-set="cam"><button data-v="0">Cerca</button><button data-v="1">Lejos</button><button data-v="2">T-cam</button><button data-v="3">Cabina</button><button data-v="4">Morro</button></div></div>
@@ -330,7 +331,7 @@
       <div class="krow"><span><kbd>W</kbd><kbd>↑</kbd></span>Acelerar</div>
       <div class="krow"><span><kbd>S</kbd><kbd>↓</kbd></span>Frenar · parado: marcha atrás</div>
       <div class="krow"><span><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd></span>Girar</div>
-      <div class="krow hl"><span><kbd>W</kbd><kbd>W</kbd></span>Doble toque: Overtake / Boost (batería)</div>
+      <div class="krow hl"><span><kbd class="w">Espacio</kbd><kbd>E</kbd></span>Overtake / Boost (F1), sin soltar el acelerador · también <kbd>W</kbd><kbd>W</kbd></div>
       <div class="krow"><span><kbd>H</kbd></span>Cambiar nivel de HUD</div>
       <div class="krow"><span><kbd>T</kbd></span>Cambiar columna de la torre</div>
       <div class="krow"><span><kbd>C</kbd></span>Cambiar cámara</div>
@@ -345,7 +346,7 @@
       <div class="krow"><span><kbd class="w">RT</kbd></span>Acelerar</div>
       <div class="krow"><span><kbd class="w">LT</kbd></span>Frenar · parado: marcha atrás</div>
       <div class="krow"><span><kbd class="w">Stick izq.</kbd></span>Girar</div>
-      <div class="krow hl"><span><kbd class="w">RT</kbd><kbd class="w">RT</kbd></span>Doble toque: Overtake</div>
+      <div class="krow hl"><span><kbd>A</kbd></span>Overtake / Boost (F1) · también doble toque en RT</div>
       <div class="krow"><span><kbd>Y</kbd></span>Cámara</div>
       <div class="krow"><span><kbd>X</kbd></span>Nivel de HUD</div>
       <div class="krow"><span><kbd>B</kbd></span>Volver a pista</div>
@@ -356,11 +357,12 @@
     <div class="cgroup">
       <h3>Táctil (horizontal)</h3>
       <div class="tdiag"><div class="d-l">◀ ▶<small>Girar</small></div><div class="d-r"><i>FRENO</i><i class="g">ACEL.</i></div></div>
-      <p>Pulgar izquierdo: botones ◀ ▶ para girar. Pulgar derecho: freno y acelerador; puedes deslizar de uno a otro sin levantar el dedo (×2 al acelerador para Overtake). En Configuración puedes cambiar los botones por el giro deslizando el pulgar.</p>
+      <p>Pulgar izquierdo: botones ◀ ▶ para girar. Pulgar derecho: freno y acelerador; puedes deslizar de uno a otro sin levantar el dedo . En F1, el botón OT está encima del acelerador: sube el pulgar hasta él sin levantarlo (también acelera a fondo). En Configuración puedes cambiar los botones por el giro deslizando el pulgar.</p>
     </div>
     <div class="cgroup rules">
       <h3>Sistemas de competición</h3>
-      <div class="rule"><b>Overtake y batería (reglamento FIA 2026)</b>Un solo botón: doble toque al acelerador para activar o pausar. La batería dura toda la carrera, se gasta acelerando y se recarga al frenar o levantar el pie. <b>Overtake</b> (potencia completa y batería llena): lo tienes si pasas la detección, antes de la última curva (raya roja en el mapa), a menos de 1 s del coche de delante; vale desde la salida de esa curva y durante la vuelta siguiente. Se habilita al final de la primera vuelta y se quita con pista mojada o con la carrera neutralizada; en clasificación es libre. <b>Boost</b> (la mitad de potencia, gasta menos): el resto del tiempo, en cualquier punto, para atacar o defenderte.</div>
+      <div class="rule"><b>Overtake y batería (F1, reglamento FIA 2026)</b>Un solo botón para activar o pausar, sin soltar el acelerador. La batería dura toda la carrera, se gasta acelerando y se recarga al frenar o levantar el pie. <b>Overtake</b> (potencia completa y batería llena): lo tienes si pasas la detección, antes de la última curva (raya roja en el mapa), a menos de 1 s del coche de delante; vale desde la salida de esa curva y durante la vuelta siguiente. Se habilita al final de la primera vuelta y se quita con pista mojada o con la carrera neutralizada; en clasificación es libre. <b>Boost</b> (la mitad de potencia, gasta menos): el resto del tiempo, en cualquier punto, para atacar o defenderte.</div>
+      <div class="rule"><b>DRS (F2)</b>Automático, sin botón: si pasas la detección (rayas rojas del mapa) a menos de 1 s del coche de delante, el alerón trasero se abre solo en esa zona (tramos verdes) y se cierra al frenar. Desde la segunda vuelta; nunca con pista mojada, bandera amarilla o neutralización. En F2 no hay Overtake ni batería.</div>
       <div class="rule"><b>Rebufo y límites de pista</b>A menos de 55 m tras un rival recibes rebufo con indicador contextual. Salir con las 4 ruedas suma un aviso; cada 5 avisos, +0,5 s de sanción.</div>
     </div>
   </div>
@@ -398,7 +400,7 @@
     </div>
 
     <!-- Aviso contextual de Overtake -->
-    <div class="ot" id="otBox"><div class="ot-l"><b id="otTitle">OVERTAKE</b><span id="otSub">Pulsa dos veces el acelerador</span></div><div class="ot-bar"><i id="otBar"></i></div></div>
+    <div class="ot" id="otBox"><div class="ot-l"><b id="otTitle">OVERTAKE</b><span id="otSub">Pulsa Espacio</span></div><div class="ot-bar"><i id="otBar"></i></div></div>
 
     <!-- Módulo central de tablero moderno de competición -->
     <!-- Instrumento de pilotaje FU (dirección visual: HUD de conducción de F1 25) -->
@@ -447,7 +449,8 @@
     </div>
     <div class="t-pedals" id="tPedals">
       <div class="t-brake" id="tBrake" data-k="brake"><i class="tp-meter"><i></i></i><svg class="tp-glyph" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="10" rx="1.5"/><path d="M8 12h8"/></svg><span>FRENO</span><small>↑ dosifica</small></div>
-      <div class="t-gas" id="tGas" data-k="gas"><i class="tp-meter"><i></i></i><svg class="tp-glyph" viewBox="0 0 24 24"><path d="M8 4h8l-1 16H9z"/><path d="M10 9h4M10 13h4"/></svg><span>ACEL.</span><small>×2 · OT</small></div>
+      <div class="t-gas" id="tGas" data-k="gas"><i class="tp-meter"><i></i></i><svg class="tp-glyph" viewBox="0 0 24 24"><path d="M8 4h8l-1 16H9z"/><path d="M10 9h4M10 13h4"/></svg><span>ACEL.</span><small>↑ dosifica</small></div>
+      <div class="t-ot" id="tOt"><i class="tp-meter"><i></i></i><span>OT</span><small id="tOtSub">boost</small></div>
     </div>
     <div class="t-top-btns">
       <button class="t-btn" data-k="pause" aria-label="Pausa"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>

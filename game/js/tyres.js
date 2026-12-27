@@ -92,7 +92,7 @@ export function stepTyres(phys, dt, st) {
       const over = Math.max(0, t.temp - C.opt - C.win) / 30;
       const under = Math.max(0, C.opt - C.win - t.temp) / 30;
       const dryPen = C.dry ? 1 : 1 + 5 * Math.max(0, .22 - wet) / .22 * C.tread;
-      const rate = v / 1000 / C.life * scale * (.30 + .26 * use + .8 * over + long * 5) * dryPen * (C.dry && wet > .1 ? .5 : 1) * (phys.tyreCare || 1);
+      const rate = v / 1000 / C.life * scale * (.30 + .26 * use + .8 * over + long * 5) * dryPen * (C.dry && wet > .1 ? .5 : 1) * (phys.tyreCare || 1) * (phys.setupCare || 1);
       t.wear = Math.min(st.cap, t.wear + rate * dt);
       // graneado: goma fría forzada; se limpia rodando en su ventana
       t.grain = clamp(t.grain + (under > .1 && lat > .6 ? under * lat * .02 * C.graining * Math.min(2, scale) : -.006) * dt, 0, .6);

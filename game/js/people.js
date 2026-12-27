@@ -56,9 +56,20 @@ export const peopleReady = () => ok;
 // ---- índice de piezas: malla → geometría + huesos por nombre (los dos .glb traen el mismo esqueleto)
 const PARTS = {}, CLIPS = {}; let RIG = null, ALIAS = null;
 const nm = o => o.userData.name || o.name;
+// Lista única de huesos para todas las piezas: así una persona entera usa un solo esqueleto (una textura de huesos que subir a la
+// placa por fotograma en vez de cinco). La compresión guarda en cada malla su propia escala dentro de las matrices inversas: esa
+// parte (D, igual para todos sus huesos) se pasa a la matriz de enlace. Si algo no cuadra, la pieza queda como vino.
+const UNI = { bones: [], inv: [] }, YA = new WeakSet();
+function unificar(d) {
+  const at = d.geo.attributes.skinIndex; if (!at || YA.has(d.geo)) return d; const D = new THREE.Matrix4(), M = new THREE.Matrix4(); let hay = false;
+  for (let i = 0; i < d.bones.length; i++) { const u = UNI.bones.indexOf(d.bones[i]); if (u < 0) continue; M.copy(UNI.inv[u]).invert().multiply(d.inv[i]); if (!hay) { D.copy(M); hay = true; } else if (M.elements.some((e, k) => Math.abs(e - D.elements[k]) > 2e-3)) return d; }
+  if (!hay && UNI.bones.length) return d; const inv = D.clone().invert(), mapa = d.bones.map((b, i) => { let u = UNI.bones.indexOf(b); if (u < 0) { u = UNI.bones.length; UNI.bones.push(b); UNI.inv.push(d.inv[i].clone().multiply(inv)); } return u; });
+  for (let i = 0; i < at.count; i++) at.setXYZW(i, mapa[at.getX(i)], mapa[at.getY(i)], mapa[at.getZ(i)], mapa[at.getW(i)]);
+  YA.add(d.geo); at.needsUpdate = true; return { ...d, bones: UNI.bones, inv: UNI.inv, bind: D.multiply(d.bind) };
+}
 function piezas(src) {
   src.scene.traverse(o => {
-    if (o.isSkinnedMesh) PARTS[nm(o)] = { geo: o.geometry, bones: o.skeleton.bones.map(nm), inv: o.skeleton.boneInverses, bind: o.bindMatrix, dict: o.morphTargetDictionary };
+    if (o.isSkinnedMesh) PARTS[nm(o)] = unificar({ geo: o.geometry, bones: o.skeleton.bones.map(nm), inv: o.skeleton.boneInverses, bind: o.bindMatrix, dict: o.morphTargetDictionary });
     else if (/^rival_/.test(nm(o))) { o.updateWorldMatrix(true, false); const L = o.isMesh ? [o] : o.children.filter(x => x.isMesh); PARTS[nm(o)] = { list: L.map(x => ({ geo: x.geometry, mat: x.material.name, m: o.matrixWorld.clone() })) }; }
   });
 }
@@ -174,9 +185,11 @@ export function createPerson({ team = null, cabeza = 0, ropa = 'pelo', uniforme 
   const girar = (k, d) => bones[k].quaternion.copy(base[k].q).multiply(QB.copy(base[k].I0).multiply(d).multiply(base[k].R0));
   const jefe = uniforme === 'jefe', mec = jefe || uniforme === 'mecanico', mats = [equipoMaterial(team, { mec }), equipoMaterial(team, { casco: true })], meshes = {};
   if (jefe) { const u = mats[0].userData.u, c = [team?.c1, team?.c2, team?.c3].filter(Boolean).map(k => new THREE.Color(k)).find(k => lum(k) < .5) || new THREE.Color('#1b2430'); u.c1.value.set('#dcdbd6'); u.c2.value.set('#e6e5e0'); u.ink.value.copy(c); }   // camisa blanca del equipo con vivos del color de la escudería
+  // las piezas con los mismos huesos comparten esqueleto: una sola textura de huesos que subir a la placa por persona, no una por pieza
+  const esq = [], esqueleto = d => { let e = esq.find(e => e.b === d.bones && e.s.bones.length === d.bones.length); if (!e) esq.push(e = { b: d.bones, s: new THREE.Skeleton(d.bones.map(b => bones[b]), d.inv.slice()) }); return e.s; };
   const part = (n, mat) => {
     const d = PARTS[n]; if (!d) return null;
-    const m = new THREE.SkinnedMesh(d.geo, mat); m.name = n; m.bind(new THREE.Skeleton(d.bones.map(b => bones[b]), d.inv), d.bind); m.castShadow = sombra && !/visera|hans|auricular/.test(n); m.receiveShadow = true; m.frustumCulled = false; rig.add(m);
+    const m = new THREE.SkinnedMesh(d.geo, mat); m.name = n; m.bind(esqueleto(d), d.bind); m.castShadow = sombra && !/visera|hans|auricular/.test(n); m.receiveShadow = true; m.frustumCulled = false; rig.add(m);
     if (hi && /^(cara|pelo)_\d+$/.test(n)) { const v = new THREE.SkinnedMesh(d.geo, veloMaterial(cabeza, /^cara/.test(n))); v.bind(m.skeleton, d.bind); v.frustumCulled = false; v.renderOrder = 2; if (m.morphTargetInfluences) v.morphTargetInfluences = m.morphTargetInfluences; m.add(v); }
     return meshes[n] = m;
   };
@@ -289,7 +302,9 @@ export function createDrivers(scene, cars) {
   const near = q === 'baja' ? 0 : q === 'media' ? 1 : q === 'ultra' ? 3 : 2, RAD = q === 'ultra' ? 26 : 18, grp = new THREE.Group(); grp.name = 'pilotos'; scene.add(grp);
   const player = list.find(c => c.isPlayer), mount = (p, c) => { c.model.body.add(p.root); p.root.position.set(0, 0, 0); p.car = c; p.setTeam(c.team); };
   const pool = []; let hero = null;
-  if (player) { hero = createPerson({ team: player.team, cabeza: 0, ropa: 'casco', detalle: q === 'baja' ? 'media' : 'alta', sombra: q !== 'baja' }); hero.play('conducir', { fade: 0 }); mount(hero, player); setStockDriver(player.model, false); }
+  if (player) { hero = createPerson({ team: player.team, cabeza: 0, ropa: 'casco', detalle: q === 'baja' ? 'media' : 'alta', sombra: q !== 'baja' }); hero.play('conducir', { fade: 0 }); mount(hero, player); setStockDriver(player.model, false); hero.body.castShadow = false; }   // el cuerpo va dentro del coche: su sombra no se ve
+  // desde fuera solo asoman hombros y casco: cuerpo ligero; en cabina, el completo (brazos y guantes de cerca)
+  const lejos = PARTS.traje_m, cerca = PARTS.traje, ligero = hero && lejos && cerca && hero.body.geometry === cerca.geo && lejos.bones.length === cerca.bones.length && lejos.bones.every((b, i) => b === cerca.bones[i]);
   for (let i = 0; i < Math.min(near, N - 1); i++) { const p = createPerson({ team: null, cabeza: i, ropa: 'casco', detalle: 'media', sombra: false }); p.play('conducir', { fade: 0 }); pool.push(p); }
   const inst = [], A = new Float32Array(N * 3), B = new Float32Array(N * 3), K = new Float32Array(N * 3), Am = A.slice(), Bm = B.slice(), Km = K.slice();
   const at = (g, a, b, k) => { g.setAttribute('iA', a); g.setAttribute('iB', b); g.setAttribute('iK', k); };
@@ -304,7 +319,7 @@ export function createDrivers(scene, cars) {
   const D = { hero, list, group: grp, stats: { inst: 0, near: 0 } }; let last = null;
   D.update = (dt, camera, cockpit = false) => {
     if (cockpit && player?.model.steerWheel) player.model.steerWheel.rotation.z *= .32;   // en cabina el volante gira menos: los antebrazos no deben tapar la pista
-    if (hero && !hero.dead && hero.car === player) { drive(hero, dt); if (last !== cockpit) { last = cockpit; for (const k of HIDE) if (hero.meshes[k]) hero.meshes[k].visible = !cockpit; } }
+    if (hero && !hero.dead && hero.car === player) { drive(hero, dt); if (last !== cockpit) { last = cockpit; for (const k of HIDE) if (hero.meshes[k]) hero.meshes[k].visible = !cockpit; if (ligero) hero.body.geometry = cockpit ? cerca.geo : lejos.geo; } }
     camera.getWorldPosition(P); let n = 0; const cand = [];
     for (let i = 0; i < N; i++) { const c = list[i]; c._pd = 1e9; if (c === player || c.sinPiloto || !c.model.root.visible || c.garage) continue; const d = c._pd = c.model.root.position.distanceTo(P); if (d < RAD) cand.push(c); }
     cand.sort((a, b) => a._pd - b._pd); cand.length = Math.min(cand.length, pool.length);

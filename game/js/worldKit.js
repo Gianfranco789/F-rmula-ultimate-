@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { loadModel, loadTexture, getModel } from './assets.js';
 import { makeCanvas, tex, getMaxAniso } from './textures.js';
 import { loadGeo } from './geoWorld.js';
+import { recortar, esferaDe } from './recorte.js';
 
 const TEX = ['asfalto', 'grava', 'hierba', 'arena'];
 const texMap = {};
@@ -17,7 +18,7 @@ export async function preloadWorld(quality = 'alta', def = null) {
   const jobs = [loadGeo(def), preloadSocios(), loadModel('world_kit'), loadModel('world_trees'), loadTexture('world_arboles.webp').then(t => { texMap.arboles = t; }), loadTexture('world_gente.webp').then(t => { texMap.gente = t; })];
   for (const n of TEX) {
     jobs.push(loadTexture(`world_${n}_c.webp`).then(t => { texMap[n + '_c'] = t; }));
-    if (quality !== 'baja') jobs.push(loadTexture(`world_${n}_n.webp`, { srgb: false }).then(t => { texMap[n + '_n'] = t; }));
+    if (quality !== 'baja' && n !== 'asfalto') jobs.push(loadTexture(`world_${n}_n.webp`, { srgb: false }).then(t => { texMap[n + '_n'] = t; }));
   }
   await Promise.all(jobs);
   for (const k in texMap) { const t = texMap[k]; if (!t) continue; if (k !== 'arboles') t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = getMaxAniso(); }
@@ -102,7 +103,7 @@ export const fin = (hex, rough = .7, metal = 0, em = 0, night = false) => ({ c: 
 // ---------------------------------------------------------------- lote de piezas
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color(1, 1, 1);
 export class KitBatch {
-  constructor(quality) { this.items = []; this.quality = quality; this.cur = 0; this.gente = []; this.lodK = { baja: .45, media: .75, alta: 1, ultra: 1.5 }[quality] || 1; this.cullK = quality === 'baja' ? .6 : DESK ? 2.4 : 1; if (DESK && quality !== 'baja') this.lodK *= 1.7; }
+  constructor(quality) { this.items = []; this.quality = quality; this.cur = 0; this.gente = []; this.filas = []; this.lodK = { baja: .45, media: .75, alta: 1, ultra: 1.5 }[quality] || 1; this.cullK = quality === 'baja' ? .6 : DESK ? 2.4 : 1; if (DESK && quality !== 'baja') this.lodK *= 1.7; }
   // coloca una pieza: el frente (+Z local) mira hacia (dx, dz)
   put(name, x, y, z, dx, dz, o = {}) {
     if (!kitGeo(name)) return false;
@@ -128,14 +129,15 @@ export class KitBatch {
     for (const it of this.items) { it.a = gid.get(it.k0); it.b = gid.get(it.k1); it.id = bm.addInstance(it.b); bm.setMatrixAt(it.id, it.mat); bm.setColorAt(it.id, it.col); it.st = 1; if (this.lit) bm._colorsTexture.image.data[it.id * 4 + 3] = this.lit(it.x, it.z); }
     for (const it of this.items) if (it.g0) { it.g0.dispose(); it.g1?.dispose(); it.g0 = it.g1 = null; }
     bm.frustumCulled = false; bm.castShadow = this.quality !== 'baja'; bm.receiveShadow = true; bm.name = 'mundo_kit'; bm.computeBoundingSphere(); this.mesh = bm;
+    const E = new Float32Array(this.items.length * 4); for (const it of this.items) { esferaDe(bm, it.a, it.mat, E, it.id); esferaDe(bm, it.b, it.mat, E, it.id); } this.recorte = recortar(bm, E);
     return bm;
   }
   // niveles de detalle: revisa todas (all) o una fracción por fotograma
   update(cam, all = false) {
-    const bm = this.mesh; if (!bm) return; const L = this.items, n = all ? L.length : Math.min(L.length, Math.ceil(L.length / 6));
+    const bm = this.mesh; if (!bm) return; if (all) this.recorte.sucio(); const L = this.items, n = all ? L.length : Math.min(L.length, Math.ceil(L.length / 6));
     for (let k = 0; k < n; k++) {
       const it = L[this.cur = (this.cur + 1) % L.length], d = Math.hypot(it.x - cam.x, it.z - cam.z), st = d > it.cull ? 2 : d > it.lod * (it.st === 0 ? 1.08 : 1) ? 1 : 0;
-      if (st === it.st) continue;
+      if (st === it.st) continue; this.recorte.cambio();
       if (st === 2) bm.setVisibleAt(it.id, false); else { if (it.st === 2) bm.setVisibleAt(it.id, true); bm.setGeometryIdAt(it.id, st ? it.b : it.a); }
       it.st = st;
     }
@@ -143,7 +145,7 @@ export class KitBatch {
   // hinchada: banderas y lonas que flamean entre el público (colores del país anfitrión y de los equipos)
   buildBanderas(quality, pal, R) {
     if (!this.gente.length || quality === 'baja') return null;
-    const n = Math.min({ media: 220, alta: 620, ultra: 1100 }[quality], this.gente.length * 14), P = [], C = [], F = [], O = [], I = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Color(), SX = 5, tot = this.gente.length;
+    const n = Math.min({ media: 180, alta: DESK ? 620 : 330, ultra: 1100 }[quality], this.gente.length * 14), P = [], C = [], F = [], O = [], I = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Color(), SX = 5, tot = this.gente.length;
     for (let k = 0; k < n; k++) {
       const [name, mat] = this.gente[Math.floor(R() * tot)], g = kitGeo(name), A = g.attributes.position, q = Math.floor(R() * (g.index.count / 3)) * 3, u = R(), i0 = g.index.array[q], i1 = g.index.array[q + 1], i2 = g.index.array[q + 2];
       a.fromBufferAttribute(A, i0).lerp(b.fromBufferAttribute(A, i1), u).lerp(b.fromBufferAttribute(A, i2), R() * .5).applyMatrix4(mat);
@@ -159,13 +161,15 @@ export class KitBatch {
   }
   // público: una malla estática con todas las tiras (alfa); se mueve un poco en el sombreador
   buildGente(quality) {
-    if (!this.gente.length) return null;
+    if (!this.gente.length && !this.filas.length) return null;
     const P = [], U = [], N = [], C = [], I = [], v = new THREE.Vector3(), nm = new THREE.Matrix3();
     this.gente.forEach(([name, mat], j) => {
       const g = kitGeo(name), b = P.length / 3, A = g.attributes; nm.getNormalMatrix(mat); const du = ((j * 7) % 13) / 13, dv = (j * 3) % 8 / 8;
       for (let i = 0; i < A.position.count; i++) { v.fromBufferAttribute(A.position, i).applyMatrix4(mat); P.push(v.x, v.y, v.z); v.fromBufferAttribute(A.normal, i).applyMatrix3(nm); N.push(v.x, v.y, v.z); U.push(A.uv.getX(i) + du, A.uv.getY(i) + dv); C.push(((i >> 2) * .37 + j * .61) % 1); }
       for (const i of g.index.array) I.push(i + b);
     });
+    // público sentado en laderas: una tira por fila [extremo a, extremo b, hacia la pista, azar]
+    this.filas.forEach(([a, b, f, q], j) => { const s = P.length / 3, l = Math.hypot(b[0] - a[0], b[2] - a[2]) / 16, v0 = Math.floor(q * 8) / 8 + .003, u0 = q * 7.3; const der = (b[0] - a[0]) * f[1] - (b[2] - a[2]) * f[0] < 0; for (const [p, h, u] of [[a, 0, 0], [b, 0, l], [b, 1.02, l], [a, 1.02, 0]]) { P.push(p[0], p[1] + h, p[2]); N.push(f[0] * .5, .85, f[1] * .5); U.push(u0 + u, v0 + (h ? .119 : 0)); C.push((j * .37) % 1); } der ? I.push(s, s + 2, s + 1, s, s + 3, s + 2) : I.push(s, s + 1, s + 2, s, s + 2, s + 3); });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('aFase', new THREE.Float32BufferAttribute(C, 1)); g.setIndex(I); g.computeBoundingSphere();
     const hq = quality === 'alta' || quality === 'ultra';
     const m = new THREE.MeshLambertMaterial({ map: texMap.gente, alphaTest: hq ? .35 : .45, alphaToCoverage: hq, color: '#c9c9cc', emissive: '#c4d0e4', emissiveMap: texMap.gente, emissiveIntensity: .2 });   // luz de cielo y rebote: el público a contraluz no queda negro

@@ -15,7 +15,7 @@ function updateCamera(dt) {
   const sp = Math.max(0, p.v);
   const hCam = haptics.cam;
   // en retrato el HUD táctil ocupa la parte baja: subimos la imagen para que el coche quede por encima
-  const portrait = innerHeight > innerWidth * 1.15;
+  const portrait = camera.aspect < 1 / 1.15;
   if (portrait && r.phase !== 'intro') { if (!camera.view || !camera.view.enabled || camera.view.offsetY !== Math.round(innerHeight * .1)) camera.setViewOffset(innerWidth, innerHeight, 0, Math.round(innerHeight * .1), innerWidth, innerHeight); }
   else if (camera.view && camera.view.enabled) camera.clearViewOffset();
   record(r, dt);
@@ -30,7 +30,7 @@ function updateCamera(dt) {
   if (mode === 0) { dist = 4.5; height = 1.3; lookH = .98; fovBase = 57; }
   else if (mode === 1) { dist = 8.2; height = 2.35; lookH = 1.1; fovBase = 54; }
   // modo adelantamiento: la cámara se queda ligeramente atrás
-  const otA = p.overtakeActive ? 1 : 0;
+  const otA = p.overtakeActive || p.drsOpen ? 1 : 0;
   r.pull += (otA - r.pull) * Math.min(1, dt * (otA ? 2 : 1.2));
   if (mode <= 1) {
     r.camYaw = r.camYaw === undefined ? rHead : r.camYaw;

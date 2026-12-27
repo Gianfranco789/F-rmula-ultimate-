@@ -3,6 +3,7 @@
 // prestaciones del monoplaza (según el coche del equipo en el mundo, incluido su desarrollo) y pericia de la IA
 // (según la dificultad elegida y los atributos reales del piloto). Puro: probado en Node.
 import { ability, carRating } from './world.js';
+import { F2_COCHE } from '../reglajeF2.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const SKILL_RANGES = [[.845, .895], [.92, .935], [.95, .965]]; // Novato · Profesional · Leyenda (mismo rango que Carrera rápida)
@@ -11,13 +12,15 @@ export const driverLabel = (d) => `${d.nombre[0]}. ${d.apellido}`;
 
 // equipo visual + estadísticas físicas: parte del equipo base (TEAMS / F2_TEAMS) y aplica el coche del mundo
 export function raceTeam(wTeam, d) {
-  const base = carRating(wTeam);
-  const k = base > 0 && wTeam.car ? wTeam.car / base : 1;
+  const f2 = wTeam.cat === 'F2', base = carRating(wTeam);
+  const k = !f2 && base > 0 && wTeam.car ? wTeam.car / base : 1;
+  const T = f2 ? { potencia: F2_COCHE, aero: F2_COCHE, manejo: F2_COCHE } : wTeam;      // monomarca: también en partidas guardadas con valores antiguos
   return {
     id: wTeam.id, nombre: wTeam.nombre, abrev: d ? d.abrev : wTeam.abrev, num: d ? d.num : wTeam.num,
     piloto: d ? driverLabel(d) : wTeam.piloto, c1: wTeam.c1, c2: wTeam.c2, c3: wTeam.c3, cat: wTeam.cat, crest: wTeam.crest, nivel: wTeam.nivel, codigo: wTeam.codigo, logoUrl: wTeam.logoUrl,
     isPlayer: !!d?.isPlayer,
-    potencia: Math.round(wTeam.potencia * k * 10) / 10, aero: Math.round(wTeam.aero * k * 10) / 10, manejo: Math.round(wTeam.manejo * k * 10) / 10
+    potencia: Math.round(T.potencia * k * 10) / 10, aero: Math.round(T.aero * k * 10) / 10, manejo: Math.round(T.manejo * k * 10) / 10,
+    ...(f2 ? { trabajo: Math.round((wTeam.car || base) * 10) / 10 } : null)
   };
 }
 

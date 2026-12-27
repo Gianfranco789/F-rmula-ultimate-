@@ -50,8 +50,11 @@ def materials(M, livery=None):
         elif k == 'trim': pal(m, CELL_COL, 16)
         elif k == 'wheel':
             C = [((.75,.76,.78),.22,1),((.02,.02,.022),.5,0),((.16,.17,.19),.35,1),((.1,.105,.115),.32,1),((.45,.47,.5),.28,1),((.6,.1,.08),.3,.9),((.2,.2,.21),.4,1),((.5,.02,.03),.4,.2)] + [((.02,.02,.02),.6,0)]*8
+            C[8:12] = [((.62,.64,.66),.42,.55), ((.02,.021,.023),.45,.3), ((.06,.055,.05),.45,.6), ((.30,.25,.16),.35,.9)]
             nt, b, uv = pal(m, C, 16)     # por encima de v=.34 goma, por debajo disco: grises
             col = nt.nodes.new('ShaderNodeMix'); col.data_type = 'RGBA'; sp = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(uv.outputs[0], sp.inputs[0]); mt = nt.nodes.new('ShaderNodeMath'); mt.operation = 'GREATER_THAN'; mt.inputs[1].default_value = .66; nt.links.new(sp.outputs[1], mt.inputs[0])
             src = b.inputs['Base Color'].links[0].from_socket; nt.links.new(mt.outputs[0], col.inputs[0]); nt.links.new(src, col.inputs[6]); col.inputs[7].default_value = (.018, .018, .019, 1); nt.links.new(col.outputs[2], b.inputs['Base Color'])
             for s_, v in (('Roughness', .75), ('Metallic', 0)):
                 x = nt.nodes.new('ShaderNodeMix'); a = b.inputs[s_].links[0].from_socket; nt.links.new(mt.outputs[0], x.inputs[0]); nt.links.new(a, x.inputs[2]); x.inputs[3].default_value = v; nt.links.new(x.outputs[0], b.inputs[s_])
+# vistas calcadas de las fotos de referencia del F2 (posición de cámara y focal en ejes del juego)
+VIEWS.update({'fside': ((-12.5, 1.307, .02), (0, .45, .02), 72), 'fq34': ((3.6, 1.05, 6.2), (.1, .45, .1), 52), 'frear': ((0, .80, -7.6), (0, .52, 0), 62), 'frw': ((1.3, 1.45, -4.1), (.15, .72, -2.25), 80), 'fdif': ((-1.0, .55, -4.2), (0, .3, -2.3), 80), 'fpod': ((2.2, 1.5, 3.0), (.4, .5, .2), 75), 'fwh': ((2.6, .5, 1.9), (.85, .36, 1.26), 70), 'ftop': ((0, 2.75, 5.9), (0, .28, .35), 40)})

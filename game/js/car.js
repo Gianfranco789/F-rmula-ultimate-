@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import * as T from './textures.js';
+import { mostrarReglaje } from './aeroCircuito.js';
 import { preloadGlb, glbReady, preloadLogos, glbKit, buildGlbCar, setCompoundV2, applyDamageV2, debrisMesh, COMPOUNDS, compoundName, setStockDriverV2 } from './carGlb.js';
 
 const FONT = '"Titillium Web", "Saira", "Arial", sans-serif';
@@ -1482,7 +1483,7 @@ function upgradeGeos() {
 }
 
 function attachVisualUpgrades(body, upgrades, S, accentHex, cat = null) {
-  if (!upgrades) return null;
+  if (!upgrades || cat === 'F2') return null;      // F2 monomarca: todos llevan las mismas piezas; las mejoras son sólo reglaje
   const pwr = upgrades.power || 0, aero = upgrades.aero || 0, cha = upgrades.chassis || 0, brk = upgrades.brakes || 0;
   if (!pwr && !aero && !cha && !brk) return null;
   const G = upgradeGeos();
@@ -1771,6 +1772,7 @@ function groundAt(phys, sh, ch, x, z) {
 function lineY(t, i, d, lat = 0) { const f = d / t.ds, k = Math.floor(f), a = ((i + k) % t.N + t.N) % t.N, b = (a + 1) % t.N, ya = t.pts[a].y + (t.tilt ? t.tilt(a, lat) : 0), yb = t.pts[b].y + (t.tilt ? t.tilt(b, lat) : 0); return ya + (yb - ya) * (f - k); }
 const R4 = [0, 0, 0, 0];
 export function animateCar(model, phys, dt, time) {
+  if (model.glb) mostrarReglaje(phys);
   const rPos = phys.renderPos || phys.pos;
   if (rPos) model.root.position.copy(rPos);
   const rHead = typeof phys.renderHeading === 'number' ? phys.renderHeading : (phys.heading || 0);
@@ -1789,12 +1791,12 @@ export function animateCar(model, phys, dt, time) {
   const lift = phys.hop > .02 ? phys.hop : 0; const sus = (phys.suspension || 0) * .7; 
   if (gnd) model.root.position.y = y0 + (phys.hop || 0); else model.root.position.y -= sus;       // el temblor del asfalto es de la carrocería, no de las gomas
   // altura real del suelo bajo cada rueda (pianos) y plano medio que forman
-  const H = G.h, W = model.wheels; let hm = 0;
+  const H = G.h, W = model.wheels, WB = W[0].steer.position.z - W[2].steer.position.z; let hm = 0;
   for (let k = 0; k < 4; k++) { const p = W[k].steer.position, t = gnd ? groundAt(phys, sh, ch, p.x, p.z) : 0; if (!G.on) H[k] = t; H[k] += (t - H[k]) * (1 - Math.exp(-dt * 45)); const e = gnd ? lineY(tr, idx, al + p.z * cz + p.x * cx, la + p.z * lz + p.x * lx) - y0 + p.z * Math.tan(G.x) - p.x * Math.tan(G.z) : 0; R4[k] = H[k] + e; hm += H[k] * .25; }
-  if (!G.on) { G.on = true; G.y = hm; } G.y += (hm - G.y) * kf; G.px += ((H[2] + H[3] - H[0] - H[1]) / 7.2 - G.px) * kf; G.pz += ((H[0] + H[2] - H[1] - H[3]) / 3.2 - G.pz) * kf;
+  if (!G.on) { G.on = true; G.y = hm; } G.y += (hm - G.y) * kf; G.px += ((H[2] + H[3] - H[0] - H[1]) / (2 * WB) - G.px) * kf; G.pz += ((H[0] + H[2] - H[1] - H[3]) / 3.2 - G.pz) * kf;
   model.body.rotation.set(rPitch * .7 + G.px * .8, 0, -rRoll * .6 + G.pz * .8);      // rigidez de F1: se nota, pero no se tumba
   const kerbShake = phys.onKerb ? Math.sin(time * 90) * .0045 * Math.min(1, Math.abs(v) / 30) : 0;
-  model.body.position.y = rHeave + sus + G.y - Math.min(.022, v * v * 0.0000024) + kerbShake;
+  model.body.position.y = rHeave + sus + G.y - Math.min(.022, v * v * 0.0000024) * (1 - .45 * (phys.aeroMode || 0)) + kerbShake;
   // dirección con geometría de Ackermann: la rueda interior cierra más. steer > 0 = derecha; +X es la izquierda del coche
   const st = (phys.steer || 0) * 1.25, tan = Math.tan(Math.max(-.62, Math.min(.62, st)));
   let maxBrakeTemp = 0;
@@ -1811,13 +1813,14 @@ export function animateCar(model, phys, dt, time) {
     const lk = wp ? wp.lock || 0 : 0, lock = lk <= .35 ? 0 : Math.min(1, (lk - .35) / .4), slip = w.front ? 0 : phys.wheelSpin || 0, om = v / (w.radius - w.squash / 3) * (1 - lock * .97) * (1 + slip * 1.6) + slip * 6;
     w.omega = om; w.spin.rotation.x = (w.spin.rotation.x + om * dt) % (Math.PI * 2);
     const rate = Math.abs(om) * w.radius, bl = rate <= 5 ? 0 : Math.min(1, (rate - 5) / 20); w.blur = bl;
-    if (w.front) w.steer.rotation.y = -Math.atan(3.6 * tan / (3.6 + bx * tan));
+    if (w.front) w.steer.rotation.y = -Math.atan(WB * tan / (WB + bx * tan));
     const bt = wp ? wp.brakeTemp : 0; if (bt > maxBrakeTemp) maxBrakeTemp = bt;
     if (w.glow) w.glow.visible = bt > 0.18 && !w.off;
   }
   if (model.travel) {
     const q = k => Math.max(0, Math.min(255, Math.round(W[k].rel * 2000) + 128)), x = q(0) + 256 * q(1), y = q(2) + 256 * q(3), A = model.travel;
-    if (A.array[0] !== x || A.array[1] !== y) { A.array[0] = x; A.array[1] = y; A.needsUpdate = true; }
+    const k = Math.round((phys.aeroMode || 0) * 16) / 16;     // flaps abiertos en el modo recta
+    if (A.array[0] !== x || A.array[1] !== y || A.array[2] !== k) { A.array[0] = x; A.array[1] = y; A.array[2] = k; A.needsUpdate = true; }
   }
   if (model.steerWheel) model.steerWheel.rotation.z = Math.max(-2.4, Math.min(2.4, (phys.steer || 0) * 6.5));
   if (model.contact) {     // la sombra se queda en el suelo: más densa cuanto más bajo va el fondo, se disuelve si el coche salta

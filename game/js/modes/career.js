@@ -141,7 +141,7 @@ export function startSeason(save) {
   if (c) {
     const t = w.teams[c.teamId], rt = c.loan ? w.teams[c.loan.toTeamId] : t;
     msg(save, rt.nombre, `Pretemporada ${w.year} · Presentación del equipo`,
-      `${rt.nombre} (${rt.cat}) presenta su coche para ${w.year}: ${carRank(w, rt.id)}.º mejor monoplaza de la parrilla según los datos de invierno. Tu rol: ${roleLabel(effRole(p))}${c.loan ? ` (cedido por ${t.nombre})` : ''}. Objetivos firmados: ${c.objectives.map(x => x.label + ' ' + fmtTarget(x)).join(' · ') || 'sin objetivos específicos'}.`, 'pretemporada');
+      `${rt.nombre} (${rt.cat}) ${rt.cat === 'F2' ? `presenta su temporada ${w.year}: el coche es idéntico para todos y es el ${carRank(w, rt.id)}.º equipo mejor preparado según los test de invierno.` : `presenta su coche para ${w.year}: ${carRank(w, rt.id)}.º mejor monoplaza de la parrilla según los datos de invierno.`} Tu rol: ${roleLabel(effRole(p))}${c.loan ? ` (cedido por ${t.nombre})` : ''}. Objetivos firmados: ${c.objectives.map(x => x.label + ' ' + fmtTarget(x)).join(' · ') || 'sin objetivos específicos'}.`, 'pretemporada');
   } else msg(save, 'Agencia de pilotos', `Temporada ${w.year} sin asiento`, 'Empiezas el año como agente libre. Sigue entrenando: los equipos vigilan el mercado durante la temporada y habrá nuevas oportunidades al final del año.', 'info');
   validateWorld(w);
   return true;
@@ -157,7 +157,7 @@ export function ratingFn(save) {
     const d = w.drivers[id]; const tid = d.tempSeat || raceTeamId(d) || d.teamId;
     const car = tid ? w.teams[tid].car : 80;
     const a = type === 'quali' ? d.attrs.quali : type === 'control' ? d.attrs.control : d.attrs.race * .8 + d.attrs.tyre * .2;
-    return car * 0.6 + a * 0.4;
+    return (w.teams[tid]?.cat === 'F2' ? 85 + (car - 85) * .6 : car) * 0.6 + a * 0.4;      // F2: mismo coche, el equipo pesa menos
   };
 }
 

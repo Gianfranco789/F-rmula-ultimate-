@@ -31,11 +31,11 @@ export function createHudExtras({ root, getRace, toast, audio, isTouch }) {
     hold = setTimeout(holdDone, HOLD);
   }
   function cycle(r) { if (!order) return; idx = (Math.max(0, idx) + 1) % order.length; r.pitRequest = order[idx]; audio?.beep?.(true); t = 0; }
-  function choose(k) { const r = getRace(); if (!r?.pitRequest || r.player.phys.inPit || !COMPOUNDS[k]) return; r.pitRequest = k; if (order) idx = Math.max(0, order.indexOf(k)); audio?.beep?.(true); t = 0; }
+  function choose(k) { const r = getRace(); if (!r?.pitRequest || r.player.phys.inPit || !COMPOUNDS[k] || COMPOUNDS[k].dry && r.rc?.setup?.secos && !r.rc.setup.secos.includes(k)) return; r.pitRequest = k; if (order) idx = Math.max(0, order.indexOf(k)); audio?.beep?.(true); t = 0; }
   function requestPit() {
     const r = getRace(); if (!r || r.phase !== 'race') return; const rc = r.rc, p = r.player.phys;
     if (!rc?.canPit?.()) { toast('Sin parada en boxes', r.timed || r.timeTrial ? 'No hace falta en esta sesión' : 'Este circuito no tiene calle de boxes', '#899096'); return; }
-    if (p.inPit || r.pitRequest) return; { const rec = rc.recommend?.() || 'medio', wet = (r.weather?.wet || 0) > .1, base = wet ? ['intermedio', 'lluvia', 'medio'] : ['blando', 'medio', 'duro']; order = [rec, ...base.filter(k => k !== rec)]; idx = 0; }
+    if (p.inPit || r.pitRequest) return; { const rec = rc.recommend?.() || 'medio', wet = (r.weather?.wet || 0) > .1, dry = rc.setup?.secos || ['blando', 'medio', 'duro'], base = wet ? ['intermedio', 'lluvia', dry.includes('medio') ? 'medio' : dry[0]] : dry; order = [rec, ...base.filter(k => k !== rec)]; idx = 0; }
     r.pitRequest = order && idx < order.length ? order[idx] : null; if (!r.pitRequest) idx = -1; audio?.beep?.(!!r.pitRequest); t = 0;
   }
   E.ty.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); E.ty.setPointerCapture?.(e.pointerId); pitBtn(true); });
@@ -53,7 +53,7 @@ export function createHudExtras({ root, getRace, toast, audio, isTouch }) {
     const D = p.damage; let any = 0; if (D) { const c = (v) => v > .6 ? '#E10A1E' : v > .25 ? '#F08A1E' : v > .05 ? '#F5C518' : 'rgba(243,242,238,.32)', P = { fw: D.fw, rw: D.rw, floor: D.floor, w0: D.wheelOff?.[0] ? 1 : D.susp?.[0], w1: D.wheelOff?.[1] ? 1 : D.susp?.[1], w2: D.wheelOff?.[2] ? 1 : D.susp?.[2], w3: D.wheelOff?.[3] ? 1 : D.susp?.[3] }; for (const k in P) { const v = P[k] || 0; any = Math.max(any, v); const el = E['d_' + k] ||= q(`[data-p=${k}]`), col = c(v); if (last.get(el) !== col) { last.set(el, col); el.style.fill = col; } } } E.dmg.classList.toggle('show', any > .05);
     const pr = r.pitRequest, lim = p.inPit; E.pit.classList.toggle('show', !!(pr || lim)); E.pit.classList.toggle('lim', !!lim);
     if (lim) { const st = p.pitCtl?.phase === 'parado'; set(E.pitB, st ? `Parada ${(p.pitCtl.stopped || 0).toFixed(1).replace('.', ',')} s` : 'Limitador 80'); const k = p.pitCtl; set(E.pitS, !st || !k.human ? '' : k.salida === 'mal' ? 'Muy pronto: un segundo más' : k.window ? '¡Acelerá!' : k.salida ? '' : 'Acelerá con la luz verde y salís antes'); } else if (pr) { set(E.pitB, 'Boxes esta vuelta'); const n = r.track.N, d = ((r.track.pit.inI - p.index + n) % n) * r.track.ds; set(E.pitS, d < 1000 ? `Entrada a ${Math.round(d / 10) * 10} m` : isTouch ? 'Toca la goma que quieras · mantén el neumático para cancelar' : 'P cambia de goma · mantén P para cancelar'); }
-    const sel = lim ? p.pitCtl?.compound : pr; for (const i of E.cs) i.classList.toggle('on', i.dataset.c === sel);
+    const sel = lim ? p.pitCtl?.compound : pr; for (const i of E.cs) { i.classList.toggle('on', i.dataset.c === sel); const no = !!(COMPOUNDS[i.dataset.c].dry && r.rc?.setup?.secos && !r.rc.setup.secos.includes(i.dataset.c)); if (i.hidden !== no) i.hidden = no; }
     const v = r.vsc; E.vsc.classList.toggle('show', !!v); if (v) set(E.vscT, v.limit ? `Máximo ${Math.round(v.limit * 3.6)} km/h` : 'Reduce, sin adelantar');
   }
   return { update, requestPit, pitBtn };

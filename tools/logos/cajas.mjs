@@ -47,6 +47,6 @@ hexacore 624,1302,692,1322|acct 526,1344,582,1358|corporativo 553,1409,702,1464 
 const o = {};
 for (let i = 0; i < S.length; i += 2) {
   const [id, foto, dy] = S[i].split('|'), f2 = id.startsWith('f2-');
-  o[id] = { foto, dy: +dy, ruedas: f2 ? [248, 888, +dy + 166, 0] : [1220, 200, +dy + 224, 0], batalla: 3.6, zf: 1.8, alto: f2 ? .88 : .95, logos: S[i + 1].split('|').map(l => { const [n, b, m = 'mono', w = 'lado'] = l.split(' '); return [n, ...b.split(',').map(Number), m, w]; }) };
+  o[id] = { foto, dy: +dy, ruedas: f2 ? [248, 888, +dy + 166, 0] : [1220, 200, +dy + 224, 0], batalla: f2 ? 3.135 : 3.6, zf: f2 ? 1.26 : 1.8, alto: f2 ? 1 : .95, logos: S[i + 1].split('|').map(l => { const [n, b, m = 'mono', w = 'lado'] = l.split(' '); return [n, ...b.split(',').map(Number), m, w]; }) };
 }
 fs.writeFileSync(new URL('./cajas.json', import.meta.url), JSON.stringify(o));

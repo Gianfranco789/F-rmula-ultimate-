@@ -3,9 +3,10 @@
 // modo sin contacto. Sin DOM: habla con la interfaz a través de `ui` (banner, toast, say), que puede faltar.
 import { createWeather } from './weather.js';
 import { climaSegunCircuito } from './lluvia.js';
-import { wearScale, bestCompound, COMPOUNDS } from './tyres.js';
-import { hasPit, enterPit, PitControl, pitLoss, planStrategy, pitDecision } from './pit.js';
-import { tyreRule, tyreRuleMet, RACE_PENALTIES, PIT_RULE_PENALTY } from './modes/rules.js';
+import { wearScale, bestCompound, COMPOUNDS, DRY } from './tyres.js';
+import { hasPit, enterPit, PitControl, pitLoss, planStrategy, pitDecision, gomaFria } from './pit.js';
+import { secosF2, secoCercano } from './reglajeF2.js';
+import { tyreRule, tyreRuleMet, paradaNula, RACE_PENALTIES, PIT_RULE_PENALTY } from './modes/rules.js';
 import { FUEL_FULL } from './physics.js';
 import { speedProfile } from './ai.js';
 import { TEAMS } from './tracks.js';
@@ -36,16 +37,19 @@ export function createRaceSetup({ settings, track, def, laps, category = 'F1', k
   const free = timed || timeTrial;                       // vueltas rápidas: poca gasolina y goma sin desgaste relevante
   const scale = free ? (S.tyreWear === 'off' ? 0 : .5) : wearScale(S.tyreWear, raceKm);
   const pit = hasPit(track), wet0 = wx.wet > .12;
-  const rule = tyreRule(category, kind, free ? 0 : pct, { wet: wet0, hasPit: pit });
+  const rule = tyreRule(category, kind, free ? 0 : pct, { wet: wet0, hasPit: pit, laps });
+  const F2 = category === 'F2', secos = F2 ? secosF2(def.id) : DRY;      // F2: solo dos compuestos secos por evento
+  // F2 sin mantas térmicas: en la parrilla queda algo del calor de la vuelta de formación; al salir del garaje, nada
+  const tempIni = (c) => F2 && !timeTrial ? timed ? gomaFria(wx) : gomaFria(wx) + 16 : COMPOUNDS[c].opt - (free ? 6 : 16);
   // sin boxes la goma no puede pasar del límite en el que el coche sigue siendo conducible: la carrera siempre se acaba
   const cap = pit ? 1 : .7;
   const perM = FUEL_FULL / 305000 * (category === 'F2' ? 1.05 : 1);
   return {
-    S, wx, scale, cap, pit, rule, lapT, km, raceKm, pct, laps, free, rnd, loss: pitLoss(track), category, kind, seed,
+    S, wx, scale, cap, pit, rule, lapT, km, raceKm, pct, laps, free, rnd, loss: pitLoss(track) + (F2 ? .9 : 0), secos, category, kind, seed,
     carOpts(k, isPlayer) {
-      const plan = free || wet0 ? null : planStrategy({ laps, km, scale, lapT, loss: this.loss, rule, canPit: pit, rnd });
-      const compound = wet0 ? bestCompound(wx.wet, 'medio') : free ? 'blando' : isPlayer && S.startCompound && COMPOUNDS[S.startCompound] ? S.startCompound : plan.start;
-      return { plan, phys: { category, compound, tyreTemp: COMPOUNDS[compound].opt - (free ? 6 : 16), tyreScale: scale, tyreCap: cap, tyreLive: true, weather: wx, damageLevel: S.damage,
+      const plan = free || wet0 ? null : planStrategy({ laps, km, scale, lapT, loss: this.loss, rule, canPit: pit, rnd, secos });
+      const compound = wet0 ? bestCompound(wx.wet, 'medio') : free ? secos[0] : isPlayer && S.startCompound && COMPOUNDS[S.startCompound] ? F2 ? secoCercano(secos, S.startCompound) : S.startCompound : plan.start;
+      return { plan, phys: { category, compound, tyreTemp: tempIni(compound), tyreScale: scale, tyreCap: cap, tyreLive: true, weather: wx, damageLevel: S.damage,
         fuel: free ? 5 : Math.min(FUEL_FULL + 5, raceKm * 1000 * perM * 1.03 + 1.5), fuelPerM: perM, seed: seed * 31 + k + 1 } };
     }
   };
@@ -61,6 +65,7 @@ export class RaceControl {
       const p = c.phys;
       if (!p.usedTyres) p.usedTyres = new Set([p.tyre.compound]);
       p.wetUsed = !COMPOUNDS[p.tyre.compound].dry;
+      p.stopsOk = 0; p.paradaNula = null;      // F2: paradas que cuentan como obligatorias
       p.ghost = setup.S.collisions === 'fantasma';
       c.penLog = []; c.pitLapAsked = -1;
     }
@@ -100,7 +105,8 @@ export class RaceControl {
       if (human) {
         // entrada manual en el carril sin haberla pedido: también se para, con la goma recomendada
         const pp = t.pit, inLane = Math.abs(p.lat - pp.lat) < (pp.width || 4) * .5 + .4 && ((p.index - pp.inI + t.N) % t.N) < 40 && Math.abs(p.lat) > t.half + 1;
-        const want = r.pitRequest || (inLane ? this.recommend(c) : null);
+        let want = r.pitRequest || (inLane ? this.recommend(c) : null); if (want && COMPOUNDS[want]?.dry && !S.secos.includes(want)) want = r.pitRequest ? r.pitRequest = this.recommend(c) : this.recommend(c);
+        if (r.pitRequest && !this.ruleOk(c)) { const n = this.nula(p), key = p.lap + n; if (n && this.nulaKey !== key) { this.nulaKey = key; this.ui.toast?.('Esta parada no cuenta', this.motivo(n), '#F5C518'); } }
         if (want && COMPOUNDS[want] && p.v > 5 && (inLane || PitControl.shouldTake(p))) { enterPit(p, this.slot(k), want, S.rnd, { human: true }); r.pitRequest = null; }
         continue;
       }
@@ -127,30 +133,46 @@ export class RaceControl {
   lineWater() { const w = this.setup.wx; return w.wet * (1 - w.dryLine * .92); }
   decide(c) {
     const S = this.setup, p = c.phys;
-    return pitDecision(p, c.plan, { lap: p.lap, laps: S.laps, wet: this.lineWater(), rain: S.wx.rain, scale: S.scale, km: S.km, loss: S.loss, lapT: S.lapT, vsc: !!this.r.vsc, rule: S.rule, rnd: S.rnd });
+    return pitDecision(p, c.plan, { lap: p.lap, laps: S.laps, wet: this.lineWater(), rain: S.wx.rain, scale: S.scale, km: S.km, loss: S.loss, lapT: S.lapT, vsc: !!this.r.vsc, rule: S.rule, rnd: S.rnd, secos: S.secos, cumplida: this.ruleOk(c), nula: this.nula(p) });
   }
+  nula(p) { return paradaNula(this.setup.rule, p.lap, !!this.r.vsc); }
+  motivo(n) { const R = this.setup.rule; return n === 'pronto' ? `La obligatoria vale desde la vuelta ${R.desde}` : n === 'vsc' ? 'Con coche de seguridad virtual no vale como obligatoria' : 'En la última vuelta ya no vale'; }
   // goma aconsejada para el jugador (la interfaz puede usarla como opción por defecto)
   recommend(c = this.r.player) {
     const wet = this.lineWater(); if (wet > .11) return bestCompound(wet, 'medio');
     const S = this.setup, left = Math.max(1, S.laps - c.phys.lap), used = c.phys.usedTyres, km = left * S.km * Math.max(1, S.scale);
-    const order = km < 60 ? ['blando', 'medio', 'duro'] : km < 110 ? ['medio', 'duro', 'blando'] : ['duro', 'medio', 'blando'];
+    const order = (km < 60 ? ['blando', 'medio', 'duro'] : km < 110 ? ['medio', 'duro', 'blando'] : ['duro', 'medio', 'blando']).filter(k => S.secos.includes(k));
     return (S.rule.minDry > 1 && used.size < 2 && order.find(k => !used.has(k))) || order[0];
   }
   ruleOk(c) {
     const p = c.phys; let dry = 0; for (const k of p.usedTyres) if (COMPOUNDS[k].dry) dry++;
-    return tyreRuleMet(this.setup.rule, { stops: p.stops || 0, dryUsed: dry, wetUsed: p.wetUsed });
+    return tyreRuleMet(this.setup.rule, { stops: (this.setup.rule.dsq ? p.stopsOk : p.stops) || 0, dryUsed: dry, wetUsed: p.wetUsed });
   }
   ruleNotice() {
     const r = this.r, p = r.player.phys, S = this.setup;
     if (!this.canPit() || this.ruleOk(r.player) || p.finished || r.phase !== 'race') return;
-    const left = S.laps - p.lap;
+    const left = S.laps - p.lap, R = S.rule;
+    if (R.dsq) { this.avisoF2(p, R, left); return; }
     if (left <= Math.max(1, Math.round(S.laps * .3)) && this.noticeLap !== p.lap && left >= 0) {
       this.noticeLap = p.lap;
       this.ui.toast?.('Parada obligatoria pendiente', S.rule.minDry > 1 ? 'Hay que usar dos compuestos secos · tecla P' : 'Una parada antes del final · tecla P', '#FFD400');
     }
   }
+  // F2: qué exige la norma al salir, cuándo empieza a contar la parada y último aviso antes de la descalificación
+  avisoF2(p, R, left) {
+    const di = (k, t, s, c) => { if (this.f2Dicho?.[k]) return; (this.f2Dicho ||= {})[k] = true; this.ui.toast?.(t, s, c); }, S = this.setup, dos = S.secos.join(' y ');
+    if (this.r.time > 9 && p.lap >= 1 && !S.wx.wet) di('ini', 'Una parada obligatoria', `Gomas ${dos}: hay que usar las dos · cuenta desde la vuelta ${R.desde}`, '#F3F2EE');
+    if (p.lap === R.desde && R.desde > 1) di('abre', 'Ya cuenta la parada', `Vueltas ${R.desde} a ${R.hasta} para hacer la obligatoria`, '#36c26a');
+    if (p.lap === R.hasta) di('fin', 'Última vuelta para parar', 'Sin la parada obligatoria hay descalificación', '#E10A1E');
+    else if (left <= Math.max(2, Math.round(S.laps * .3)) && p.lap >= R.desde) di('pend', 'Parada obligatoria pendiente', (p.stopsOk || 0) < 1 ? `Hasta la vuelta ${R.hasta}` : `Falta usar los dos compuestos: ${dos}`, '#FFD400');
+  }
   // al cruzar la meta sin cumplir la norma de neumáticos
-  onFinish(c) { if (this.setup.pit && !c.dnf && !this.ruleOk(c)) { const p = c.phys; p.extraPenalty += PIT_RULE_PENALTY; p.penalty = +(p.tl.penalty + p.extraPenalty).toFixed(2); c.penLog.push({ sec: PIT_RULE_PENALTY, reason: 'neumaticos', t: this.r.time }); if (c.isPlayer) this.ui.banner?.(`PARADA NO REALIZADA · +${PIT_RULE_PENALTY} s`, 'SANCIÓN', 'pen'); } }
+  onFinish(c) { if (this.setup.rule.dsq) { if (!c.dnf && !this.ruleOk(c)) this.descalificar(c); return; } if (this.setup.pit && !c.dnf && !this.ruleOk(c)) { const p = c.phys; p.extraPenalty += PIT_RULE_PENALTY; p.penalty = +(p.tl.penalty + p.extraPenalty).toFixed(2); c.penLog.push({ sec: PIT_RULE_PENALTY, reason: 'neumaticos', t: this.r.time }); if (c.isPlayer) this.ui.banner?.(`PARADA NO REALIZADA · +${PIT_RULE_PENALTY} s`, 'SANCIÓN', 'pen'); } }
+
+  descalificar(c) {
+    const sinParar = (c.phys.stopsOk || 0) < 1; c.dsq = true; c.penLog.push({ sec: 0, reason: 'descalificado', t: this.r.time });
+    if (c.isPlayer) this.ui.banner?.(sinParar ? 'DESCALIFICADO · SIN PARADA OBLIGATORIA' : 'DESCALIFICADO · FALTÓ UN COMPUESTO', 'SANCIÓN', 'pen');
+  }
 
   // eventos de la física que interesan a dirección de carrera. Devuelve true si ya los ha tratado.
   event(c, e) {
@@ -167,9 +189,9 @@ export class RaceControl {
       return false;
     }
     if (e.type === 'pitVelocidad') { this.penalize(c, RACE_PENALTIES.velocidadBoxes, 'velocidadBoxes', 'EXCESO DE VELOCIDAD EN BOXES'); return true; }
-    if (e.type === 'pitEntrada') { if (c.isPlayer) this.ui.toast?.('Boxes, boxes', `Goma ${COMPOUNDS[e.compound].id} · limitador activado`, COMPOUNDS[e.compound].color); return true; }
+    if (e.type === 'pitEntrada') { p.paradaNula = this.nula(p); if (c.isPlayer) this.ui.toast?.('Boxes, boxes', `Goma ${COMPOUNDS[e.compound].id} · limitador activado`, COMPOUNDS[e.compound].color); return true; }
     if (e.type === 'pitGas') { if (c.isPlayer) e.ok ? this.ui.toast?.('Salida perfecta', 'Saliste con la luz verde', '#36c26a') : this.ui.toast?.('Muy pronto', 'Un segundo más en el box', '#E10A1E'); return true; }
-    if (e.type === 'pitSalida') { p.wetUsed = p.wetUsed || !COMPOUNDS[e.compound].dry; if (c.isPlayer) this.ui.toast?.(`Parada ${s1(e.time)} s`, `Sales con ${COMPOUNDS[e.compound].id}`, COMPOUNDS[e.compound].color); return true; }
+    if (e.type === 'pitSalida') { const n = p.paradaNula; if (!n) p.stopsOk = (p.stopsOk || 0) + 1; p.paradaNula = null; p.wetUsed = p.wetUsed || !COMPOUNDS[e.compound].dry; if (c.isPlayer) this.ui.toast?.(`Parada ${s1(e.time)} s`, `Sales con ${COMPOUNDS[e.compound].id}${n ? ' · no cuenta como obligatoria' : this.setup.category === 'F2' ? ' · goma fría, cuidado' : ''}`, COMPOUNDS[e.compound].color); return true; }
     if (e.type === 'pinchazo') { if (c.isPlayer) this.ui.toast?.('Pinchazo', this.canPit() ? 'Vuelve despacio a boxes · tecla P' : 'Levanta el pie', '#E10A1E'); return true; }
     if (e.type === 'dano') {
       if (c.isPlayer && r.time - (this.dmgT ?? -9) > 1.5) {
@@ -188,13 +210,16 @@ export class RaceControl {
   // coche de seguridad virtual: un coche abandonado en zona peligrosa neutraliza la carrera hasta que se retira
   vsc(d) {
     const r = this.r, half = r.track.half;
-    let danger = null;
+    let danger = null, parado = false;
     for (const c of r.cars) if (c.dnf && c.phys.retired && !c.garage) {
       const still = Math.abs(c.phys.v) < 4; c.stillT = still ? (c.stillT || 0) + d : 0;
+      if (still) parado = true;
       if (c.stillT > 1.5 && Math.abs(c.phys.lat) < (r.track.halfAt?.[c.phys.index] ?? half) + 4) danger = c;
       // lejos de la pista: se retira tras la barrera sin neutralizar
       else if (c.stillT > 10 && !c.isPlayer) this.remove(c);
     }
+    // F2: con un coche parado hay amarilla y la detección de DRS queda desactivada para todos
+    for (const c of r.cars) c.phys.drsBloq = parado || !!r.vsc;
     this.vscCool = Math.max(0, this.vscCool - d);
     if (!r.vsc && danger && this.vscCool <= 0 && r.phase === 'race' && r.sorted?.[0] && r.sorted[0].phys.lap < r.laps + 1) {
       r.vsc = { t: 0, dur: 13 + this.setup.rnd() * 9, over: 0, car: danger, k: .62, ending: 0 };

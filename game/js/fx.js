@@ -103,9 +103,10 @@ export class SkidMarks {
 
 // ---------- posprocesado ----------
 const VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }';
+const VSK = 'uniform vec2 k; varying vec2 vUv; void main(){ vUv=uv*k; gl_Position=vec4(position.xy,0.,1.); }';
 const BrightShader = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: null }, texel: { value: new THREE.Vector2() }, threshold: { value: .9 } },
-  vertexShader: VS,
+  uniforms: { k: { value: new THREE.Vector2(1, 1) }, tDiffuse: { value: null }, texel: { value: new THREE.Vector2() }, threshold: { value: .9 } },
+  vertexShader: VSK,
   fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 texel; uniform float threshold; varying vec2 vUv;
     vec3 cap(vec3 c){ float l = max(c.r, max(c.g, c.b)); return c * min(1., 6. / max(l, 1e-4)); }
     void main(){
@@ -121,8 +122,8 @@ const BrightShader = new THREE.ShaderMaterial({
   depthTest: false, depthWrite: false, toneMapped: false
 });
 const BlurShader = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: null }, dir: { value: new THREE.Vector2() } },
-  vertexShader: VS,
+  uniforms: { k: { value: new THREE.Vector2(1, 1) }, tDiffuse: { value: null }, dir: { value: new THREE.Vector2() } },
+  vertexShader: VSK,
   // gaussiana de 9 texeles con 5 lecturas bilineales
   fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 dir; varying vec2 vUv;
     void main(){
@@ -135,7 +136,7 @@ const BlurShader = new THREE.ShaderMaterial({
 });
 const FinalShader = {
   uniforms: {
-    tDiffuse: { value: null }, tBloom: { value: null }, bloomK: { value: .3 }, exposure: { value: 1 },
+    k: { value: new THREE.Vector2(1, 1) }, lim: { value: new THREE.Vector2(1, 1) }, limB: { value: new THREE.Vector2(1, 1) }, tDiffuse: { value: null }, tBloom: { value: null }, bloomK: { value: .3 }, exposure: { value: 1 },
     time: { value: 0 }, speed: { value: 0 }, boost: { value: 0 }, lines: { value: 0 }, hit: { value: 0 }, flash: { value: 0 },
     vignette: { value: .3 }, tone: { value: 0 }, aa: { value: 0 }, sharp: { value: .5 }, px: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, saturation: { value: 1.05 }, contrast: { value: 1.05 }, aspect: { value: 1.78 }, center: { value: new THREE.Vector2(.5, .52) },
     lens: { value: 0 }, lensT: { value: 0 }, lensV: { value: 0 }, visor: { value: 0 },
@@ -143,7 +144,9 @@ const FinalShader = {
   },
   vertexShader: VS,
   fragmentShader: `
-    uniform sampler2D tDiffuse, tBloom; uniform float tone, aa, sharp; uniform vec2 px; uniform float bloomK, exposure, time, speed, boost, hit, flash, vignette, saturation, contrast, aspect;
+    uniform sampler2D tDiffuse, tBloom; uniform vec2 k, lim, limB;
+    vec4 T(vec2 u){ return texture2D(tDiffuse, min(u * k, lim)); } vec4 TB(vec2 u){ return texture2D(tBloom, min(u * k, limB)); }
+    uniform float tone, aa, sharp; uniform vec2 px; uniform float bloomK, exposure, time, speed, boost, hit, flash, vignette, saturation, contrast, aspect;
     uniform float lens, lensT, lensV, visor;
     uniform vec2 center; uniform vec3 tintShadow, tintHigh; varying vec2 vUv;
     vec3 RRTAndODTFit(vec3 v){ vec3 a = v*(v+.0245786)-.000090537; vec3 b = v*(.983729*v+.4329510)+.238081; return a/b; }
@@ -169,17 +172,17 @@ const FinalShader = {
     // FXAA (variante compacta 3.11) para los niveles sin MSAA: luma sobre color comprimido (HDR → [0,1))
     float lumaC(vec3 c){ return dot(c / (1. + c), vec3(.299, .587, .114)); }
     vec3 fxaa(vec2 uv){
-      vec3 m = texture2D(tDiffuse, uv).rgb;
-      vec3 nw = texture2D(tDiffuse, uv + vec2(-1., -1.) * px).rgb, ne = texture2D(tDiffuse, uv + vec2(1., -1.) * px).rgb;
-      vec3 sw = texture2D(tDiffuse, uv + vec2(-1., 1.) * px).rgb, se = texture2D(tDiffuse, uv + vec2(1., 1.) * px).rgb;
+      vec3 m = T( uv).rgb;
+      vec3 nw = T( uv + vec2(-1., -1.) * px).rgb, ne = T( uv + vec2(1., -1.) * px).rgb;
+      vec3 sw = T( uv + vec2(-1., 1.) * px).rgb, se = T( uv + vec2(1., 1.) * px).rgb;
       float lM = lumaC(m), lNW = lumaC(nw), lNE = lumaC(ne), lSW = lumaC(sw), lSE = lumaC(se);
       float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
       if (lMax - lMin < max(.0312, lMax * .125)) return m;
       vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
       float red = max((lNW + lNE + lSW + lSE) * .03125, 1. / 128.);
       dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8., 8.) * px;
-      vec3 a = .5 * (texture2D(tDiffuse, uv - dir / 6.).rgb + texture2D(tDiffuse, uv + dir / 6.).rgb);
-      vec3 b = a * .5 + .25 * (texture2D(tDiffuse, uv - dir * .5).rgb + texture2D(tDiffuse, uv + dir * .5).rgb);
+      vec3 a = .5 * (T( uv - dir / 6.).rgb + T( uv + dir / 6.).rgb);
+      vec3 b = a * .5 + .25 * (T( uv - dir * .5).rgb + T( uv + dir * .5).rgb);
       float lB = lumaC(b);
       return (lB < lMin || lB > lMax) ? a : b;
     }
@@ -197,17 +200,17 @@ const FinalShader = {
     void main(){
       vec2 d = vUv - center; vec2 sUv = vUv; float lm = 0.; if (lens > .01) { vec3 lf = lensFx(vUv); sUv = clamp(vUv - lf.xy * .045, .002, .998); lm = lf.z; }
       float r = length(d * vec2(aspect, 1.)) / (.5 * aspect);
-      vec3 col = lm > .01 ? texture2D(tDiffuse, sUv).rgb * (1. - .12 * lm) : aa > .5 ? fxaa(vUv) : texture2D(tDiffuse, vUv).rgb;
+      vec3 col = lm > .01 ? T( sUv).rgb * (1. - .12 * lm) : aa > .5 ? fxaa(vUv) : T( vUv).rgb;
       // nitidez de cámara: recupera el detalle fino que se lleva el suavizado de bordes (en espacio comprimido, sin halos)
-      if (sharp > 0. && lm < .01) { vec3 q = texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb, w = texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb, e = texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb;
+      if (sharp > 0. && lm < .01) { vec3 q = T( vUv + vec2(px.x, 0.)).rgb, w = T( vUv - vec2(px.x, 0.)).rgb, e = T( vUv + vec2(0., px.y)).rgb, s = T( vUv - vec2(0., px.y)).rgb;
         vec3 c0 = col / (1. + col), av = (q / (1. + q) + w / (1. + w) + e / (1. + e) + s / (1. + s)) * .25; c0 = clamp(c0 + clamp((c0 - av) * sharp, -.05, .05), 0., .985); col = c0 / (1. - c0); }
-      if (lens > .01) col = mix(col, texture2D(tBloom, vUv).rgb + col * .9, .12 * lens);
+      if (lens > .01) col = mix(col, TB( vUv).rgb + col * .9, .12 * lens);
       // desenfoque de velocidad: 4 muestras sólo en los bordes (el coche queda nítido)
       float blur = (speed * .006 + boost * .01) * smoothstep(.45, 1., r);
       if (blur > .0008) {
-        col = col * .4 + (texture2D(tDiffuse, vUv - d*blur).rgb * .25 + texture2D(tDiffuse, vUv - d*blur*2.).rgb * .2 + texture2D(tDiffuse, vUv - d*blur*3.).rgb * .15);
+        col = col * .4 + (T( vUv - d*blur).rgb * .25 + T( vUv - d*blur*2.).rgb * .2 + T( vUv - d*blur*3.).rgb * .15);
       }
-      col += texture2D(tBloom, vUv).rgb * bloomK;
+      col += TB( vUv).rgb * bloomK;
       // gradación (en lineal, antes del tone mapping)
       float l = dot(col, vec3(.2126,.7152,.0722));
       col = mix(vec3(l), col, saturation);
@@ -227,7 +230,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
   const direct = quality === 'baja';
   const final = { uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms) };
   let rt = null, rtA = null, rtB = null, rtB2 = null, fsq = null, finalMat = null, bright = null, blur = null;
-  let disposed = false;
+  let disposed = false, esc = 1;
   const size = new THREE.Vector2();
   const releaseRTs = () => {
     const targets = [rt, rtA, rtB, rtB2];
@@ -247,7 +250,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
     final.uniforms.px.value.set(1 / w, 1 / h);
     final.uniforms.aa.value = msaa ? 0 : 1;
     if (direct) return;
-    if (rt && rt.width === w && rt.height === h) return;
+    if (rt && rt.width === w && rt.height === h) { recorte(); return; }
     releaseRTs();
     rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: msaa });
     const opt = { type: THREE.HalfFloatType, depthBuffer: false };
@@ -256,8 +259,15 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
     rtB2 = new THREE.WebGLRenderTarget(Math.ceil(w / 4), Math.ceil(h / 4), opt);
     bright.uniforms.texel.value.set(1 / w, 1 / h);
     finalMat.uniforms.tDiffuse.value = rt.texture;
-    finalMat.uniforms.tBloom.value = rtB.texture;
+    finalMat.uniforms.tBloom.value = rtB.texture; recorte();
   };
+  // resolución dinámica sin tirones: se dibuja en una parte del mismo búfer; volver a crearlo costaba varios fotogramas en el teléfono
+  function recorte() {
+    if (!rt) return; const w = rt.width, h = rt.height, W = Math.max(2, Math.round(w * esc)), H = Math.max(2, Math.round(h * esc)), u = final.uniforms;
+    const kx = W / w, ky = H / h; u.k.value.set(kx, ky); u.lim.value.set(kx - .5 / w, ky - .5 / h); u.px.value.set(1 / W, 1 / H); bright.uniforms.k.value.set(kx, ky); blur.uniforms.k.value.set(kx, ky);
+    u.limB.value.set(kx - .5 / rtB.width, ky - .5 / rtB.height);
+    for (const t of [rt, rtA, rtB, rtB2]) { const a = Math.max(1, Math.ceil(t.width * kx)), b = Math.max(1, Math.ceil(t.height * ky)); t.viewport.set(0, 0, a, b); t.scissor.set(0, 0, a, b); t.scissorTest = esc < 1; }
+  }
   if (!direct) {
     BrightShader.uniforms.tDiffuse.value = null; BlurShader.uniforms.tDiffuse.value = null;
     bright = BrightShader.clone(); blur = BlurShader.clone();
@@ -300,6 +310,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
     setScene(sc, cam) { state.scene = sc; state.camera = cam; },
     setHaze() { },
     setSize() { alloc(); },
+    setScale(s) { esc = s; recorte(); }, get scale() { return esc; },
     dispose() {
       if (disposed) return;
       disposed = true;

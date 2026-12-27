@@ -45,7 +45,7 @@ export function sessionGrid(s, ev, sess, fallbackOrder) {
 // result:
 //  practice → { order, times }
 //  quali    → { order, times, stages?: [[ids que pasan]] }
-//  race     → { order (clasificados, ya con sanciones), dnf: [ids], fastest, penalties: {id: s}, warnings: {id: n}, times: {id: total} }
+//  race     → { order (clasificados, ya con sanciones), dnf: [ids], dsq: [ids], fastest, penalties: {id: s}, warnings: {id: n}, times: {id: total} }
 // Devuelve false si la sesión ya estaba aplicada (no duplica).
 export function applySession(s, key, result, round = s.round) {
   const ev = s.events[round];
@@ -67,7 +67,9 @@ export function applySession(s, key, result, round = s.round) {
   if (result && sess.type === 'race') {
     const posMap = {};
     const awarded = {};
+    const fuera = new Set([...(result.dnf || []), ...(result.dsq || [])]);      // el orden puede traerlos al final: ni puntúan ni salen dos veces
     result.order.forEach((id, i) => {
+      if (fuera.has(id)) return;
       const pos = i + 1; posMap[id] = pos;
       const st = ensureStats(s, id);
       st.starts++; st.race.push(pos);
@@ -79,6 +81,7 @@ export function applySession(s, key, result, round = s.round) {
       s.teamPoints[teamOf[id]] = (s.teamPoints[teamOf[id]] || 0) + pts;
     });
     for (const id of result.dnf || []) { const st = ensureStats(s, id); st.starts++; st.dnf++; st.race.push(entries.length); posMap[id] = entries.length; awarded[id] = 0; }
+    for (const id of result.dsq || []) { const st = ensureStats(s, id); st.starts++; st.penalties++; st.race.push(entries.length); posMap[id] = entries.length; awarded[id] = 0; }
     if (result.fastest) ensureStats(s, result.fastest).fl++;
     for (const [id, n] of Object.entries(result.warnings || {})) ensureStats(s, id).warnings += n;
     for (const [id, sec] of Object.entries(result.penalties || {})) if (sec > 0) { const st = ensureStats(s, id); st.penalties += Math.max(1, Math.round(sec / 0.5)); st.penaltySec += sec; }

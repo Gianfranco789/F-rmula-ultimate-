@@ -6,6 +6,7 @@
 // Datos: © colaboradores de OpenStreetMap, licencia ODbL 1.0 (ver LICENSES/OPENSTREETMAP.md).
 import * as THREE from 'three';
 import { WU, KitGeo, fin, regKitGeo, DESK } from './worldKit.js';
+import { recortar, esferaDe } from './recorte.js';
 import { groundMaterial } from './roadSurface.js';
 import { waterNormalTexture } from './textures.js';
 import { OMITIR } from './geoOmitir.js';
@@ -353,19 +354,19 @@ export function buildGeo(c, K, geo) {
 
   // ================================================= BARCOS Y COCHES (piezas instanciadas)
   if (D.barcos.length) { regKitGeo('yate', yate); D.barcos.forEach(([x, z, nx, nz, l], j) => { if (baja && j % 3) return; const y = nivel(x, z), vela = id === 'albertpark' || l < 13 && H01(j) < .55, nm = vela ? 'velero' : l > 15 || H01(j + 9) < .5 ? 'yate' : 'barco', s = l / { velero: 10.4, yate: 30, barco: 24.5 }[nm]; K.put(nm, x, y, z, -nz, nx, { s, cull: 1700, lod: 200 }); }); }
-  { const cc = ['#e8e8e6', '#1d1f23', '#7c828a', '#8e1720', '#1f3f7a', '#c7c9cc', '#3b4b3f', '#b9bcc0'], pa = { baja: 5, media: 3, alta: 1, ultra: 1 }[quality]; D.coches.forEach(([x, z, dx, dz], j) => { if (j % pa) return; const f = H01(j * 1.3) < .5 ? 1 : -1; K.put('coche', x, H(x, z) + .04, z, dz * f, -dx * f, { color: cc[Math.floor(H01(j) * 8)], cull: 190, lod: 20 }); }); }
+  { const cc = ['#e8e8e6', '#1d1f23', '#7c828a', '#8e1720', '#1f3f7a', '#c7c9cc', '#3b4b3f', '#b9bcc0'], pa = { baja: 5, media: 3, alta: 1, ultra: 1 }[quality]; D.coches.forEach(([x, z, dx, dz], j) => { if (j % pa) return; const f = H01(j * 1.3) < .5 ? 1 : -1; K.put('coche', x, H(x, z) + .04, z, dz * f, -dx * f, { color: cc[Math.floor(H01(j) * 8)], cull: 135, lod: 20 }); }); }
 
   // ================================================= LOTE
   const L = []; for (const [m, tipo] of [[celdas, 0], [detalle, 1]]) for (const C of m.values()) if (C.i.length) L.push([C.build(), C.x, C.z, tipo]);
-  let bm = null; const ids = [];
+  let bm = null, rec = null; const ids = [];
   if (L.length) {
-    bm = new THREE.BatchedMesh(L.length, L.reduce((a, l) => a + l[0].attributes.position.count, 0), L.reduce((a, l) => a + l[0].index.count, 0), materialGeo(quality)); const I = new THREE.Matrix4();
-    for (const [g, x, z, t] of L) { const k = bm.addInstance(bm.addGeometry(g)); bm.setMatrixAt(k, I); ids.push({ k, x, z, t, on: true }); g.dispose(); }
-    bm.frustumCulled = false; bm.sortObjects = false; bm.castShadow = !baja; bm.receiveShadow = !baja; bm.name = 'mundo_edificios'; bm.matrixAutoUpdate = false; group.add(bm);
+    bm = new THREE.BatchedMesh(L.length, L.reduce((a, l) => a + l[0].attributes.position.count, 0), L.reduce((a, l) => a + l[0].index.count, 0), materialGeo(quality)); const I = new THREE.Matrix4(), E = new Float32Array(L.length * 4);
+    for (const [g, x, z, t] of L) { const q = bm.addGeometry(g), k = bm.addInstance(q); esferaDe(bm, q, I, E, k); bm.setMatrixAt(k, I); ids.push({ k, x, z, t, on: true }); g.dispose(); }
+    bm.frustumCulled = false; bm.sortObjects = false; bm.castShadow = !baja; bm.receiveShadow = !baja; bm.name = 'mundo_edificios'; rec = recortar(bm, E); bm.matrixAutoUpdate = false; group.add(bm);
   }
   const vd = (hq ? 230 : 150) * (DESK && !baja ? 1.6 : 1) + CEL * .5; let t = 0;
   geo.info = { edificios: nEd, celdas: L.length, tri: L.reduce((a, l) => a + l[0].index?.count / 3 || a, 0), balcones: nBal };
-  geo.update = (cam, all) => { if (!bm || !all && ++t % 8) return; for (const o of ids) if (o.t) { const v = Math.hypot(o.x - cam.x, o.z - cam.z) < vd; if (v !== o.on) { o.on = v; bm.setVisibleAt(o.k, v); } } };
+  geo.update = (cam, all) => { if (!bm || !all && ++t % 8) return; for (const o of ids) if (o.t) { const v = Math.hypot(o.x - cam.x, o.z - cam.z) < vd; if (v !== o.on) { o.on = v; bm.setVisibleAt(o.k, v); all ? rec.sucio() : rec.cambio(); } } };
   track.geo = geo; return geo;
 }
 let _ondas = null;
@@ -404,7 +405,7 @@ function suelo(c, geo, group, night, baja, hq, luzD, tex) {
   const LG = 420, lote = (m) => { const C = new Map(); for (let t = 0; t < m.i.length; t += 3) { const v = m.i[t], k = Math.floor(m.p[v * 3] / LG) + ',' + Math.floor(m.p[v * 3 + 2] / LG); let q = C.get(k); if (!q) C.set(k, q = { p: [], c: [], i: [], v: new Map() }); for (let e = 0; e < 3; e++) { const w = m.i[t + e]; let z = q.v.get(w); if (z === undefined) { z = q.p.length / 3; q.v.set(w, z); q.p.push(m.p[w * 3], m.p[w * 3 + 1], m.p[w * 3 + 2]); q.c.push(m.c[w * 3], m.c[w * 3 + 1], m.c[w * 3 + 2]); } q.i.push(z); } } return [...C.values()]; };
   let tri = 0; for (const k of ['h', 's', 'a']) { if (!B[k].i.length) continue; const gs = []; let sv = 0, si = 0;
    for (const m of lote(B[k])) { const nv = m.p.length / 3, g = new THREE.BufferGeometry(), nr = new Int8Array(nv * 4), F = new Float32Array(m.p); g.setAttribute('position', new THREE.BufferAttribute(F, 3)); const ix = new Uint32Array(m.i); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.computeVertexNormals(); const q = g.attributes.normal; for (let i = 0; i < nv; i++) { nr[i * 4] = q.getX(i) * 127; nr[i * 4 + 1] = q.getY(i) * 127; nr[i * 4 + 2] = q.getZ(i) * 127; } g.setAttribute('normal', new THREE.BufferAttribute(nr, 4, true)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(m.c), 3, true)); g.setAttribute('aExtra', new THREE.BufferAttribute(new Uint8Array(nv), 1, true)); gs.push(g); sv += nv; si += m.i.length; }
-    const M = mat[k](), I = new THREE.Matrix4(); M.polygonOffset = true; M.polygonOffsetFactor = -1; M.polygonOffsetUnits = -4; const me = new THREE.BatchedMesh(gs.length, sv, si, M); for (const g of gs) { me.setMatrixAt(me.addInstance(me.addGeometry(g)), I); g.dispose(); } me.frustumCulled = false; me.sortObjects = false; me.name = 'pista_suelo_' + k; me.receiveShadow = true; me.matrixAutoUpdate = false; group.add(me); tri += si / 3; }
+    const M = mat[k](), I = new THREE.Matrix4(); M.polygonOffset = true; M.polygonOffsetFactor = -1; M.polygonOffsetUnits = -4; const me = new THREE.BatchedMesh(gs.length, sv, si, M); const E = new Float32Array(gs.length * 4); for (const g of gs) { const q = me.addGeometry(g), n = me.addInstance(q); me.setMatrixAt(n, I); esferaDe(me, q, I, E, n); g.dispose(); } recortar(me, E); me.frustumCulled = false; me.sortObjects = false; me.name = 'pista_suelo_' + k; me.receiveShadow = true; me.matrixAutoUpdate = false; group.add(me); tri += si / 3; }
   geo.triSuelo = tri;
 }
 

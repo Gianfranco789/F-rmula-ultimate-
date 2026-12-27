@@ -419,7 +419,9 @@ g('repeticion', 'c', 0, ['Acá se ve bien: suelta el freno, gira… y el coche r
 
 // ---------------- radio del ingeniero ----------------
 g('ing_salida', 'i', 0, ['Bien la salida. Cabeza fría, la carrera es larga.', 'Todo en orden en el coche. Calienta gomas y mantén posición.']);
-g('ing_ataca', 'i', 0, ['Lo tienes a menos de un segundo. Prepara el Overtake.', 'Estás más rápido que él. Paciencia y a por ello.', 'Está sufriendo con las traseras. Presiónalo.', 'Aire limpio en la recta. Es el momento.']);
+g('drs', 'r', 2, ['¡Se abre el alerón! ¡DRS y a buscarlo en la recta!', '¡Tiene DRS! ¡Se le acerca metro a metro!', '¡Con el DRS abierto va mucho más rápido! ¡Ahora o nunca!']);
+g('drs_rival', 'r', 2, ['¡El de atrás abrió el DRS! ¡Se viene, se viene!', '¡Ojo con los espejos, que el rival tiene DRS!', '¡DRS para el que persigue! ¡Hay que aguantar hasta la frenada!']);
+g('ing_ataca', 'i', 0, ['Lo tienes a menos de un segundo. Pasa así la detección y tendrás DRS.', 'Lo tienes a menos de un segundo. Prepara el Overtake.', 'Estás más rápido que él. Paciencia y a por ello.', 'Está sufriendo con las traseras. Presiónalo.', 'Aire limpio en la recta. Es el momento.']);
 g('ing_defiende', 'i', 0, ['Coche a menos de un segundo detrás. Cuida la salida de curva.', 'El de atrás tiene Overtake. Defiende por dentro.', 'Tranquilo, vas bien. No mires los espejos.']);
 g('ing_gomas', 'i', 0, ['Las gomas están cayendo. Suaviza las entradas.', 'Desgaste alto. Piensa en parar pronto.', 'Temperatura alta detrás. Menos acelerador a la salida.', 'Gomas en ventana. Puedes apretar.']);
 g('ing_box', 'i', 0, ['Entra esta vuelta. Box, box.', 'Confirmado, paramos. Limitador en la línea.', 'Gomas listas. Te esperamos en el box.']);

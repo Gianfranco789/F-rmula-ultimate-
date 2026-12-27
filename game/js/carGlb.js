@@ -13,11 +13,12 @@ import { loadModel, getModel } from './assets.js';
 import * as T from './textures.js';
 import { LOGOS } from './logos.js';
 import { LAMINAS, EMBLEMAS } from './sponsors.js';
+import { formaDe, glslAero, GLSL_NORMAL, marcarFlaps, AERO_PISTA, AERO_GARAJE } from './aeroCircuito.js';
 
 const FILE = { F1: 'car_f1', F2: 'car_f2' };
 export const R_WHEEL = .36;
-// vías y anchos de neumático (car_parts.py: xf, xr, wf, wr). Ejes en z = ±1,8 como la física.
-const AXLES = { F1: { xf: .81, xr: .7625, wf: .28, wr: .375 }, F2: { xf: .805, xr: .77, wf: .29, wr: .36 } };
+// vías, anchos de neumático y ejes (car_parts.py: xf, xr, wf, wr, zf, zr). F1: z = ±1,8 · F2: batalla real de 3,135 m, con el largo centrado en 0
+const AXLES = { F1: { xf: .81, xr: .7625, wf: .28, wr: .375, zf: 1.8, zr: -1.8 }, F2: { xf: .7975, xr: .755, wf: .305, wr: .39, zf: 1.26, zr: -1.875 } };
 // orden de fusión: piloto y volante delante, alerones detrás → cualquier combinación visible es un único tramo del índice
 const PARTS = ['drv', 'stw', 'body', 'susp', 'fwl', 'fwr', 'rw'];
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -31,7 +32,7 @@ export const glbReady = (cat, hero = false) => !!getModel(FILE[cat]) && (!hero |
 // KIT DE GEOMETRÍA
 // ======================================================================================
 const KITS = {};
-function bakeGeo(mesh) {   // descuantiza a un formato común para poder fundir
+function bakeGeo(mesh, rueda = false) {   // descuantiza a un formato común para poder fundir
   const src = mesh.geometry, g = new THREE.BufferGeometry(), p = src.attributes.position, n = src.attributes.normal, u = src.attributes.uv, c = src.attributes.color, N = p.count;
   const pos = new Float32Array(N * 3), nor = new Int16Array(N * 4), uv = new Float32Array(N * 2), col = new Uint8Array(N * 4);
   const v = V(0, 0, 0), nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
@@ -39,7 +40,7 @@ function bakeGeo(mesh) {   // descuantiza a un formato común para poder fundir
     v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
     v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); nor[i * 4] = v.x * 32767; nor[i * 4 + 1] = v.y * 32767; nor[i * 4 + 2] = v.z * 32767;
     if (u) { uv[i * 2] = u.getX(i); uv[i * 2 + 1] = u.getY(i); }
-    const a = c ? c.getX(i) : 1; col[i * 4] = col[i * 4 + 1] = col[i * 4 + 2] = a * 255; col[i * 4 + 3] = 255;
+    const a = c ? c.getX(i) : 1; col[i * 4] = a * 255; col[i * 4 + 1] = col[i * 4 + 2] = rueda === true ? a * 255 : 255; col[i * 4 + 3] = 255;     // r = AO; g y b = brazo de los flaps (255 = pieza fija)
   }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
@@ -48,6 +49,8 @@ function bakeGeo(mesh) {   // descuantiza a un formato común para poder fundir
   g.setIndex(new THREE.BufferAttribute(Uint32Array.from(src.index.array), 1));
   return g;
 }
+// menos de 65 536 vértices: índice de 16 bits (la mitad de memoria)
+const indice16 = g => { if (g.attributes.position.count < 65536) g.setIndex(new THREE.BufferAttribute(Uint16Array.from(g.index.array), 1)); return g; };
 function meshesOf(node) { const l = []; node?.traverse(o => { if (o.isMesh) l.push(o); }); return l; }
 
 export function glbKit(category) {
@@ -68,12 +71,13 @@ function makeKit(m, cat) {
     for (const mat of ['paint', 'carbon', 'trim', 'light', 'exhaust']) {
       const list = [], ranges = {}; let at = 0;
       for (const part of PARTS) {
-        const gs = names.filter(n => n === `${lod}__${part}__${mat}`).flatMap(n => meshesOf(m.nodes[n])).map(bakeGeo);
+        const gs = names.filter(n => n === `${lod}__${part}__${mat}`).flatMap(n => meshesOf(m.nodes[n])).map(g => bakeGeo(g));
         if (!gs.length) continue;
+        if (lod !== 'far' && (part === 'rw' || part[0] === 'f') && (mat === 'paint' || mat === 'carbon')) for (const g of gs) marcarFlaps(g, cat, part);
         const n = gs.reduce((a, g) => a + g.index.count, 0); ranges[part] = [at, n]; at += n; list.push(...gs);
       }
       if (!list.length) continue;
-      const g = mergeGeometries(list); g.computeBoundingSphere(); share(g);
+      const g = indice16(mergeGeometries(list)); g.computeBoundingSphere(); share(g);
       out[mat] = { geo: g, ranges, views: {} }; tris += at / 3;
     }
     kit.tris[lod] = tris;
@@ -87,7 +91,7 @@ function makeKit(m, cat) {
   kit.wheel = lod => {
     if (kit.wheels[lod]) return kit.wheels[lod];
     const r = {}; de(lod);
-    for (const k of ['spin', 'fix']) { const gs = names.filter(n => n === `wheel_${lod}__${k}`).flatMap(n => meshesOf(m.nodes[n])).map(bakeGeo); if (gs.length) { r[k] = share(mergeGeometries(gs)); r[k].computeBoundingSphere(); } }
+    for (const k of ['spin', 'fix']) { const gs = names.filter(n => n === `wheel_${lod}__${k}`).flatMap(n => meshesOf(m.nodes[n])).map(g => bakeGeo(g, true)); if (gs.length) { r[k] = share(indice16(mergeGeometries(gs))); r[k].computeBoundingSphere(); } }
     return (kit.wheels[lod] = r);
   };
   kit.height = heightMap(kit.lods.mid.paint);
@@ -253,11 +257,12 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
   // ---- regiones: transformación (u derecha, v abajo, en metros) → píxel
   const reg = (ox, oy, kx, ky) => ({ ox: ox * S, oy: oy * S, kx: kx * S, ky: ky * S });
   const plate = (z0, y0, w, h, base, left) => left ? reg(base + z0 / w * .125, .8 + y0 / h * .12, .125 / w, .12 / h) : reg(base + .125 - z0 / w * .125, .8 + y0 / h * .12, .125 / w, .12 / h);
+  const F2 = kit.cat === 'F2', FP = F2 ? [2.46, .46, .72, .42] : [2.9, .37, .7, .36], RW = F2 ? [1.16, .86] : [1.04, .62];      // REG_F2: gemelas de car_f2_partes.py
   const R = {
     L: reg(ZF / ZL, .206, 1 / ZL, .2), R: reg(-ZR / ZL, .406, 1 / ZL, .2), top: reg(ZF / ZL, .55, 1 / ZL, .2),
-    fw: reg(.25, .70, .5 / 1.9, .1 / .65), rwF: reg(.625, .80, .25 / 1.04, .1 / .62), rwB: reg(.875, .80, .25 / 1.04, .1 / .62),
+    fw: reg(.25, .70, .5 / 1.9, .1 / (F2 ? .9 : .65)), rwF: reg(.625, .80, .25 / RW[0], .1 / RW[1]), rwB: reg(.875, .80, .25 / RW[0], .1 / RW[1]),
     rpL: plate(-2.06, .98, .68, .66, 0, true), rpR: plate(-2.06, .98, .68, .66, .125, false), rpIL: plate(-2.06, .98, .68, .66, .5, true), rpIR: plate(-2.06, .98, .68, .66, .5, false),
-    fpL: plate(2.9, .37, .7, .36, .25, true), fpR: plate(2.9, .37, .7, .36, .375, false)
+    fpL: plate(...FP, .25, true), fpR: plate(...FP, .375, false)
   };
   const within = (r, clip, f) => { ctx.save(); if (clip) { ctx.beginPath(); ctx.rect(...clip.map(k => k * S)); ctx.clip(); } ctx.transform(r.kx, 0, 0, r.ky, r.ox, r.oy); f(); ctx.restore(); };
   const inkFor = c => lum(c) > .52 ? INK_CSS : PAPER_CSS;
@@ -299,7 +304,7 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
   };
   // logotipo elegido en el garaje («equipo:marca»)
   const chosen = (r, name, u, v, h, w, o) => { const [t, n] = String(name).split(':'), a = LAMINAS[t]?.find(q => q[0] === n); return a ? stamp(r, a, u, v, h, w, { ...o, sheet: SHEET.get(t) }) : false; };
-  const num = String(livery?.num ?? team.num), F2 = kit.cat === 'F2', nf = numFont || SPF;
+  const num = String(livery?.num ?? team.num), nf = numFont || SPF;
   const col = (z, y, x = 0, top = false) => fn(z, y, x, top).slice(), ink = (z, y, x, top) => inkFor(col(z, y, x, top));
   // contraste seguro para el dorsal: terciario si destaca; si no, tinta
   const numCol = (z, y, x, top) => { if (off) return ink(z, y, x, top); const b = col(z, y, x, top), dC = Math.abs(lum(C) - lum(b)); return dC > .33 ? css(C) : inkFor(b); };
@@ -316,7 +321,7 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
       const z = side.z + (F2 ? .02 : .07), y = side.y + (F2 ? -.02 : .022), L = [-.3, -.15, 0, .15, .3].map(q => lum(col(z + q * side.scale, y))), lo = Math.min(...L), hi = Math.max(...L), dark = lo + hi > 1.04, bad = dark ? lo < .4 : hi > .62;
       on(side.name, z, y, (F2 ? .105 : .088) * side.scale, (F2 ? .86 : .74) * side.scale, { weight: 900, icon: true, color: dark ? INK_CSS : PAPER_CSS, outline: bad ? (dark ? css(PAPER, .9) : css(INK, .8)) : null });
     }
-    if (real) on(num, F2 ? -1.32 : -1.20, F2 ? .70 : .765, F2 ? .125 : .11, .19, { weight: 900, font: nf, color: numCol(F2 ? -1.32 : -1.20, F2 ? .70 : .765), italic: false }); else on(num, -.62, F2 ? .865 : .835, F2 ? .10 : .088, .2, { weight: 900, font: nf, color: numCol(-.62, .82), italic: !livery || !livery.numFont || livery.numFont === 'barlow' });
+    if (real) on(num, F2 ? -1.24 : -1.20, F2 ? .735 : .765, .11, .19, { weight: 900, font: nf, color: numCol(F2 ? -1.24 : -1.20, F2 ? .735 : .765), italic: false }); else on(num, -.62, F2 ? .865 : .835, F2 ? .10 : .088, .2, { weight: 900, font: nf, color: numCol(-.62, .82), italic: !livery || !livery.numFont || livery.numFont === 'barlow' });
     on(sp[5], -1.42, .475, .036, .26, { icon: true });
     on(sp[3], 1.52, .415, .05, .40, { icon: true }); on(sp[6], 2.12, .325, .032, .26, { icon: false });
     // logotipo original del equipo: tapa del motor y costado del morro; sin archivo, el código
@@ -334,7 +339,7 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
     text(R.top, num, -(F2 ? 2.02 : 1.98), 0, .10, .17, { rot: FRONT, weight: 900, font: nf, color: numCol(1.98, .43, 0, true), italic: !livery || !livery.numFont || livery.numFont === 'barlow' });
     if (nose.name ? !chosen(R.top, nose.name, -nose.z, 0, .09 * nose.scale, .30 * nose.scale, { rot: FRONT, bg: col(nose.z, .56, 0, true) }) : !stamp(R.top, front, -nose.z, 0, .10, .17, { rot: FRONT, bg: col(nose.z, .56, 0, true) })) text(R.top, nose.name, -nose.z, 0, .042 * nose.scale, .27 * nose.scale, { rot: FRONT, color: ink(nose.z, .56, 0, true), icon: true });
     text(R.top, sp[2], -1.12, 0, .03, .28, { rot: FRONT, color: ink(1.12, .6, 0, true) });
-    for (const x of [1, -1]) if (!stamp(R.top, main, .02, x * .50, .085, .40, { rot: x > 0 ? 0 : Math.PI, bg: col(-.02, .6, .5, true) })) text(R.top, sp[9], .02, x * .50, .045, .38, { rot: x > 0 ? 0 : Math.PI, color: ink(-.02, .6, .5, true), icon: true });
+    for (const x of [1, -1]) if (F2 ? !real : !stamp(R.top, main, .02, x * .50, .085, .40, { rot: x > 0 ? 0 : Math.PI, bg: col(-.02, .6, .5, true) })) text(R.top, sp[9], .02, x * .50, .045, .38, { rot: x > 0 ? 0 : Math.PI, color: ink(-.02, .6, .5, true), icon: true });
   }
   // ---- líneas de panel, tornillería
   if (S >= 1024) panelLines(ctx, R, within, kit.cat, S, 'rgba(0,0,0,.5)', 'rgba(255,255,255,.10)');
@@ -343,19 +348,22 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
   {
     const c = [0, .7, .5, .1], base = oc('fw') || ((lum(B) < .12 && lum(A) > .2) || (lum(B) > .72 && lum(A) < .72) ? A : B), tip = oc('tip') || (base === B ? A : B);
     fill(...c, css(base));
-    for (const s of [-1, 1]) { poly(R.fw, c, [[s * .70, 0], [s * .78, .65], [s, .65], [s, 0]], css(tip)); poly(R.fw, c, [[s * .682, 0], [s * .762, .65], [s * .775, .65], [s * .695, 0]], css(C)); if (!stamp(R.fw, front, s * (F2 ? .53 : .43), F2 ? .135 : .143, F2 ? .085 : .10, F2 ? .34 : .42, { bg: base })) text(R.fw, sp[10], s * (F2 ? .53 : .43), F2 ? .135 : .143, F2 ? .054 : .062, F2 ? .34 : .42, { color: inkFor(base), icon: true }); text(R.fw, team.nombre.split(' ')[0].toUpperCase(), s * (F2 ? .53 : .43), F2 ? .262 : .292, F2 ? .044 : .05, F2 ? .30 : .38, { color: inkFor(base), weight: 900 }); }
+    if (F2) for (const s of [-1, 1]) {      // sólo el plano principal va pintado; los flaps son de carbono
+      poly(R.fw, c, [[s * .80, 0], [s * .74, .9], [s, .9], [s, 0]], css(oc('fp') || (lum(B) < .08 ? A : B)));      // la punta sigue en la deriva poly(R.fw, c, [[s * .785, 0], [s * .725, .9], [s * .738, .9], [s * .798, 0]], css(C));
+      if (!stamp(R.fw, front, s * .46, .625, .075, .34, { bg: base })) text(R.fw, team.nombre.split(' ')[0].toUpperCase(), s * .46, .625, .05, .34, { color: inkFor(base), weight: 900 });
+    } else for (const s of [-1, 1]) { poly(R.fw, c, [[s * .70, 0], [s * .78, .65], [s, .65], [s, 0]], css(tip)); poly(R.fw, c, [[s * .682, 0], [s * .762, .65], [s * .775, .65], [s * .695, 0]], css(C)); if (!stamp(R.fw, front, s * (F2 ? .53 : .43), F2 ? .135 : .143, F2 ? .085 : .10, F2 ? .34 : .42, { bg: base })) text(R.fw, sp[10], s * (F2 ? .53 : .43), F2 ? .135 : .143, F2 ? .054 : .062, F2 ? .34 : .42, { color: inkFor(base), icon: true }); text(R.fw, team.nombre.split(' ')[0].toUpperCase(), s * (F2 ? .53 : .43), F2 ? .262 : .292, F2 ? .044 : .05, F2 ? .30 : .38, { color: inkFor(base), weight: 900 }); }
   }
   // ---- alerón trasero: caras superior (vista de frente) y posterior (vista desde atrás), cada una con su región
   {
-    const wing = oc('rw') || (lum(A) > .8 && lum(B) < .8 ? B : A), w2 = oc('tip2') || (wing === A ? B : A), c1 = [.5, .7, .25, .1], c2 = [.75, .7, .25, .1];
+    const wing = oc('rw') || (lum(A) > .8 && lum(B) < .8 ? B : A), w2 = F2 ? oc('rp') || (lum(A) < .1 && lum(B) < .1 ? C : A) : oc('tip2') || (wing === A ? B : A), c1 = [.5, .7, .25, .1], c2 = [.75, .7, .25, .1];
     fill(...c1, css(wing)); fill(...c2, css(wing));
-    const rs = rear.scale, dy = cl((rear.y - .8) * .8, -.05, .05), dx = cl((rear.z + 2.42) * 1.2, -.12, .12);
+    const rs = rear.scale, yF = F2 ? .66 : .155, yB = F2 ? .66 : .40, dy = cl((rear.y - .8) * .8, -.05, .05), dx = cl((rear.z + 2.42) * 1.2, -.12, .12);
     for (const [r, c] of [[R.rwF, c1], [R.rwB, c2]]) {
-      for (const s of [-1, 1]) { poly(r, c, [[s * .52, -.62], [s * .40, -.62], [s * .46, 0], [s * .52, 0]], css(w2)); poly(r, c, [[s * .392, -.62], [s * .382, -.62], [s * .444, 0], [s * .454, 0]], css(C)); }
+      for (const s of [-1, 1]) { const a = F2 ? .06 : 0, b = F2 ? .02 : 0; poly(r, c, [[s * .58, -RW[1]], [s * (.40 + b), -RW[1]], [s * (.46 + a), 0], [s * .58, 0]], css(w2)); poly(r, c, [[s * (.392 + b), -RW[1]], [s * (.382 + b), -RW[1]], [s * (.444 + a), 0], [s * (.454 + a), 0]], css(C)); }
     }
-    if (rear.name ? !chosen(R.rwF, rear.name, dx, -.155 - dy, .13 * rs, .66 * rs, { bg: wing }) : !stamp(R.rwF, wing0, dx, -.155 - dy, .13, .66, { bg: wing })) text(R.rwF, rear.name, dx, -.155 - dy, .09 * rs, .66 * rs, { color: inkFor(wing), weight: 900, icon: true });
-    if (rear.name ? !chosen(R.rwB, rear.name, dx, -(F2 ? .42 : .40) - dy, .17 * rs, .76 * rs, { bg: wing }) : !stamp(R.rwB, wing0, dx, -(F2 ? .42 : .40) - dy, .17, .76, { bg: wing })) text(R.rwB, rear.name, dx, -(F2 ? .42 : .40) - dy, (F2 ? .13 : .115) * rs, .76 * rs, { color: inkFor(wing), weight: 900, icon: true });
-    text(R.rwF, team.nombre.toUpperCase(), 0, -.44, .06, .6, { color: inkFor(wing), italic: false, track: .1 });
+    if (rear.name ? !chosen(R.rwF, rear.name, dx, -yF - dy, .13 * rs, .66 * rs, { bg: wing }) : !stamp(R.rwF, wing0, dx, -yF - dy, .13, .66, { bg: wing })) text(R.rwF, rear.name, dx, -yF - dy, .09 * rs, .66 * rs, { color: inkFor(wing), weight: 900, icon: true });
+    if (rear.name ? !chosen(R.rwB, rear.name, dx, -yB - dy, .17 * rs, .76 * rs, { bg: wing }) : !stamp(R.rwB, wing0, dx, -yB - dy, .17, .76, { bg: wing })) text(R.rwB, rear.name, dx, -yB - dy, (F2 ? .13 : .115) * rs, .76 * rs, { color: inkFor(wing), weight: 900, icon: true });
+    text(R.rwF, team.nombre.toUpperCase(), 0, F2 ? -.24 : -.44, .06, .6, { color: inkFor(wing), italic: false, track: .1 });
   }
   // ---- placas
   for (const [k, base] of [['rpL', 0], ['rpR', .125], ['rpIL', .5]]) {
@@ -365,12 +373,13 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
     poly(r, c, [m(-2.0, .62), m(-2.8, .84), m(-2.8, .3), m(-2.0, .3)], css(b2)); if (!off) poly(r, c, [m(-2.0, .632), m(-2.8, .852), m(-2.8, .872), m(-2.0, .652)], css(C));
     poly(r, c, [m(-2.0, .43), m(-2.8, .47), m(-2.8, .3), m(-2.0, .3)], css(CARBON));
     if (rear.name ? !chosen(r, rear.name, s * -2.42, -.86, .11 * rear.scale, .46, { bg }) : !AT.filter(a => a[1] === 'rp').map(a => stamp(r, a, s * a[2], -a[3], a[5], a[4], { bg: a[3] > .7 ? bg : b2 })).length) text(r, rear.name, s * -2.44, -.905, .05 * rear.scale, .40, { color: inkFor(bg), weight: 900, icon: true });
-    if (!real || F2) text(r, num, s * -2.44, -.62, .10, .2, { color: inkFor(b2), weight: 900, font: nf });
+    if (!real || F2) text(r, num, s * (F2 ? -2.37 : -2.44), -.61, .10, .2, { color: inkFor(b2), weight: 900, font: nf });
   }
   for (const [k, base] of [['fpL', .25], ['fpR', .375]]) {
     const r = R[k], s = k === 'fpR' ? 1 : -1, c = [base, .8, .125, .12], m = (z, y) => [s * z, -y], bg = oc('fp') || (lum(B) < .08 ? A : B);
-    fill(...c, css(bg)); poly(r, c, [m(2.95, .06), m(2.2, .16), m(2.2, 0), m(2.95, 0)], css(CARBON)); poly(r, c, [m(2.95, .066), m(2.2, .166), m(2.2, .178), m(2.95, .078)], css(C));
+    fill(...c, css(bg)); if (!F2) poly(r, c, [m(2.95, .06), m(2.2, .16), m(2.2, 0), m(2.95, 0)], css(CARBON)); if (!F2) poly(r, c, [m(2.95, .066), m(2.2, .166), m(2.2, .178), m(2.95, .078)], css(C));
     for (const a of AT) if (a[1] === 'fp') stamp(r, a, s * a[2], -a[3], a[5], a[4], { bg });
+    if (F2) { if (!real) text(r, sp[2], s * 1.98, -.17, .05, .26, { color: inkFor(bg), weight: 900 }); continue; }
     text(r, sp[2], s * 2.48, -.232, .05, .30, { color: inkFor(bg), weight: 900 }); text(r, sp[7], s * 2.40, -.165, .022, .16, { color: inkFor(bg) }); text(r, sp[3], s * 2.60, -.165, .022, .16, { color: inkFor(bg) });
   }
   fill(.625, .8, .125, .12, css(CARBON)); fill(.75, .8, .25, .12, css(CARBON));
@@ -387,9 +396,9 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
 function panelLines(ctx, R, within, cat, S, dark, light) {
   const lw = Math.max(1.1 / S * ZL, .0035), F2 = cat === 'F2';
   const sidePts = F2
-    ? [[[1.32, .16], [1.35, .62]], [[-.30, .62], [-.62, .62], [-1.05, .555], [-1.6, .46], [-2.2, .43]], [[-.52, .93], [-.60, .62]], [[.36, .10], [.36, .54]], [[-.95, .12], [-.92, .43]]]
+    ? [[[1.38, .22], [1.38, .60]], [[-.36, .70], [-.75, .70], [-1.1, .655], [-1.43, .60]], [[-.58, .95], [-.62, .70]], [[.12, .24], [.12, .56]], [[-1.02, .10], [-.98, .46]]]
     : [[[1.32, .22], [1.36, .60]], [[-.30, .655], [-.60, .64], [-1.05, .56], [-1.6, .45], [-2.25, .395]], [[-.50, .92], [-.60, .64]], [[.30, .12], [.40, .60]], [[-1.02, .14], [-.98, .41]], [[2.42, .17], [2.44, .32]]];
-  const topPts = F2 ? [[[1.35, -.2], [1.35, .2]], [[.36, .33], [.36, .68]], [[.36, -.33], [.36, -.68]]] : [[[1.36, -.19], [1.36, .19]], [[2.44, -.09], [2.44, .09]], [[.40, .34], [.40, .72]], [[.40, -.34], [.40, -.72]]];
+  const topPts = F2 ? [[[1.38, -.18], [1.38, .18]], [[.12, .33], [.12, .74]], [[.12, -.33], [.12, -.74]]] : [[[1.36, -.19], [1.36, .19]], [[2.44, -.09], [2.44, .09]], [[.40, .34], [.40, .72]], [[.40, -.34], [.40, -.72]]];
   const draw = (r, list, s, swap) => within(r, null, () => {
     const p = ([a, b]) => swap ? [-a, b] : [s * a, -b];
     for (const [c, off, w] of [[light, lw * .9, lw * .8], [dark, 0, lw]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineJoin = 'round'; for (const l of list) { ctx.beginPath(); l.forEach((q, i) => { const [a, b] = p(q); i ? ctx.lineTo(a, b + off) : ctx.moveTo(a, b + off); }); ctx.stroke(); } }
@@ -456,16 +465,26 @@ const HORIZON = `
    clearcoatSpecularIndirect *= so; clearcoatSpecularDirect *= mix(.35, 1., smoothstep(.15, .6, ao));
   #endif
 }`;
-function dress(m, { dirt = null, flop = 0, travel = false, ground = .30, key, wipe = null }) {
+// instanceColor.z = apertura de los flaps de ese coche (F1: modo recta, los dos alerones · F2: DRS, sólo el trasero)
+const FLAPS = `
+#ifdef USE_COLOR_ALPHA
+ { float k = 0.;
+ #ifdef USE_INSTANCING_COLOR
+  k = instanceColor.z;
+ #endif
+ fuFlap(color.gb, k, fuPos, objectNormal); }
+#endif`;
+function dress(m, { dirt = null, flop = 0, travel = false, ground = .30, key, wipe = null, cat = 'F1', id = '', garaje = false }) {
+  const forma = cat === 'F1', uF = formaDe(cat, id), uA = garaje ? AERO_GARAJE : AERO_PISTA;
   m.onBeforeCompile = s => {
-    if (dirt) s.uniforms.uDirt = dirt; if (wipe) Object.assign(s.uniforms, wipe);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', `#include <begin_vertex>
-vObj = position;
+    if (dirt) s.uniforms.uDirt = dirt; if (wipe) Object.assign(s.uniforms, wipe); s.uniforms.uAero = uA; if (forma) s.uniforms.uForma = uF;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;' + glslAero(forma)).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>' + GLSL_NORMAL(forma) + FLAPS).replace('#include <begin_vertex>', `#include <begin_vertex>
+vObj = position; transformed = fuPos;
 ${travel ? `#if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR_ALPHA)
  { vec2 q = position.z > 0. ? vec2(mod(instanceColor.x, 256.), floor(instanceColor.x / 256.)) : vec2(mod(instanceColor.y, 256.), floor(instanceColor.y / 256.));
    transformed.y += ((position.x > 0. ? q.x : q.y) - 128.) * .0005 * (1. - color.a); }
 #endif` : ''}`);
-    if (travel) s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#if defined(USE_COLOR_ALPHA)\n vColor = vec4(color.rgb, 1.);\n#elif defined(USE_COLOR)\n vColor = color.rgb;\n#elif defined(USE_INSTANCING_COLOR)\n vColor = vec3(1.);\n#endif');
+    s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#if defined(USE_COLOR_ALPHA)\n vColor = vec4(vec3(color.r), 1.);\n#elif defined(USE_COLOR)\n vColor = vec3(color.r);\n#elif defined(USE_INSTANCING_COLOR)\n vColor = vec3(1.);\n#endif');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vObj;\n${dirt ? 'uniform float uDirt;\nfloat fuD = 0.;\n' + NOISE : ''}`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>' + HORIZON.replace('FU_SUELO', ground.toFixed(2)));
     if (flop) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n{ float nv = clamp(dot(normal, normalize(vViewPosition)), 0., 1.); diffuseColor.rgb *= mix(${(1 - flop).toFixed(2)}, ${(1 + flop * .35).toFixed(2)}, smoothstep(.1, .95, nv)); }`);
@@ -488,7 +507,7 @@ if (uDirt > .004) {   // bajos de los flancos, tras las ruedas delanteras y bord
  material.clearcoat *= 1. - fuD * .85;
 #endif`);
   };
-  const id = `fu-luz-${key}-${flop}-${ground}-${travel ? 1 : 0}-${dirt ? 1 : 0}-${wipe ? 1 : 0}`; m.customProgramCacheKey = () => id; return m;
+  const pid = `fu-aero-${forma ? 1 : 0}-luz-${key}-${flop}-${ground}-${travel ? 1 : 0}-${dirt ? 1 : 0}-${wipe ? 1 : 0}`; m.customProgramCacheKey = () => pid; return m;
 }
 
 // Acabados: cada uno reparte la luz de otra manera (base, laca y escama), no sólo «brilla más o menos»
@@ -506,14 +525,14 @@ export function paintV2(kit, team, st, { livery = null, player = false, hero = f
   if (!livery && PAINT.has(key)) { const q = PAINT.get(key); q.dirt.value = 0; return q; }
   const Q = T.getQuality(), S = hero ? 2048 : player ? (Q === 'baja' ? 1024 : Q === 'ultra' ? 2048 : 1024) : Q === 'ultra' || Q === 'alta' ? 1024 : 512;
   const tex = liveryV2(kit, team, S, { st, livery, numFont, player }), name = livery?.finish || '', f = finishOf(st, name), dirt = { value: 0 }, wipe = hero ? { uWipe: { value: 1 }, uPrev: { value: tex }, uPrevM: { value: new THREE.Vector3(f.roughness, f.metalness, f.cc) } } : null;
-  const lo = dress(new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: f.lo, metalness: f.lom, envMapIntensity: f.env }), { dirt, flop: f.flop, key: 'lo' });
+  const lo = dress(new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: f.lo, metalness: f.lom, envMapIntensity: f.env }), { dirt, flop: f.flop, key: 'lo', cat: kit.cat, id: team.id, garaje: hero });
   let hi = lo;
   if (Q !== 'baja' || hero) {
     hi = new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, roughness: f.roughness, metalness: f.metalness, clearcoat: f.cc, clearcoatRoughness: f.ccr, envMapIntensity: f.env });
     if (f.flake) { hi.normalMap = flakeNormal(); hi.normalScale = new THREE.Vector2(f.flake, f.flake); }
     if (f.sheen) { hi.sheen = f.sheen; hi.sheenRoughness = .42; hi.sheenColor = new THREE.Color(.55, .56, .60); }
     if (f.cc && (hero || player)) { hi.clearcoatNormalMap = seamNormal(kit.cat); hi.clearcoatNormalScale = new THREE.Vector2(.55, .55); }
-    dress(hi, { dirt, flop: f.flop, key: 'hi', wipe });
+    dress(hi, { dirt, flop: f.flop, key: 'hi', wipe, cat: kit.cat, id: team.id, garaje: hero });
   }
   const r = { hi, lo, st, dirt, wipe };
   if (!livery) { share(hi); share(lo); PAINT.set(key, r); }
@@ -523,9 +542,14 @@ export function paintV2(kit, team, st, { livery = null, player = false, hero = f
 // ======================================================================================
 // FIBRA DE CARBONO — sarga 2×2 fina (mecha de 4 mm) y de poco contraste: de cerca se lee la trama, de lejos queda negro satinado
 // ======================================================================================
-const CARB = {};
-export function carbonV2(hero = false) {
-  if (CARB[hero]) return CARB[hero];
+// un material por escudería (comparten texturas y programa): cada uno lleva la forma de sus piezas
+const CARB = {}, CARB_TEX = {};
+export function carbonV2(hero = false, cat = 'F1', id = '') {
+  const kk = [hero ? 1 : 0, cat, cat === 'F1' ? id : ''].join('|'); if (CARB[kk]) return CARB[kk];
+  const k = CARB_TEX[hero] || (CARB_TEX[hero] = carbonTex(hero));
+  return (CARB[kk] = share(dress(hero ? new THREE.MeshPhysicalMaterial({ ...k, normalScale: k.normalScale.clone(), clearcoat: .8, clearcoatRoughness: .08 }) : new THREE.MeshStandardMaterial({ ...k, normalScale: k.normalScale.clone() }), { travel: true, ground: .25, key: 'carb', cat, id, garaje: hero })));
+}
+function carbonTex(hero) {
   const S = hero ? 1024 : 512, n = 32, s = S / n, [c, x] = T.makeCanvas(S, S), [nc, y] = T.makeCanvas(S, S);
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     const hor = ((i - j) % 4 + 4) % 4 < 2, X = i * s, Y = j * s, l = (q, a) => { const g = hor ? q.createLinearGradient(X, Y, X, Y + s) : q.createLinearGradient(X, Y, X + s, Y); a.forEach(([k, v]) => g.addColorStop(k, v)); q.fillStyle = g; q.fillRect(X, Y, s, s); };
@@ -533,8 +557,7 @@ export function carbonV2(hero = false) {
     l(y, hor ? [[0, 'rgb(128,164,246)'], [.5, 'rgb(128,128,255)'], [1, 'rgb(128,92,246)']] : [[0, 'rgb(92,128,246)'], [.5, 'rgb(128,128,255)'], [1, 'rgb(164,128,246)']]);
   }
   const map = share(T.tex(c, { srgb: true })), nm = share(T.tex(nc, { srgb: false })); map.anisotropy = nm.anisotropy = T.getMaxAniso(); T.soltar(map); T.soltar(nm);
-  const k = { map, normalMap: nm, normalScale: new THREE.Vector2(.55, .55), vertexColors: true, roughness: .36, metalness: .25, envMapIntensity: 1.1 };
-  return (CARB[hero] = share(dress(hero ? new THREE.MeshPhysicalMaterial({ ...k, clearcoat: .8, clearcoatRoughness: .08 }) : new THREE.MeshStandardMaterial(k), { travel: true, ground: .25, key: 'carb' })));
+  return { map, normalMap: nm, normalScale: new THREE.Vector2(.55, .55), vertexColors: true, roughness: .36, metalness: .25, envMapIntensity: 1.1 };
 }
 
 // ======================================================================================
@@ -542,12 +565,12 @@ export function carbonV2(hero = false) {
 // ======================================================================================
 const TRIM16 = [['#0d0d0f', .9, 0], ['#0b0c0e', .22, .15], ['#a8a49c', .3, 1], ['#aab4bd', .04, 1], ['#241a30', .05, .85], ['#1d2027', .82, 0], ['#1c6a43', .25, 0], ['#c39a45', .32, 1],
   ['#8d9299', .38, 1], ['#a51220', .62, 0], ['#d9a514', .5, 0], ['#b5121f', .4, .25], ['#3a3a3c', .6, .3], ['#7d7a7c', .3, 1], ['#dcdbd6', .55, 0], ['#17181a', .78, 0]];
-let TRIM = null;
-export function trimV2() {
-  if (TRIM) return TRIM;
+const TRIM = {}; let TRIM_TEX = null;
+export function trimV2(hero = false, cat = 'F1', id = '') {
+  const kk = [hero ? 1 : 0, cat, cat === 'F1' ? id : ''].join('|'); if (TRIM[kk]) return TRIM[kk];
   const mk = (f, srgb) => { const [c, x] = T.makeCanvas(16, 1); TRIM16.forEach((q, i) => { x.fillStyle = f(q); x.fillRect(i, 0, 1, 1); }); const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return share(t); };
-  const rm = mk(q => `rgb(0,${q[1] * 255 | 0},${q[2] * 255 | 0})`, false);
-  return (TRIM = share(dress(new THREE.MeshStandardMaterial({ map: mk(q => q[0], true), roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1, vertexColors: true, envMapIntensity: 1.1 }), { travel: true, key: 'trim' })));
+  const t = TRIM_TEX || (TRIM_TEX = { map: mk(q => q[0], true), rm: mk(q => `rgb(0,${q[1] * 255 | 0},${q[2] * 255 | 0})`, false) });
+  return (TRIM[kk] = share(dress(new THREE.MeshStandardMaterial({ map: t.map, roughnessMap: t.rm, metalnessMap: t.rm, roughness: 1, metalness: 1, vertexColors: true, envMapIntensity: 1.1 }), { travel: true, key: 'trim', cat, id, garaje: hero })));
 }
 
 // ======================================================================================
@@ -558,7 +581,8 @@ export function compoundName(c) {
   if (!c) return 'medio'; const k = String(c).toLowerCase(); if (COMPOUNDS[k]) return k;
   const h = { '#e10600': 'blando' }[k] || Object.keys(COMPOUNDS).find(n => COMPOUNDS[n].toLowerCase() === k); return h || 'medio';
 }
-const RIM = [['#c9ccd1', .2, 1], ['#111215', .5, .1], ['#33363b', .36, 1], ['#2b2e33', .3, 1], ['#8a8f97', .26, 1], ['#c8321f', .3, .9], ['#4a4c50', .42, 1], ['#b5121f', .38, .25]];
+const RIM = [['#c9ccd1', .2, 1], ['#111215', .5, .1], ['#33363b', .36, 1], ['#2b2e33', .3, 1], ['#8a8f97', .26, 1], ['#c8321f', .3, .9], ['#4a4c50', .42, 1], ['#b5121f', .38, .25],
+  ['#c3c7cb', .40, .55], ['#121316', .45, .3], ['#2b2a28', .5, .5], ['#8a7a58', .34, .9]];      // 8–11: llanta plateada, tuerca, pinza y punta del F2
 const TB = .34;
 function wheelAtlas(comp, S, mode) {      // mode: map | rm | n
   const [c, x] = T.makeCanvas(S, S), A = mode === 'map', M = mode === 'rm', N = mode === 'n', H = S * TB, y = f => H * f, rnd = T.rng(4242), hex = COMPOUNDS[comp], wet = comp === 'intermedio' || comp === 'lluvia';
@@ -622,8 +646,8 @@ const SQUASH = `#ifdef USE_INSTANCING_COLOR
 let SPIN_MAT = null; const SPIN_GEO = {};
 function spinDisc(cat) {
   if (SPIN_GEO[cat]) return SPIN_GEO[cat];
-  const P = []; for (let i = 0; i <= 8; i++) { const t = i / 8, r = .045 + (.2135 - .045) * t; P.push(new THREE.Vector2(r, .248 + .15 * t ** 1.5)); }
-  const g = new THREE.LatheGeometry(P, 36).rotateZ(-Math.PI / 2), u = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, Math.hypot(p.getY(i), p.getZ(i)) / .2135, cat === 'F1' ? 0 : 1);
+  const P = []; for (let i = 0; i <= 8; i++) { const t = i / 8, r = cat === 'F1' ? .045 + (.2135 - .045) * t : .034 + .150 * t; P.push(new THREE.Vector2(r, cat === 'F1' ? .248 + .15 * t ** 1.5 : .219 + .035 * (r / .18) ** 2)); }
+  const g = new THREE.LatheGeometry(P, 36).rotateZ(-Math.PI / 2), u = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, Math.hypot(p.getY(i), p.getZ(i)) / (cat === 'F1' ? .2135 : .184), cat === 'F1' ? 0 : 1);
   return (SPIN_GEO[cat] = share(g));
 }
 function spinMat() {
@@ -631,7 +655,7 @@ function spinMat() {
   const m = new THREE.MeshStandardMaterial({ color: '#fff', roughness: .38, metalness: .75, transparent: true, depthWrite: false, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' };
   m.onBeforeCompile = s => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp;').replace('#include <color_vertex>', 'vSp = vec3(uv, floor(instanceColor.x * .5) / 8.);\n#ifdef USE_INSTANCING_COLOR\n vColor = vec3(1.);\n#endif');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp;').replace('#include <map_fragment>', `float rr = vSp.x; vec3 c0 = mix(vec3(.030, .032, .036), vec3(.20, .21, .225), vSp.y);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp;').replace('#include <map_fragment>', `float rr = vSp.x; vec3 c0 = mix(vec3(.030, .032, .036), vec3(.30, .31, .325), vSp.y);
 diffuseColor.rgb = c0 * (.75 + .35 * sin(rr * 34.) * .3 + .5 * smoothstep(.75, 1., rr)); diffuseColor.a = smoothstep(.12, .85, vSp.z) * mix(.96, .78, smoothstep(.35, .95, rr));`);
   };
   m.customProgramCacheKey = () => 'fu-giro'; return (SPIN_MAT = share(m));
@@ -689,13 +713,13 @@ function contactMat(kit) {
   const soft = (w, z0, z1, a, blur) => { x.save(); x.shadowColor = `rgba(0,0,0,${a})`; x.shadowBlur = blur * k; x.shadowOffsetX = 2000; x.fillStyle = '#000'; x.fillRect(X(w / 2) - 2000, Y(z0), w * k, (z0 - z1) * k); x.restore(); };
   soft(1.75, 2.35, -2.45, .50, .85); soft(1.70, -1.35, -2.55, .42, .50);     // penumbra ancha: lo que tapa el coche entero, más cargada detrás
   soft(1.45, .95, -2.25, .62, .34); soft(1.15, .75, -2.0, .55, .16); soft(.34, 2.6, .9, .40, .22); soft(1.7, 2.85, 2.45, .30, .20); soft(1.0, -2.0, -2.6, .30, .25);
-  for (const [wx, z, w] of [[ax.xf, 1.8, ax.wf], [-ax.xf, 1.8, ax.wf], [ax.xr, -1.8, ax.wr], [-ax.xr, -1.8, ax.wr]]) for (const [rw, rz, a] of [[w * 1.5, .62, .38], [w * .95, .36, .50], [w * .62, .17, .75], [w * .54, .085, .95]]) {
+  for (const [wx, z, w] of [[ax.xf, ax.zf, ax.wf], [-ax.xf, ax.zf, ax.wf], [ax.xr, ax.zr, ax.wr], [-ax.xr, ax.zr, ax.wr]]) for (const [rw, rz, a] of [[w * 1.5, .62, .38], [w * .95, .36, .50], [w * .62, .17, .75], [w * .54, .085, .95]]) {
     x.save(); x.translate(X(wx), Y(z)); x.scale(rw * k, rz * k); const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(.55, `rgba(0,0,0,${a * .72})`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(-1, -1, 2, 2); x.restore();
   }
   return (CONTACT[kit.cat] = share(new THREE.MeshBasicMaterial({ map: share(T.tex(c, { wrap: false, srgb: true })), color: '#000', transparent: true, opacity: .92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
 }
 const IDENT = new THREE.Matrix4(), STW = { pos: V(0, .640, .392), rx: .30 };
-const PIVOT = { fwl: V(.10, .13, 2.66), fwr: V(-.10, .13, 2.66), rw: V(0, .42, -2.32) };
+const PIVOTS = { F1: { fwl: V(.10, .13, 2.66), fwr: V(-.10, .13, 2.66), rw: V(0, .42, -2.32) }, F2: { fwl: V(.10, .13, 2.32), fwr: V(-.10, .13, 2.32), rw: V(0, .42, -2.20) } };
 // Malla de sombra: en la imagen no dibuja nada (rango vacío) y sólo abre su rango mientras se rellena el mapa de sombras
 const SHADOW_GEO = new WeakMap(); let SHADOW_MAT = null;
 function shadowProxy(geo, n = 0) {
@@ -738,13 +762,13 @@ export function buildGlbCar(kit, team, opts, dep) {
   const rainMat = new THREE.MeshStandardMaterial({ color: '#2a0404', emissive: '#ff0501', emissiveIntensity: 1, roughness: .35 });
   const exhaustMat = new THREE.MeshBasicMaterial({ color: '#1a0a04', side: THREE.DoubleSide });
   rainMat.customProgramCacheKey = () => 'fu-led'; rainMat.onBeforeCompile = ledDots;
-  const mats = { carbon: carbonV2(HERO), trim: trimV2(), light: rainMat, exhaust: exhaustMat };
+  const mats = { carbon: carbonV2(HERO, kit.cat, team.id), trim: trimV2(HERO, kit.cat, team.id), light: rainMat, exhaust: exhaustMat };
   const travel = new THREE.InstancedBufferAttribute(new Float32Array([32896, 32896, 0]), 3);
   const level = (lod, paint) => {
     const g = new THREE.Group(), L = kit.level(lod); g.userData.lod = lod;
     for (const k in L) {
-      const m = k === 'carbon' || k === 'trim' ? new THREE.InstancedMesh(L[k].geo, mats[k], 1) : new THREE.Mesh(L[k].geo, k === 'paint' ? paint : mats[k]);
-      if (m.isInstancedMesh) { m.setMatrixAt(0, IDENT); m.instanceColor = travel; m.boundingSphere = L[k].geo.boundingSphere; }     // instanceColor = recorrido de las 4 ruedas (dress)
+      const m = k === 'carbon' || k === 'trim' || k === 'paint' ? new THREE.InstancedMesh(L[k].geo, k === 'paint' ? paint : mats[k], 1) : new THREE.Mesh(L[k].geo, mats[k]);
+      if (m.isInstancedMesh) { m.setMatrixAt(0, IDENT); m.instanceColor = travel; m.boundingSphere = L[k].geo.boundingSphere; }     // instanceColor = recorrido de las 4 ruedas y apertura de los flaps (dress)
       m.castShadow = HERO && (k === 'paint' || k === 'carbon'); m.receiveShadow = k !== 'light' && k !== 'exhaust'; m.userData.role = k; m.userData.entry = L[k]; g.add(m);
     }
     return g;
@@ -752,13 +776,13 @@ export function buildGlbCar(kit, team, opts, dep) {
   const [MID, FAR] = dep.lodDist, top = HERO ? 'hero' : 'hi';
   // Baja: el nivel cercano usa la malla media (12 000 triángulos en vez de 46 000)
   const lod = new THREE.LOD(); lod.addLevel(level(!HERO && T.getQuality() === 'baja' ? 'mid' : top, TM.hi), 0, .08); lod.addLevel(level('mid', TM.lo), MID, .08);
-  const far = new THREE.Mesh(kit.lods.far.paint.geo, TM.lo); far.castShadow = HERO; lod.addLevel(far, FAR, .08); body.add(lod);
+  const far = new THREE.InstancedMesh(kit.lods.far.paint.geo, TM.lo, 1); far.setMatrixAt(0, IDENT); far.instanceColor = travel; far.boundingSphere = kit.lods.far.paint.geo.boundingSphere; far.castShadow = HERO; lod.addLevel(far, FAR, .08); body.add(lod);
   if (!HERO) for (const e of opts.isPlayer ? [kit.level('mid').paint, kit.level('mid').carbon] : [kit.lods.far.paint]) body.add(shadowProxy(e.geo));     // la sombra la proyecta una malla ligera
 
   const compound = compoundName(opts.compound), wm = wheelMat(compound, HERO);
   const brakeGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, .45, .06), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const wheels = [];
-  for (const [x, z, w, front] of [[ax.xf, 1.8, ax.wf, true], [-ax.xf, 1.8, ax.wf, true], [ax.xr, -1.8, ax.wr, false], [-ax.xr, -1.8, ax.wr, false]]) {
+  for (const [x, z, w, front] of [[ax.xf, ax.zf, ax.wf, true], [-ax.xf, ax.zf, ax.wf, true], [ax.xr, ax.zr, ax.wr, false], [-ax.xr, ax.zr, ax.wr, false]]) {
     const steer = new THREE.Group(); steer.position.set(x, R_WHEEL - .006, z); const spin = new THREE.Group(); steer.add(spin);
     const glow = new THREE.Mesh(S.brakeDiscGeo, brakeGlowMat); glow.position.x = Math.sign(x) * w * .122; glow.visible = false; steer.add(glow); root.add(steer);
     wheels.push({ steer, spin, glow, front, baseY: R_WHEEL, squash: .006, blur: 0, tw: [0, 0, 0], radius: R_WHEEL, width: w, camber: 0, toe: 0, off: false });
@@ -805,6 +829,8 @@ export function setCompoundV2(model, compound) {
   model.compound = c; const m = wheelMat(c, model.hero); for (const w of model.wheelMeshes) w.material = m; model.materials.wheels = m;
 }
 
+// malla suelta con el mismo programa que la fundida (instancia única): separar una pieza en carrera no compila nada nuevo
+function suelta(model, m, geo) { if (!m.isInstancedMesh) return new THREE.Mesh(geo, m.material); const q = new THREE.InstancedMesh(geo, m.material, 1); q.setMatrixAt(0, IDENT); q.instanceColor = model.travel; q.boundingSphere = geo.boundingSphere; return q; }
 // ---- qué tramo del índice dibuja cada malla: [piloto][volante][carrocería+suspensión][alerones]
 function refresh(model) {
   for (const lv of model.lod.levels) {
@@ -821,7 +847,7 @@ function refresh(model) {
       m.visible = t > s; m.geometry = s === 0 && t === total ? e.geo : t > s ? rangeView(e, s + '-' + t, s, t - s) : m.geometry;
       // volante fuera pero piloto de serie visible: el piloto va en su propia malla
       const need = model.driverOn && outWheel && has('stw') && has('drv');
-      if (need && !m.userData.drv) { const d = new THREE.Mesh(partView(e, 'drv'), m.material); d.castShadow = m.castShadow; d.receiveShadow = true; d.userData.extra = true; m.userData.drv = d; }
+      if (need && !m.userData.drv) { const d = suelta(model, m, partView(e, 'drv')); d.castShadow = m.castShadow; d.receiveShadow = true; d.userData.extra = true; m.userData.drv = d; }
       if (m.userData.drv) m.userData.drv.visible = need;
     }
     for (const m of g.children.slice()) { const d = m.userData.drv; if (d && d.parent !== g) g.add(d); }
@@ -835,11 +861,11 @@ function split(model) {
   if (model.split) return; model.split = { fwl: [], fwr: [], rw: [] };
   for (const lv of model.lod.levels) {
     const g = lv.object; if (!g.userData.lod) continue;
-    const piv = {}, src = g.children.slice();
+    const piv = {}, src = g.children.slice(), PIVOT = PIVOTS[model.category];
     for (const part of ['fwl', 'fwr', 'rw']) { const p = new THREE.Group(); p.userData.wing = true; p.position.copy(PIVOT[part]); piv[part] = p; g.add(p); model.split[part].push(p); }
     for (const m of src) {
       const e = m.userData.entry; if (!e) continue;
-      for (const part of ['fwl', 'fwr', 'rw']) if (e.ranges[part]) { const q = new THREE.Mesh(partView(e, part), m.material); q.position.copy(PIVOT[part]).negate(); q.castShadow = m.castShadow; q.receiveShadow = true; piv[part].add(q); }
+      for (const part of ['fwl', 'fwr', 'rw']) if (e.ranges[part]) { const q = suelta(model, m, partView(e, part)); q.position.copy(PIVOT[part]).negate(); q.castShadow = m.castShadow; q.receiveShadow = true; piv[part].add(q); }
     }
   }
   refresh(model);
@@ -877,7 +903,7 @@ export function debrisMesh(part, model) {
     if (!DEB[k] && e.ranges[name]) { const src = partView(e, name), [s, n] = e.ranges[name], g = new THREE.BufferGeometry(), ix = src.index.array.slice(s, s + n), map = new Map(), p = [], q = [], u = [], c = [], o = [];
       for (const i of ix) { if (!map.has(i)) { map.set(i, p.length / 3); const A = src.attributes; p.push(A.position.getX(i), A.position.getY(i), A.position.getZ(i)); q.push(A.normal.getX(i), A.normal.getY(i), A.normal.getZ(i)); u.push(A.uv.getX(i), A.uv.getY(i)); c.push(1, 1, 1, 1); } o.push(map.get(i)); }
       g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 4)); g.setIndex(o); g.center(); g.computeBoundingSphere(); DEB[k] = share(g); }
-    if (DEB[k]) { const m = new THREE.Mesh(DEB[k], model?.materials?.paintLo || new THREE.MeshStandardMaterial({ color: '#1b1d21', roughness: .4 })); m.castShadow = true; return m; }
+    if (DEB[k]) { const pl = model?.materials?.paintLo, m = pl ? new THREE.InstancedMesh(DEB[k], pl, 1) : new THREE.Mesh(DEB[k], new THREE.MeshStandardMaterial({ color: '#1b1d21', roughness: .4 })); if (pl) { m.setMatrixAt(0, IDENT); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([32896, 32896, 0]), 3); } m.castShadow = true; return m; }
   }
   if (kit && (name === 'wheel' || name === 'rueda')) { const g = kit.wheel('mid').spin, m = new THREE.InstancedMesh(g, wheelMat(model?.compound || 'medio', false), 1); m.setMatrixAt(0, new THREE.Matrix4().makeScale(kit.axles.wf, 1, 1)); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3), 3); m.castShadow = true; return m; }
   return null;

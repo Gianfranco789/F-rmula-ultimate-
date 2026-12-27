@@ -46,6 +46,8 @@ try {
   const m = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
   await m.evaluate(() => { const g = window.__game, r = g.race; r.pitRequest = 'medio'; r.player.phys.damage.fw = .7; g.sim(.3, 1 / 30); g.showPenBanner(.5); window.__fuAudio.narr.caption('¡Lo tiene ahí, lo tiene ahí! ¡Está pegado a la caja de cambios!'); }); await m.waitForTimeout(700);
   const v = await m.evaluate(OV); ok('Sin solapes a 844×390 táctil', !v.o.length, v.o.length ? v.o : v.K.join(' '));
+  // el peor caso: ícono de daños a la vista y el texto de clima más largo
+  const v2 = await m.evaluate((f) => { document.querySelector('.hx-dmg').classList.add('show'); document.querySelector('.hx-wx span').textContent = 'Agua 100 %'; document.querySelector('.narr').classList.add('show'); return eval('(' + f + ')')(); }, OV.toString()); ok('Sin solapes con daños y lluvia', v2.o.every(x => !/relato/.test(x)) && v2.K.includes('relato'), v2.o);
   R = await rows(m); ok('En móvil se ven los de cabeza y el jugador', R[0]?.pos === 1 && R.some(r => r.me), R.map(r => r.pos).join(' '));
   ok('Sin errores de página', !errs.length, errs.slice(0, 3));
 } catch (e) { fail++; console.log('FAIL excepción', e.message); }

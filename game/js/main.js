@@ -7,6 +7,7 @@ import { preloadSocios } from './socios.js';
 import { createWeatherFx } from './weatherFx.js';
 import { buildCar, animateCar, preloadCars } from './car.js';
 import { CarPhysics, resolveCarCollisions } from './physics.js';
+import { condensacion } from './aeroCircuito.js';
 import { AIDriver, speedProfile } from './ai.js';
 import { createRaceSetup, RaceControl } from './raceControl.js';
 import { GhostLap, setGhostLook, disposeGhostLook, ghostTag } from './ghost.js';
@@ -38,11 +39,13 @@ import { createShell } from './menuShell.js';
 import { createTower } from './hudTower.js';
 import { createHudExtras } from './hudExtras.js';
 import { crestSVG, logoOf } from './crest.js';
+import { afinarEscena, dormirOculto } from './rendimiento.js';
 import { MenuMusic } from './music.js';
 import {
   garageStore, PATTERNS, FINISHES, NUM_FONTS, SPONSOR_CATALOG, SPONSOR_LABELS,
   EDITORIAL_SWATCHES, SPONSOR_BOUNDS, UPGRADE_DEFS, effectiveTeamStats
 } from './garageData.js';
+import { AJUSTES_F2, REGLAJE_MAX, reglajeDeAjustes, nivelTxt } from './reglajeF2.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -146,14 +149,14 @@ const mobileGfx = params.get('gfx') === 'desktop' ? false : params.get('gfx') ==
 TX.setLight(mobileGfx);
 const qProfile = () => (mobileGfx ? MOBILE_Q : QUALITY)[settings.quality] || (mobileGfx ? MOBILE_Q : QUALITY).media;
 // resolución dinámica: escala dynMin..1 sobre el pixelRatio base de la calidad (escritorio 0,6; móvil 0,7–0,75)
-const dyn = { scale: 1, ema: 16.7, t: 0 };
+const dyn = { scale: 1, ema: 16.7, t: 0 }, tam = { w: 0, h: 0 };
 function basePR() { return Math.min(devicePixelRatio, qProfile().pr); }
 function aviso(texto) { const d = document.createElement('div'); d.className = 'aviso-mem'; d.setAttribute('role', 'status'); d.textContent = texto; document.body.appendChild(d); setTimeout(() => d.remove(), 14000); }
 function applyPixelRatio() {
-  const pr = Math.max(.5, basePR() * (settings.dynRes ? dyn.scale : 1));
-  renderer.setPixelRatio(pr);
-  renderer.setSize(innerWidth, innerHeight, false);
-  if (post) post.setSize();
+  // con posprocesado la escala dinámica va por dentro (post.setScale) y el lienzo no cambia de tamaño
+  const s = settings.dynRes && dyn.pista ? dyn.scale : 1, dentro = post && !post.direct, pr = Math.max(.5, basePR() * (dentro ? 1 : s));
+  if (renderer.getPixelRatio() !== pr || tam.w !== innerWidth || tam.h !== innerHeight) { tam.w = innerWidth; tam.h = innerHeight; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); }
+  if (post) { post.setSize(); if (dentro) post.setScale(s); }
 }
 let post = null;
 applyPixelRatio();
@@ -173,7 +176,7 @@ let scene = new THREE.Scene();
 function rebuildComposer(sc, cam = camera, look = 'menu', venue = '') {
   if (post) post.dispose();
   post = createComposer(renderer, sc, cam, settings.quality, { samples: qProfile().samples });
-  post.look(look, venue);
+  post.look(look, venue); dyn.pista = look !== 'menu'; applyPixelRatio();
 }
 // ajusta el tamaño de las sombras de las luces de la escena a la calidad (PCF normal)
 function applyShadowBudget(sc) {
@@ -291,10 +294,11 @@ function setLoad(p, text) {
   if (text) $('#loadText').textContent = text;
 }
 const TIPS = [
-  'Overtake (FIA 2026): pasa la detección, antes de la última curva, a menos de 1 s del de delante y tendrás la batería llena y toda la potencia extra.',
+  'Fórmula 2: el DRS se abre solo en la recta si pasas la detección a menos de 1 s del de delante. Tú solo acelera.',
+  'Overtake (F1, FIA 2026): pasa la detección, antes de la última curva, a menos de 1 s del de delante y tendrás la batería llena y toda la potencia extra.',
   'La batería se recarga al frenar y al levantar el pie. Lo que no uses se guarda para la vuelta siguiente.',
-  'Sin Overtake habilitado, el doble toque da el Boost: menos potencia, pero lo puedes usar en cualquier parte de la vuelta.',
-  'Con pista mojada no hay Overtake: ahí mandan las gomas y la frenada.',
+  'Sin Overtake habilitado, el mismo botón da el Boost: menos potencia, pero lo puedes usar en cualquier parte de la vuelta.',
+  'Con pista mojada no hay Overtake ni DRS: ahí mandan las gomas y la frenada.',
   'Límites de pista: salir con las cuatro ruedas suma un aviso, y cada cinco avisos son 0,5 s de sanción.',
   '¿Te saliste o chocaste? Puedes rebobinar unos 6 segundos, hasta tres veces por carrera.',
   'Cambia el nivel de HUD en carrera con la tecla H (Esencial, Competición, Telemetría).',
@@ -520,7 +524,22 @@ function renderGarageUpgrades(t, upg) {
         </div>
       </div>
     </div>`;
-  }).join('');
+  }).join('') + reglajeF2Html();
+}
+// Fórmula 2: el coche está homologado, así que en vez de mejoras hay reglajes, y valen para cualquier equipo de F2
+function reglajeF2Html() {
+  const r = reglajeDeAjustes(k => settings[k]);
+  return `<div class="gp-h" id="reglajeF2"><span>Reglaje de Fórmula 2</span><small>Mismo coche para todos</small></div>` + AJUSTES_F2.map(a => { const v = r[a.key]; return `<div class="upg-card">
+      <div class="upg-top"><b>${a.name}</b><span>${nivelTxt(a, v)}</span></div>
+      <div class="upg-desc">${a.desc}</div>
+      <div class="upg-ctrl">
+        <div class="upg-pips">${[-2, -1, 0, 1, 2].map(k => `<i class="${k === v ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="upg-btns">
+          <button type="button" data-f2set="${a.key}" data-d="-1" ${v <= -REGLAJE_MAX ? 'disabled' : ''} aria-label="${a.name}: ${a.menos}">−</button>
+          <button type="button" data-f2set="${a.key}" data-d="1" ${v >= REGLAJE_MAX ? 'disabled' : ''} aria-label="${a.name}: ${a.mas}">+</button>
+        </div>
+      </div>
+    </div>`; }).join('');
 }
 
 function renderGarageTeam(t, liv, upg) {
@@ -633,6 +652,8 @@ $('#spScale').addEventListener('input', e => { updateLiveryField(l => { l.sponso
 
 // Mejoras funcionales y visuales
 $('#upgList').addEventListener('click', e => {
+  const f = e.target.closest('button[data-f2set]');
+  if (f) { const k = f.dataset.f2set, r = reglajeDeAjustes(q => settings[q]); settings['f2_' + k] = String(clamp(r[k] + (+f.dataset.d), -REGLAJE_MAX, REGLAJE_MAX)); store.set('settings', settings); audio.ui(); renderGarage(); return; }
   const b = e.target.closest('button[data-upg]'); if (!b) return;
   const t = activeTeam(), upg = garageStore.getUpgrades(t);
   garageStore.setUpgradeLevel(t, b.dataset.upg, (upg[b.dataset.upg] || 0) + (+b.dataset.d));
@@ -980,6 +1001,7 @@ $('#prompt').addEventListener('pointerdown', e => { if (e.currentTarget.classLis
 //    le sigue: invertir el giro en una ese cuesta lo mismo que girar desde el centro. Solo el primer dedo dirige.
 //  - 'buttons' (por defecto): izquierda/derecha; la física suaviza el giro como con el teclado.
 const TOUCH_TRAVEL = { suave: 1.3, normal: 1, rapida: .72 };
+const CAMBIO = .3;   // parte del botón vecino que hay que pisar para que el dedo cambie de botón o de pedal
 const touchTravelPx = () => Math.round(Math.max(84, Math.min(210, innerWidth * .165)) * (TOUCH_TRAVEL[settings.touchSens] || 1));
 function applyTouchMode() {
   const t = $('#touch');
@@ -990,8 +1012,10 @@ function applyTouchMode() {
 {
   const zone = $('#tSteer'), L = $('#tL'), R = $('#tR');
   const wheel = $('#tWheel'), knob = $('#twKnob'), fill = $('#twFill');
-  const ptrs = new Map();
+  const ptrs = new Map(), lado = new Map(); let bL = null, bR = null;
   let lead = null, anchor = 0;
+  // cada dedo se queda con su botón: para pasar al otro hay que entrar de verdad en él, no alcanza con desviarse hacia el hueco
+  const elegir = (x, d) => d === 1 ? (x > bR.left + bR.width * CAMBIO ? 2 : 1) : d === 2 ? (x < bL.right - bL.width * CAMBIO ? 1 : 2) : x < (bL.right + bR.left) / 2 ? 1 : 2;
   const drawWheel = raw => {
     const tr = touchTravelPx();
     if (lead !== null) wheel.style.setProperty('--tw-x', (anchor - zone.getBoundingClientRect().left) + 'px');
@@ -1002,8 +1026,8 @@ function applyTouchMode() {
   const upd = () => {
     if (settings.touchSteer === 'buttons') {
       let l = 0, r = 0;
-      const mid = (L.getBoundingClientRect().right + R.getBoundingClientRect().left) / 2;   // el límite es el hueco entre los dos botones
-      for (const x of ptrs.values()) { if (x < mid) l = 1; else r = 1; }
+      if (ptrs.size && !bL) { bL = L.getBoundingClientRect(); bR = R.getBoundingClientRect(); }
+      for (const [id, x] of ptrs) { const d = elegir(x, lado.get(id)); lado.set(id, d); if (d === 1) l = 1; else r = 1; }
       touch.left = l; touch.right = r; touch.steer = 0; touch.steerOn = false;
       L.classList.toggle('down', !!l); R.classList.toggle('down', !!r);
       return;
@@ -1022,7 +1046,7 @@ function applyTouchMode() {
     drawWheel(raw);
   };
   zone.addEventListener('pointerdown', e => {
-    e.preventDefault(); zone.setPointerCapture?.(e.pointerId); ptrs.set(e.pointerId, e.clientX);
+    e.preventDefault(); zone.setPointerCapture?.(e.pointerId); if (!ptrs.size) bL = null; ptrs.set(e.pointerId, e.clientX);
     if (lead === null) { lead = e.pointerId; anchor = e.clientX; }
     upd();
   });
@@ -1031,53 +1055,67 @@ function applyTouchMode() {
     ptrs.set(e.pointerId, e.clientX);
     if (e.pointerId === lead || settings.touchSteer === 'buttons') upd();
   });
-  const end = e => { if (!ptrs.delete(e.pointerId)) return; if (e.pointerId === lead) lead = null; upd(); };
+  const end = e => { if (!ptrs.delete(e.pointerId)) return; lado.delete(e.pointerId); if (e.pointerId === lead) lead = null; upd(); };
   zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end); zone.addEventListener('lostpointercapture', end);
-  addEventListener('blur', () => { ptrs.clear(); lead = null; upd(); });
-  addEventListener('resize', applyTouchMode);
+  addEventListener('blur', () => { ptrs.clear(); lado.clear(); lead = null; upd(); });
+  addEventListener('resize', () => { bL = null; applyTouchMode(); });
 }
 // pedales: una sola zona para freno y acelerador. Cada dedo se asigna al pedal bajo su posición y puede deslizarse
-// de uno a otro sin levantarlo; el hueco entre pedales se reparte por la mitad (sin puntos muertos), con histéresis
-// para que un pulgar apoyado en la frontera no salte de pedal por accidente.
-// Presión analógica: el 70 % inferior de cada pedal es pedal a fondo; al subir el dedo por el 30 % superior la presión
-// baja de forma progresiva (freno 100→35 %, acelerador 100→45 %), lo que permite soltar el freno al entrar en curva
-// (trail braking) y dosificar la tracción a la salida sin levantar el pulgar.
-const PEDAL_HYST = 12, PEDAL_FULL = .30;
+// de uno a otro sin levantarlo, pero solo cambia al entrar de verdad en el otro (CAMBIO): desviarse hacia el hueco no suelta el pedal.
+// Presión analógica: tocar en cualquier punto es pedal a fondo; al deslizar el dedo hacia arriba desde donde se apoyó, pasada una
+// holgura que perdona el temblor del pulgar, la presión baja de forma progresiva (freno 100→35 %, acelerador 100→45 %): permite
+// soltar el freno al entrar en curva (trail braking) y dosificar la tracción a la salida sin levantar el pulgar.
+let otPulso = false;      // petición de Overtake pendiente (la consume readInput)
+const PEDAL_HOLGURA = 26, PEDAL_REC = 70;
 const PEDAL_MIN = { brake: .35, gas: .45 };
 {
-  const zone = $('#tPedals'), els = { gas: $('#tGas'), brake: $('#tBrake') };
-  const ptrs = new Map(); // id → { p: 'gas'|'brake', y }
-  const mid = () => { const g = els.gas.getBoundingClientRect(), b = els.brake.getBoundingClientRect(); return (b.right + g.left) / 2; };
+  const zone = $('#tPedals'), els = { gas: $('#tGas'), brake: $('#tBrake') }, otEl = $('#tOt');
+  const ptrs = new Map(); // id → { p: 'gas'|'brake', y, ot }
+  let g = null, b = null, o = null, gracia = 0; const medir = () => { g = els.gas.getBoundingClientRect(); b = els.brake.getBoundingClientRect(); o = otEl.getBoundingClientRect(); };
+  // botón OT (solo F1), encima del acelerador: pisarlo TAMBIÉN es acelerar a fondo, así que se activa subiendo el pulgar desde el
+  // pedal o tocándolo, y en ningún momento se levanta el pie. Dispara una vez al entrar; para pausar se vuelve a tocar.
+  const enOt = (x, y, dentro) => o.width > 0 && x > o.left - 24 && y > o.top - 40 && y < o.bottom + (dentro ? 12 : 0);
+  const entrarOt = q => { q.ot = true; q.lento = 0; otPulso = true; navigator.vibrate?.(18); };
   const pick = (x, prev) => {
-    const m = mid();
-    if (prev === 'gas') return x < m - PEDAL_HYST ? 'brake' : 'gas';
-    if (prev === 'brake') return x > m + PEDAL_HYST ? 'gas' : 'brake';
-    return x >= m ? 'gas' : 'brake';
+    if (prev === 'gas') return x < b.right - b.width * CAMBIO ? 'brake' : 'gas';
+    if (prev === 'brake') return x > g.left + g.width * CAMBIO ? 'gas' : 'brake';
+    return x >= (b.right + g.left) / 2 ? 'gas' : 'brake';
   };
-  const press = (p, y) => {
-    const r = els[p].getBoundingClientRect();
-    const f = (y - r.top) / (r.height * PEDAL_FULL); // 0 en el borde superior, ≥1 en la zona de pedal a fondo
-    return f >= 1 ? 1 : PEDAL_MIN[p] + (1 - PEDAL_MIN[p]) * Math.max(0, f);
-  };
+  const presion = q => 1 - (1 - PEDAL_MIN[q.p]) * clamp((q.y0 - q.y - PEDAL_HOLGURA) / PEDAL_REC, 0, 1);
+  // subir rápido hacia OT no es dosificar: mientras dura ese gesto se mantiene la presión que había
+  const press = q => q.ot ? 1 : q.lento > performance.now() ? q.pf : presion(q);
   const upd = () => {
     const v = { gas: 0, brake: 0 };
-    for (const q of ptrs.values()) v[q.p] = Math.max(v[q.p], press(q.p, q.y));
+    for (const q of ptrs.values()) v[q.p] = Math.max(v[q.p], press(q));
     if ((v.gas && !touch.gas) || (v.brake && !touch.brake)) navigator.vibrate?.(8);
     touch.gas = v.gas; touch.brake = v.brake;
+    otEl.classList.toggle('down', [...ptrs.values()].some(q => q.ot));
     for (const p of ['gas', 'brake']) {
       els[p].classList.toggle('down', v[p] > 0);
       els[p].classList.toggle('partial', v[p] > 0 && v[p] < 1);
       els[p].style.setProperty('--p', v[p].toFixed(3));
     }
   };
-  zone.addEventListener('pointerdown', e => { e.preventDefault(); zone.setPointerCapture?.(e.pointerId); ptrs.set(e.pointerId, { p: pick(e.clientX), y: e.clientY }); upd(); });
+  zone.addEventListener('pointerdown', e => { e.preventDefault(); zone.setPointerCapture?.(e.pointerId); if (!ptrs.size) medir(); clearTimeout(gracia); const q = { p: pick(e.clientX), y: e.clientY, y0: e.clientY, t: e.timeStamp, ot: false, lento: 0, pf: 1 }; if (enOt(e.clientX, e.clientY)) { q.p = 'gas'; q.y0 = g.top + g.height * .5; entrarOt(q); } ptrs.set(e.pointerId, q); upd(); });
   zone.addEventListener('pointermove', e => {
     const q = ptrs.get(e.pointerId); if (!q) return;
-    q.p = pick(e.clientX, q.p); q.y = e.clientY; upd();
+    if (q.p === 'gas' && enOt(e.clientX, e.clientY, q.ot)) { if (!q.ot) entrarOt(q); q.y = e.clientY; q.t = e.timeStamp; upd(); return; }
+    if (q.ot) { q.ot = false; q.y0 = Math.max(e.clientY, g.top + g.height * .5); }
+    if (q.p === 'gas' && o.width > 0) {
+      const vy = (q.y - e.clientY) / clamp(e.timeStamp - q.t, 1, 50);      // px/ms hacia arriba; el rato con el dedo quieto no cuenta
+      if (vy > .25) { if (!(q.lento > performance.now())) q.pf = presion(q); q.lento = performance.now() + 160; clearTimeout(q.fin); q.fin = setTimeout(upd, 175); }
+    }
+    q.t = e.timeStamp;
+    const n = pick(e.clientX, q.p); if (n !== q.p) { q.p = n; q.y0 = e.clientY; q.lento = 0; } q.y = e.clientY; upd();
   });
-  const end = e => { if (ptrs.delete(e.pointerId)) upd(); };
+  const end = e => {
+    const q = ptrs.get(e.pointerId); if (!q) return; clearTimeout(q.fin);
+    // con el Overtake listo, soltar el pedal para ir a tocar OT no corta el gas durante ese salto (0,13 s); frenar lo cancela al instante
+    const P = race?.player?.phys, salto = q.p === 'gas' && !q.ot && e.type === 'pointerup' && ptrs.size === 1 && o.width > 0 && P?.otArmed && P.overtakeAvailable;
+    ptrs.delete(e.pointerId); if (salto) { clearTimeout(gracia); gracia = setTimeout(upd, 130); } else upd();
+  };
   zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end); zone.addEventListener('lostpointercapture', end);
-  addEventListener('blur', () => { ptrs.clear(); upd(); });
+  addEventListener('blur', () => { clearTimeout(gracia); ptrs.clear(); upd(); });
 }
 $$('#touch [data-k]').forEach(b => {
   const k = b.dataset.k;
@@ -1088,10 +1126,14 @@ $$('#touch [data-k]').forEach(b => {
     b.classList.add('down'); setTimeout(() => b.classList.remove('down'), 140);
   });
 });
-// modo adelantamiento: doble toque del acelerador (pisar, soltar y volver a pisar en < 0,35 s)
+// Overtake: botón propio, sin soltar el acelerador. Táctil: botón OT encima del pedal · teclado: Espacio o E · mando: A / ✕.
+// En teclado y mando sigue valiendo además el doble toque del acelerador (pisar, soltar y volver a pisar en < 0,35 s).
 const OT_WINDOW = .35;
 const otTap = { down: false, lastPress: -9 };
+addEventListener('keydown', e => { if ((e.code === 'Space' || e.code === 'KeyE') && !e.repeat && !state.paused && state.screen === 'hud' && race?.phase === 'race') otPulso = true; });
 function detectOvertake(throttle, now) {
+  if (otPulso) { otPulso = false; otTap.lastPress = -9; otTap.down = throttle > .3; return true; }
+  if (isTouch && touch.gas) { otTap.down = false; otTap.lastPress = -9; return false; }   // en el teléfono el pedal solo acelera
   // histéresis para gatillos analógicos
   const down = otTap.down ? throttle > .3 : throttle > (touch.gas ? .4 : .6);
   let fire = false;
@@ -1131,6 +1173,7 @@ function readInput(dt = 0) {
     if (rt > .04) throttle = Math.max(throttle, rt); if (lt > .04) brake = Math.max(brake, lt);
     const any = p.buttons.some(b => b.pressed);
     if (any && !padPrev.any && race && race.phase === 'intro') skipIntro();
+    if (p.buttons[0]?.pressed && !padPrev.a && race?.phase === 'race' && !state.paused) otPulso = true;
     if (p.buttons[2]?.pressed && !padPrev.x) cycleHudLevel();
     if (p.buttons[3]?.pressed && !padPrev.y) cycleCam();
     if (p.buttons[12]?.pressed && !padPrev.up) cycleTower();
@@ -1274,7 +1317,7 @@ async function startRace(opts = {}) {
     const useGarage = isPlayer && (!ev || !!ev.useGarage);
     const slot = track.grid[Math.min(ev?.timed && isPlayer ? 0 : k, track.grid.length - 1)];
     const simCar = setup.carOpts(k, isPlayer);
-    const phys = new CarPhysics(track, team, { ...simCar.phys, isPlayer, upgrades: useGarage ? evTeam ? garageStore.getUpgrades(evTeam) : ev ? null : playerUpgrades : null, timedSession: timeTrial || !!ev?.timed });
+    const phys = new CarPhysics(track, team, { ...simCar.phys, isPlayer, upgrades: useGarage ? evTeam ? garageStore.getUpgrades(evTeam) : ev ? null : playerUpgrades : null, reglaje: isPlayer && category === 'F2' ? reglajeDeAjustes(k => settings[k]) : null, timedSession: timeTrial || !!ev?.timed });
     // velocidad ideal del circuito: la del coche que corre hoy (F1 o F2, goma, agua y gasolina), no la de un modelo genérico
     if (isPlayer) track.speed.set(speedProfile(phys, .93, .8));
     phys.placeOnGrid(slot);
@@ -1294,7 +1337,7 @@ async function startRace(opts = {}) {
   });
   try { await monosCarrera(cars.map(c => c.team), cars.find(c => c.isPlayer)?.team, async t => { renderer.initTexture(t); await nextFrame(); }); } catch (e) { console.warn('Monos', e); }
   let drivers = null; try { drivers = createDrivers(raceScene, cars); } catch (e) { console.warn('Pilotos', e); }   // si falla, queda el piloto del modelo
-  let pitCrew = null; if (setup.pit && !setup.free) try { pitCrew = createPitCrew({ scene: raceScene, track, getQuality: () => settings.quality, audio }); } catch (e) { console.warn('Cuadrilla', e); }
+  let pitCrew = null; if (setup.pit && !setup.free) try { pitCrew = createPitCrew({ scene: raceScene, track, getQuality: () => settings.quality, audio }); if (pitCrew) dormirOculto(pitCrew.group); } catch (e) { console.warn('Cuadrilla', e); }
   setLoad(.85, 'Calentando neumáticos…');
   await nextFrame();
   const fx = makeParticleSystems(raceScene, settings.quality);
@@ -1339,12 +1382,13 @@ async function startRace(opts = {}) {
   { const p0 = player.phys; camera.position.copy(p0.pos).add(new THREE.Vector3(-Math.sin(p0.heading) * 7, 2.6, -Math.cos(p0.heading) * 7)); camera.lookAt(p0.pos); camera.updateMatrixWorld(); }
   try { for (const f of track.animated || []) f(0); track.updateWorld?.(camera, 0); drivers?.update(0, camera, false); } catch (e) { console.warn('Entorno', e); }
   try { env.setWeather?.(nextRace.weather, 0); nextRace.weatherFx?.update(0, nextRace.weather, camera, { cockpit: false }); } catch (e) { console.warn('Clima', e); }
+  afinarEscena(raceScene);
   await Promise.all([warmUp(raceScene), logosTorre(cars)]);
   if (post) try { post.setScene(raceScene, camera); post.render(); } catch (e) { console.warn('Postproceso', e); }   // primer cuadro completo, detrás de la pantalla de carga
   penBannerT = 0;
   $('#penBanner').classList.remove('show');
   $('#hudSlip').classList.remove('show', 'strong');
-  setupMinimap(track);
+  setupMinimap(track, category === 'F2');
   setLoad(1, '¡Listo!');
   await nextFrame();
   race = nextRace;
@@ -1352,7 +1396,7 @@ async function startRace(opts = {}) {
   race.sorted = standings();
   state.mode = 'race';
   show('hud');
-  $('#touch').classList.toggle('show', isTouch); applyTouchMode(); $('#rebBtn').classList.remove('show'); document.body.classList.remove('rebobinando');
+  $('#touch').classList.toggle('show', isTouch); $('#touch').classList.toggle('f2', category === 'F2'); applyTouchMode(); $('#rebBtn').classList.remove('show'); document.body.classList.remove('rebobinando');
   $('#hud').classList.toggle('touchon', isTouch);
   $('#hud').classList.toggle('tt', timeTrial);
   $('#hud').classList.toggle('timed', !!race.timed);
@@ -1529,7 +1573,7 @@ const fmt = (t) => { if (!isFinite(t) || t <= 0) return '-:--,---'; const m = Ma
 const fsec = (x, d = 1) => x.toFixed(d).replace('.', ',');
 
 let mm = null;
-function setupMinimap(track) {
+function setupMinimap(track, esF2 = false) {
   const cv = $('#minimap'), ctx = cv.getContext('2d');
   const W = cv.width, H = cv.height;
   let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
@@ -1544,9 +1588,14 @@ function setupMinimap(track) {
   b.strokeStyle = 'rgba(21,23,26,.9)'; b.lineWidth = 9; path(); b.stroke();
   b.strokeStyle = 'rgba(243,242,238,.9)'; b.lineWidth = 3.5; path(); b.stroke();
   const [sx, sy] = map(track.pts[0]); b.fillStyle = '#E10A1E'; b.fillRect(sx - 3, sy - 3, 6, 6);
-  // punto de detección de Overtake: raya naranja perpendicular al trazado
-  if (track.otDetect != null) {
-    const i = track.otDetect, a = track.pts[i], sd = track.side[i];
+  // F2: tramos con DRS en verde y una raya roja en cada detección. F1: la detección de Overtake
+  const dets = esF2 ? track.drsZonas.map(z => z.det) : track.otDetect != null ? [track.otDetect] : [];
+  if (esF2) for (const z of track.drsZonas) {
+    b.strokeStyle = '#3FD07A'; b.lineWidth = 3.5; b.beginPath();
+    for (let k = 0, n = (z.fin - z.ini + track.N) % track.N; k <= n; k++) { const [x, y] = map(track.pts[(z.ini + k) % track.N]); k ? b.lineTo(x, y) : b.moveTo(x, y); } b.stroke();
+  }
+  for (const i of dets) {
+    const a = track.pts[i], sd = track.side[i];
     const [x0, y0] = map({ x: a.x + sd.x * 14, z: a.z + sd.z * 14 }), [x1, y1] = map({ x: a.x - sd.x * 14, z: a.z - sd.z * 14 });
     const L = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / L * 7, uy = (y1 - y0) / L * 7, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     b.strokeStyle = '#E10A1E'; b.lineWidth = 3; b.lineCap = 'butt'; b.beginPath(); b.moveTo(cx - ux, cy - uy); b.lineTo(cx + ux, cy + uy); b.stroke();
@@ -1555,6 +1604,7 @@ function setupMinimap(track) {
 }
 function drawMinimap() {
   if (!mm || !race) return;
+  if ((mm.n = (mm.n | 0) + 1) & 1 && mm.n > 1) return;   // a mitad de ritmo: los puntos se mueven menos de un píxel por fotograma
   const { ctx, bg, map, W, H } = mm;
   ctx.clearRect(0, 0, W, H); ctx.drawImage(bg, 0, 0);
   for (const c of race.cars) {
@@ -1608,22 +1658,26 @@ function updateHUD(dt) {
   const energy = clamp(p.overtakeEnergy ?? 1, 0, 1);
   const active = !!p.overtakeActive, avail = !!p.overtakeAvailable && !active && r.phase === 'race';
   // instrumento abierto: velocidad, marcha, RPM reales, luces de cambio, Overtake, pedales y ayudas
+  const f2 = !!p.P.drs, ab = f2 ? clamp(p.aeroMode || 0, 0, 1) : 0;
   updateInstrument({
     kmh, gear: gearTxt, reverse: !!p.reversing, rpm: p.rpm || 4000, throttle: p.throttle || 0, brake: p.brake || 0,
-    energy, otActive: active, otAvail: avail && p.otArmed, tc: !!settings.tc, abs: !!settings.abs,
+    energy: f2 ? ab : energy, otActive: f2 ? !!p.drsOpen : active, otAvail: avail && p.otArmed, tc: !!settings.tc, abs: !!settings.abs,
     tcOn: !!(p.tcActive ?? (p.tcCut > .05)), absOn: !!p.absActive, otLocked: false, now: performance.now()
   });
+  esferaDRS(f2, p);
   instLayoutT -= dt; if (instLayoutT <= 0) { instLayoutT = .5; relayoutInstrument(); }
   updateFlags(r, dt);
   const drainPct = Math.round((p.overtakeDrainRate || 0) * 100);
 
   const ot = H('otBox');
-  const listo = avail && p.otArmed;
+  const listo = f2 ? !!p.drsListo && !p.drsOpen && !r.timed && !r.timeTrial : avail && p.otArmed;
   ot.classList.toggle('show', (active || listo) && r.phase === 'race');
   ot.classList.toggle('active', active); ot.classList.toggle('avail', listo);
-  if (active) { setTxt('otTitle', p.otArmed ? 'OVERTAKE ACTIVO' : 'BOOST ACTIVO'); setTxt('otSub', `Energía ${Math.round(energy * 100)}% · −${drainPct}%/s · doble toque para pausar`); }
-  else if (listo) { setTxt('otTitle', 'OVERTAKE DISPONIBLE'); setTxt('otSub', `${Math.round(energy * 100)}% · ${isTouch ? 'toca dos veces el acelerador' : 'pulsa dos veces el acelerador'}`); }
-  H('otBar').style.width = (energy * 100).toFixed(1) + '%';
+  if (f2) { if (listo) { setTxt('otTitle', 'DRS HABILITADO'); setTxt('otSub', 'Se abre solo en la recta'); } }
+  else if (active) { setTxt('otTitle', p.otArmed ? 'OVERTAKE ACTIVO' : 'BOOST ACTIVO'); setTxt('otSub', `Energía ${Math.round(energy * 100)}% · −${drainPct}%/s · ${isTouch ? 'toca OT' : 'Espacio'} para pausar`); }
+  else if (listo) { setTxt('otTitle', 'OVERTAKE DISPONIBLE'); setTxt('otSub', `${Math.round(energy * 100)}% · ${isTouch ? 'sube el pulgar a OT' : 'pulsa Espacio (mando: A)'}`); }
+  if (isTouch && !f2) { const b = H('tOt'); b.classList.toggle('listo', listo); b.classList.toggle('on', active); b.style.setProperty('--e', energy.toFixed(2)); setTxt('tOtSub', active ? 'pausar' : listo ? 'listo' : p.otNeutral ? 'no' : energy < .05 ? 'sin carga' : 'boost'); }
+  H('otBar').style.width = ((f2 ? 1 : energy) * 100).toFixed(1) + '%';
   r.otWasAvail = listo;
 
   // Rebufo contextual: distancia en metros e intensidad (solo visible cuando existe rebufo)
@@ -1690,7 +1744,7 @@ function updateTags() {
     list.sort((a, b) => a.d - b.d);
     for (let i = 0; i < list.length; i++) for (let j = 0; j < i; j++) {
       if (list[j].skip) continue;
-      if (Math.abs(list[i].x - list[j].x) * innerWidth < 150 && Math.abs(list[i].y - list[j].y) * innerHeight < 44) { list[i].skip = true; break; }
+      if (Math.abs(list[i].x - list[j].x) * tam.w < 150 && Math.abs(list[i].y - list[j].y) * tam.h < 44) { list[i].skip = true; break; }
     }
     for (let i = list.length - 1; i >= 0; i--) if (list[i].skip) list.splice(i, 1);
   }
@@ -1699,10 +1753,19 @@ function updateTags() {
     if (!t) { el.classList.remove('show'); continue; }
     const key = t.c.pos + t.c.team.abrev;
     if (el.dataset.k !== key) { el.dataset.k = key; el.innerHTML = `<b>${t.c.pos}</b>${t.c.team.abrev}`; el.style.setProperty('--tc', teamCol(t.c.team)); }
-    el.style.transform = `translate(${((t.x + 1) / 2 * innerWidth).toFixed(0)}px,${((1 - t.y) / 2 * innerHeight).toFixed(0)}px) translate(-50%,-100%)`;
+    el.style.transform = `translate(${((t.x + 1) / 2 * tam.w).toFixed(0)}px,${((1 - t.y) / 2 * tam.h).toFixed(0)}px) translate(-50%,-100%)`;
     el.style.opacity = clamp((70 - t.d) / 15, 0, 1).toFixed(2);
     el.classList.add('show');
   }
+}
+// F2: la misma esfera izquierda del instrumento (idéntica en dibujo) muestra el DRS en vez del Overtake: apertura del flap y estado
+function esferaDRS(f2, p) {
+  const st = document.getElementById('hudOtState'); if (!st) return;
+  const E = esferaDRS.e?.st === st ? esferaDRS.e : (esferaDRS.e = { st, lbl: [...st.ownerSVGElement.querySelectorAll('text')].find(t => t.textContent === 'OVERTAKE' || t.textContent === 'DRS') });
+  const lbl = f2 ? 'DRS' : 'OVERTAKE'; if (E.lbl && E.lbl.textContent !== lbl) E.lbl.textContent = lbl;
+  if (!f2) return;
+  const s = p.drsOpen ? 'ABIERTO' : p.drsListo ? 'HABILITADO' : 'CERRADO', c = p.drsOpen ? '#E85B32' : p.drsListo ? '#F3F2EE' : '#899096';
+  if (st.textContent !== s) st.textContent = s; if (st.getAttribute('fill') !== c) st.setAttribute('fill', c);
 }
 // banderas de pista: se recalculan 4 veces por segundo a partir del estado real de la carrera
 function updateFlags(r, dt) {
@@ -1756,7 +1819,7 @@ const updateCamera = (dt) => camRig.update(dt);
 // ---------------- efectos por coche ----------------
 const _r = new THREE.Vector3(), _p = new THREE.Vector3(), _vel = new THREE.Vector3();
 function carFX(c, dt) {
-  const p = c.phys, fx = race.fx;
+  const p = c.phys, fx = race.fx, eje = c.model?.wheels, zd = eje?.[0]?.steer.position.z ?? 1.8, zt = eje?.[2]?.steer.position.z ?? -1.8;      // el F2 tiene otra batalla
   const fw = p.forwardVec(_v);
   const right = _r.set(-fw.z, 0, fw.x);
   const distCam = camera.position.distanceTo(p.pos);
@@ -1765,7 +1828,7 @@ function carFX(c, dt) {
   if (smokeAmt > .05 && p.v > 3) {
     for (const sx of [-1, 1]) {
       if (Math.random() > smokeAmt * 1.2) continue;
-      _p.copy(p.pos).addScaledVector(fw, -1.85).addScaledVector(right, sx * .8); _p.y += .25;
+      _p.copy(p.pos).addScaledVector(fw, zt - .05).addScaledVector(right, sx * .8); _p.y += .25;
       fx.smoke.emit(_p, _vel.set((Math.random() - .5) * 2, .6 + Math.random(), (Math.random() - .5) * 2).addScaledVector(fw, p.v * .25),
         { color: race.def.hora === 'noche' ? [.32, .32, .35] : [.62, .62, .64], alpha: .18 * Math.min(1, smokeAmt) * (c.isPlayer ? clamp((distCam - 2) / 10, .15, 1) * (p.v < 15 ? .45 : 1) : clamp(distCam / 25, .35, 1)), size: .8, grow: 3.2, life: 1.6 + Math.random(), drag: 1.2, grav: -.4 });
     }
@@ -1773,7 +1836,7 @@ function carFX(c, dt) {
   // humo y marcas delanteras en bloqueo real de frenada
   if (p.lockF > .25 && p.v > 10 && p.surface !== 'hierba' && p.surface !== 'grava') {
     for (const sx of [-1, 1]) {
-      _p.copy(p.pos).addScaledVector(fw, 1.8).addScaledVector(right, sx * .8);
+      _p.copy(p.pos).addScaledVector(fw, zd).addScaledVector(right, sx * .8);
       race.skids.add(c.grid * 4 + 2 + (sx > 0 ? 1 : 0), _p, right, Math.min(1, p.lockF));
       if (Math.random() < p.lockF * .8) {
         _p.y += .22;
@@ -1784,13 +1847,13 @@ function carFX(c, dt) {
   } else { race.skids.cut(c.grid * 4 + 2); race.skids.cut(c.grid * 4 + 3); }
   if ((p.slip > .5 || p.wheelSpin > .4 || p.driftIntensity > .35) && p.surface !== 'hierba' && p.surface !== 'grava' && p.surface !== 'arena') {
     for (const sx of [-1, 1]) {
-      _p.copy(p.pos).addScaledVector(fw, -1.85).addScaledVector(right, sx * .79);
+      _p.copy(p.pos).addScaledVector(fw, zt - .05).addScaledVector(right, sx * .79);
       race.skids.add(c.grid * 4 + (sx > 0 ? 1 : 0), _p, right, Math.min(1, Math.max(p.slip, p.driftIntensity * .85)));
     }
   } else { race.skids.cut(c.grid * 4); race.skids.cut(c.grid * 4 + 1); }
   if ((p.surface === 'hierba' || p.surface === 'grava' || p.surface === 'arena') && p.v > 8) {
     for (let k = 0; k < 2; k++) {
-      _p.copy(p.pos).addScaledVector(fw, -1.8).addScaledVector(right, (Math.random() - .5) * 1.8); _p.y += .2;
+      _p.copy(p.pos).addScaledVector(fw, zt).addScaledVector(right, (Math.random() - .5) * 1.8); _p.y += .2;
       const sand = p.surface === 'arena' || p.surface === 'grava';
       fx.dust.emit(_p, _vel.set((Math.random() - .5) * 3, 1 + Math.random() * 2, (Math.random() - .5) * 3).addScaledVector(fw, p.v * .3),
         { color: sand ? [.82, .72, .56] : [.45, .4, .28], alpha: .5, size: 1, grow: 3, life: 1.4, drag: 1.4, grav: .5 });
@@ -1802,6 +1865,7 @@ function carFX(c, dt) {
     fx.dust.emit(_p, _vel.set((Math.random() - .5) * 2, .5 + Math.random(), (Math.random() - .5) * 2).addScaledVector(fw, p.v * .35),
       { color: [.92, .74, .54], alpha: .09 * Math.min(1, p.v / 80), size: 1.2, grow: 4, life: 1.4 + Math.random() * .6, drag: 1.2, grav: -.1 });
   }
+  condensacion(fx, p, camera.position, dt, race.weather);     // vapor en las puntas del alerón (aeroCircuito.js)
   if (p.v > 60 && (p.onKerb || Math.random() < .015 * (p.v / 90))) {
     for (let k = 0; k < (p.onKerb ? 3 : 4); k++) {
       _p.copy(p.pos).addScaledVector(fw, -.8 - Math.random() * 1.2).addScaledVector(right, (Math.random() - .5) * 1.2); _p.y += .04;
@@ -1886,7 +1950,7 @@ function raceUpdate(dt) {
   const atras = !!r.reb?.avanzar(dt); if (!atras) { document.body.classList.remove('rebobinando'); r.reb?.guardar(Math.min(dt, .05)); } avisoRebobinar(r);
   if (atras) acc = 0; else acc += Math.min(dt, .05);
   let physCars = r.cars.filter(c => !c.garage).map(c => c.phys);
-  let otPending = !!inp.overtake;
+  let otPending = !!inp.overtake && !p.P.drs;
   // si lo pide y no puede, se le dice por qué (antes no pasaba nada y parecía roto)
   if (otPending && r.phase === 'race' && !p.overtakeActive && !p.overtakeAvailable && !r.timed && !r.timeTrial && !r.player.ai && performance.now() - (r.otWhyT || 0) > 4000 && r.time > 6) {
     r.otWhyT = performance.now();
@@ -1937,8 +2001,12 @@ function raceUpdate(dt) {
       } else if (e.type === 'adelantamientoModo') {
         if (c.isPlayer) { audio.overtakeOn(); r.stats.otUses = (r.stats.otUses || 0) + 1; }
       } else if (e.type === 'otHabilitado' && r.phase === 'race') {
-        if (c.isPlayer) toast('Overtake habilitado', `A ${fsec(e.gap, 1)} s en la detección · doble toque para usarlo`, '#E10A1E');
+        if (c.isPlayer) toast('Overtake habilitado', `A ${fsec(e.gap, 1)} s en la detección · ${isTouch ? 'sube el pulgar a OT' : 'pulsa Espacio'}`, '#E10A1E');
         else if (r.sorted[r.player.pos] === c) toast(`${c.team.abrev} tiene Overtake`, 'Te sigue a menos de 1 s · defiende la recta', '#899096');
+      } else if (e.type === 'drsAbre') {
+        if (c.isPlayer) { audio.whoosh?.(); r.stats.otUses = (r.stats.otUses || 0) + 1; }
+      } else if (e.type === 'drsHabilitado' && r.phase === 'race') {
+        if (!c.isPlayer && r.sorted[r.player.pos] === c && r.time - (r.drsAvisoT ?? -99) > 25) { r.drsAvisoT = r.time; toast(`${c.team.abrev} tiene DRS`, 'Te sigue a menos de 1 s · defiende la recta', '#899096'); }
       } else if (e.type === 'otPerdido' && c.isPlayer && r.phase === 'race') {
         toast('Sin Overtake', 'A más de 1 s en la detección · te queda el Boost', '#899096');
       } else if (e.type === 'otAgotado' && c.isPlayer && r.phase === 'race') {
@@ -2025,7 +2093,7 @@ function raceUpdate(dt) {
   fu.time.value = t;
   const chase = r.cam <= 1 && r.phase === 'race';
   fu.speed.value = settings.blur && r.phase === 'race' ? clamp((p.v - 55) / 50, 0, 1) * (chase ? 1 : .5) : 0;
-  fu.boost.value += ((p.overtakeActive && settings.blur && r.phase === 'race' ? 1 : 0) - fu.boost.value) * Math.min(1, dt * 4);
+  fu.boost.value += (((p.overtakeActive || p.drsOpen) && settings.blur && r.phase === 'race' ? 1 : 0) - fu.boost.value) * Math.min(1, dt * 4);
   fu.hit.value = Math.max(0, fu.hit.value - dt * 2);
   r.flash = Math.max(0, r.flash - dt * 1.6); fu.flash.value = r.flash * r.flash * .6;
   // audio
@@ -2056,8 +2124,9 @@ function finishPlayer(dnf = false) {
   r.phase = 'finish'; r.phaseT = 0; r.tv = null;
   r.player.ai = new AIDriver(p, .8, 0);
   const pos = r.player.pos;
-  if (!(dnf && r.abandon)) centerMsg(pos === 1 ? '¡Victoria!' : `P${pos}`, pos <= 3 ? '¡Al podio!' : 'Bandera a cuadros', 3500);
-  if (!dnf && !r.timed && !r.timeTrial) tv.finish(pos);
+  if (r.player.dsq) centerMsg('Descalificado', 'Norma de neumáticos y parada', 3500);
+  else if (!(dnf && r.abandon)) centerMsg(pos === 1 ? '¡Victoria!' : `P${pos}`, pos <= 3 ? '¡Al podio!' : 'Bandera a cuadros', 3500);
+  if (!dnf && !r.player.dsq && !r.timed && !r.timeTrial) tv.finish(pos);
   $('#hud').classList.add('cinematic');
   $('#tvTag').classList.add('show');
   $('#prompt').classList.remove('show');
@@ -2110,15 +2179,15 @@ function showResults() {
   if (!r.player.ai) r.player.ai = new AIDriver(r.player.phys, .8, 0);
   // clasificación oficial: tiempo de carrera + penalizaciones por límites de pista
   const total = (c) => c.phys.finishTime + (c.phys.penalty || 0);
-  const sorted = [...r.cars].sort((a, b) => (a.dnf - b.dnf) || total(a) - total(b));
+  const sorted = [...r.cars].sort((a, b) => (a.dnf - b.dnf) || (!!a.dsq - !!b.dsq) || total(a) - total(b));
   const lead = total(sorted[0]);
   const fastest = Math.min(...r.cars.map(c => c.phys.bestLap));
-  if (!r.timeTrial && !r.timed && !r.abandon) startPodium(r, sorted.filter(c => !c.dnf));
+  if (!r.timeTrial && !r.timed && !r.abandon) startPodium(r, sorted.filter(c => !c.dnf && !c.dsq));
   const tb = $('#resTable tbody');
   tb.innerHTML = sorted.map((c, i) => {
     const fl = c.phys.bestLap === fastest && isFinite(fastest);
     const pen = c.phys.penalty || 0;
-    const tt = c.dnf ? 'Abandono' : i === 0 ? fmt(total(c)) : '+' + fsec(total(c) - lead, 3);
+    const tt = c.dnf ? 'Abandono' : c.dsq ? 'Descalificado' : i === 0 ? fmt(total(c)) : '+' + fsec(total(c) - lead, 3);
     return `<tr class="${c.isPlayer ? 'me' : ''}" style="animation-delay:${i * 35}ms"><td class="ps">${i + 1}</td><td class="dr"><span class="sw" style="background:${teamCol(c.team)}"></span>${c.team.piloto}</td><td class="hm tm">${c.team.nombre}</td><td class="t">${tt}</td><td class="pen ${pen ? 'on' : ''}">${pen ? '+' + fsec(pen, pen % 1 ? 1 : 0) + ' s' : '—'}</td><td class="hm ${fl ? 'fl' : ''}">${fmt(c.phys.bestLap)}</td></tr>`;
   }).join('');
   if (r.timeTrial) { showTimeTrialResults(r); return; }
@@ -2141,7 +2210,7 @@ function showResults() {
     [r.stats.top + ' km/h', 'Velocidad punta'],
     [r.stats.overtakes, 'Adelantamientos'],
     [(p.trackLimits || 0) + (p.penalty ? ` · +${fsec(p.penalty, p.penalty % 1 ? 1 : 0)} s` : ''), 'Límites de pista'],
-    [`${r.stats.otUses || 0}`, 'Usos de Overtake']
+    [`${r.stats.otUses || 0}`, r.player.phys.P.drs ? 'Usos de DRS' : 'Usos de Overtake']
   ].map(([v, n, hl]) => `<div class="${hl ? 'hl' : ''}"><span>${n}</span><b>${v}</b></div>`).join('');
   career.races++; if (myPos === 1) career.wins++; if (myPos <= 3) career.podiums++;
   if (rec) career.best[r.def.id] = best;
@@ -2357,18 +2426,18 @@ function showEventRaceResults(r, sorted, fastest) {
   }
   const p = r.player;
   const result = {
-    type: 'race', order: sorted.map(c => c.driverId), dnf: r.cars.filter(c => c.dnf).map(c => c.driverId), fastest: fl ? fl.driverId : null,
+    type: 'race', order: sorted.map(c => c.driverId), dnf: r.cars.filter(c => c.dnf).map(c => c.driverId), dsq: r.cars.filter(c => c.dsq && !c.dnf).map(c => c.driverId), fastest: fl ? fl.driverId : null,
     penalties: pen, warnings: warn, times,
-    player: { pos: sorted.indexOf(p) + 1, grid: p.grid + 1, dnf: !!p.dnf, warnings: warn[p.driverId] || 0, penaltySec: pen[p.driverId] || 0, best: p.phys.bestLap, lapCv: lapCv(p.phys.lapTimes.filter((_, i) => p.phys.lapValid[i])), wallHits: r.stats.hits, overtakes: r.stats.overtakes }
+    player: { pos: sorted.indexOf(p) + 1, grid: p.grid + 1, dnf: !!p.dnf, dsq: !!p.dsq && !p.dnf, warnings: warn[p.driverId] || 0, penaltySec: pen[p.driverId] || 0, best: p.phys.bestLap, lapCv: lapCv(p.phys.lapTimes.filter((_, i) => p.phys.lapValid[i])), wallHits: r.stats.hits, overtakes: r.stats.overtakes }
   };
   const out = r.event.onDone ? r.event.onDone(result) : null;
   r.eventOut = out;
   const myPos = result.player.pos;
   $('#resTable thead').innerHTML = `<tr><th>Pos.</th><th>Piloto</th><th class="hm">Escudería</th><th>Tiempo</th><th>Pen.</th><th class="hm">${out?.points ? 'Pts.' : 'V. rápida'}</th></tr>`;
   if (out?.points) [...$('#resTable tbody').rows].forEach((tr, i) => { const td = tr.lastElementChild; const pts = out.points[sorted[i].driverId] || 0; td.textContent = pts ? '+' + pts : '—'; td.classList.toggle('fl', sorted[i].driverId === result.fastest); });
-  $('#resPos').textContent = result.player.dnf ? 'DNF' : 'P' + myPos;
-  $('#resPos').parentElement.classList.toggle('podium', !result.player.dnf && myPos <= 3);
-  $('#resPosTxt').textContent = out?.posText || (result.player.dnf ? 'Abandono' : myPos === 1 ? 'Victoria' : myPos <= 3 ? 'Podio' : 'Posición final');
+  $('#resPos').textContent = result.player.dnf ? 'DNF' : result.player.dsq ? 'DSQ' : 'P' + myPos;
+  $('#resPos').parentElement.classList.toggle('podium', !result.player.dnf && !result.player.dsq && myPos <= 3);
+  $('#resPosTxt').textContent = result.player.dsq ? 'Descalificado' : out?.posText || (result.player.dnf ? 'Abandono' : myPos === 1 ? 'Victoria' : myPos <= 3 ? 'Podio' : 'Posición final');
   $('#resTitle').firstChild.textContent = out?.title || r.event.sessionLabel;
   $('#resSub').textContent = out?.sub || `${r.def.nombre} · ${lapsTxt(r.laps)}`;
   $('#resStats').innerHTML = (out?.stats || [
@@ -2430,10 +2499,10 @@ function updateDynRes(dt) {
   dyn.t += sampleDt;
   // ni con la resolución al mínimo llega a 34 cuadros: aligera en el acto y, al terminar, baja un nivel de calidad
   if (settings.autoQ && dyn.scale <= (qProfile().dynMin || .6) + .01) { dyn.lento = dyn.ema > 29 ? (dyn.lento || 0) + sampleDt : Math.max(0, (dyn.lento || 0) - sampleDt * .5); if (dyn.lento > 7 && !dyn.alivio) { dyn.alivio = true; post.final.uniforms.bloomK.value = 0; } }
-  if (dyn.t < 1.5) return;          // como mucho un cambio cada 1,5 s (realoca los buffers)
+  if (dyn.t < (post?.direct ? 1.5 : .6)) return;   // sin posprocesado cambiar de tamaño sigue costando: más espaciado
   let ns = dyn.scale;
   const dynMin = (qProfile().dynMin || .6) * (dyn.alivio ? .8 : 1);
-  if (dyn.ema > 18.5 && dyn.scale > dynMin) ns = Math.max(dynMin, dyn.scale - .1);
+  if (dyn.ema > 18.5 && dyn.scale > dynMin) ns = Math.max(dynMin, dyn.scale - (dyn.ema > 22 ? .12 : .06));
   // a 60 Hz un cuadro nunca baja de 16,7 ms: «va sobrado» es ir clavado a ese ritmo
   else if (dyn.ema < 17.3 && dyn.scale < 1 && dyn.t > (dyn.hold || 1.5)) ns = Math.min(1, dyn.scale + .05);
   // cambiar de resolución cuesta un tirón: tras bajar espera un rato antes de volver a probar, y más si al subir no aguantó

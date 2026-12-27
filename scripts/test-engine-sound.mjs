@@ -73,7 +73,9 @@ for (const kind of ['metal', 'hormigon', 'neumaticos', 'tecpro']) {
 { const w = await render('lluvia_y_bloqueo', 3, `return { car: { rpm: 7000, throttle: .3, v: 60, water: t < 1.5 ? .7 : 0, lockF: t > 2 ? .9 : 0 } }`);
   const hf = (t0, t1) => { let e = 0; for (let i = (t0 * SR | 0) + 2; i < t1 * SR; i++) e += (w.m[i] - 2 * w.m[i - 1] + w.m[i - 2]) ** 2; return 10 * Math.log10(e / ((t1 - t0) * SR) + 1e-12); };
   ok('Agua: siseo agudo audible en las medidas', hf(.6, 1.4) > hf(1.75, 2) + 1.5, { mojado: +hf(.6, 1.4).toFixed(1), seco: +hf(1.75, 2).toFixed(1) });
-  ok('Rueda bloqueada: chirrido presente', rms(w.m, 2.3, 2.9) > rms(w.m, 1.75, 2) - 6 && lvl(w.m, 1012, 2.3, 2.9) > lvl(w.m, 1012, 1.72, 2) + 3, { con: +lvl(w.m, 1012, 2.3, 2.9).toFixed(1), sin: +lvl(w.m, 1012, 1.72, 2).toFixed(1) }); }
+  // media de la banda del chirrido (el ruido en una sola frecuencia cambia ±5 dB de una pasada a otra)
+  const banda = (a, b) => { let e = 0, n = 0; for (let f = 880; f <= 1160; f += 7) { e += 10 ** (lvl(w.m, f, a, b) / 10); n++; } return 10 * Math.log10(e / n); }, con = banda(2.3, 2.9), sin = banda(1.72, 2);
+  ok('Rueda bloqueada: chirrido presente', rms(w.m, 2.3, 2.9) > rms(w.m, 1.75, 2) - 6 && con > sin + 3, { con: +con.toFixed(1), sin: +sin.toFixed(1) }); }
 ok('Sin errores de página', !errs.length, errs.slice(0, 3));
 console.log(`\nMotor y efectos: ${pass} OK, ${fail} fallos`);
 await browser.close(); server.close(); process.exit(fail ? 1 : 0);

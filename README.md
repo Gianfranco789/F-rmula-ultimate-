@@ -7,7 +7,7 @@ Juego de carreras de monoplazas en 3D para el navegador, en español. Está hech
 ## Qué incluye
 
 - 12 circuitos: Monza, Montecarlo, Silverstone, Spa-Francorchamps, Suzuka, Interlagos, Marina Bay, Sakhir, Albert Park, Montreal, Zandvoort y Yas Marina.
-- Categorías F1 y F2, con 11 equipos cada una.
+- Categorías F1 y F2, con 11 equipos cada una. La F2 es monomarca: el mismo coche para todos, DRS automático y reglas propias de reglajes, neumáticos y paradas.
 - Carrera rápida, clasificación, campeonato y modo historia.
 - Garaje para cambiar colores, diseño y mejoras del coche.
 - Rebobinar unos 6 segundos, 3 veces por carrera (tecla Z o botón en pantalla).
@@ -56,7 +56,7 @@ Las tipografías se cargan de Google Fonts. Sin internet, el juego usa las del s
 | Acelerar | W o ↑ | RT |
 | Frenar; parado, marcha atrás | S o ↓ | LT |
 | Girar | A y D o ← y → | Stick izquierdo |
-| Overtake / Boost | Doble toque de W | Doble toque de RT |
+| Overtake (solo F1) | Espacio, E o doble toque de W | A o doble toque de RT |
 | Cambiar cámara | C | Y |
 | Mirar atrás | B (mantener) | — |
 | Pedir parada en boxes | P | — |
@@ -65,7 +65,7 @@ Las tipografías se cargan de Google Fonts. Sin internet, el juego usa las del s
 | Columna de la torre | T | — |
 | Pausa | Esc | Start |
 
-En pantalla táctil, el pulgar izquierdo gira con los botones ◀ ▶ y el derecho acelera o frena (en Ajustes se puede cambiar a girar deslizando). La pantalla **Controles** del juego trae el detalle.
+En pantalla táctil, el pulgar izquierdo gira con los botones ◀ ▶ y el derecho acelera o frena (en Ajustes se puede cambiar a girar deslizando). En F1, el Overtake se activa deslizando el pulgar hacia arriba desde el acelerador o con el botón OT, sin dejar de acelerar. En F2 el DRS se abre solo en las zonas permitidas. La pantalla **Controles** del juego trae el detalle.
 
 ## Empaquetar
 

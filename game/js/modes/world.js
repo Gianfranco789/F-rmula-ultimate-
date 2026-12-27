@@ -12,50 +12,51 @@ const LAST = ['Vidal', 'Correa', 'Brandt', 'Halloran', 'Okada', 'Visser', 'Lemai
 // títulos y alineación titular de la ronda 1 verificados; los títulos son los del FIA F2 (2017–2025), antes de que
 // arranque la temporada 2026 del juego. Colores: aproximación de la librea. Sin logotipos oficiales (ver crest.js).
 //  nivel: 1–5 (fuerza estructural e historial) · proyeccion: perfil deportivo · negocio: perfil negociador
-//  potencia / aero / manejo: valoraciones de juego estimadas según el orden competitivo de 2025–2026.
+//  potencia / aero / manejo: iguales para todos (F2_COCHE), porque la F2 es monomarca y el coche no se puede modificar.
+//  trabajo: puesta a punto, estrategia y boxes; valoración de juego estimada según el orden competitivo de 2025–2026.
 const P = (nombre, apellido, abrev, num, nat, nac, r) => ({ nombre, apellido, abrev, num, nat, nac, r });
 export const F2_TEAMS = [
-  { id: 'f2-invicta', nombre: 'Invicta Racing', codigo: 'INV', c1: '#f7ee1e', c2: '#131316', c3: '#f3f3f0', potencia: 86, aero: 87, manejo: 86,
+  { id: 'f2-invicta', nombre: 'Invicta Racing', codigo: 'INV', c1: '#f7ee1e', c2: '#131316', c3: '#f3f3f0', potencia: 86, aero: 86, manejo: 86, trabajo: 86,
     nivel: 5, fundado: 2024, sede: 'Attleborough, Reino Unido', titulosEquipos: 2, titulosPilotos: 2, proyeccion: 'Doble campeón de equipos vigente', negocio: 'elite',
     historia: 'Propiedad de Invicta Watch Group, empezó a competir en 2024 absorbiendo el equipo de F2 de Virtuosi Racing. Campeón de equipos en 2024 y 2025, y de pilotos con Gabriel Bortoleto (2024) y Leonardo Fornaroli (2025).',
     pilotos: [P('Rafael', 'Câmara', 'CAM', 1, 'Brasil', 2005, 74), P('Joshua', 'Dürksen', 'DUR', 2, 'Paraguay', 2003, 70)] },
-  { id: 'f2-hitech', nombre: 'Hitech', codigo: 'HIT', c1: '#b9bfd6', c2: '#121317', c3: '#f1f2f4', potencia: 84, aero: 85, manejo: 84,
+  { id: 'f2-hitech', nombre: 'Hitech', codigo: 'HIT', c1: '#b9bfd6', c2: '#121317', c3: '#f1f2f4', potencia: 86, aero: 86, manejo: 86, trabajo: 84,
     nivel: 3, fundado: 2002, sede: 'Silverstone, Reino Unido', titulosEquipos: 0, titulosPilotos: 0, proyeccion: 'Busca su primer título en F2', negocio: 'ambicioso',
     historia: 'Fundado en 2002 por Dennis Rushen y David Hayle, con sede en Silverstone. Debutó en F2 en 2020 y terminó cuarto en el campeonato de equipos en su primer año.',
     pilotos: [P('Ritomo', 'Miyata', 'MIY', 3, 'Japón', 1999, 70), P('Colton', 'Herta', 'HER', 4, 'EE. UU.', 2000, 74)] },
-  { id: 'f2-campos', nombre: 'Campos Racing', codigo: 'CAM', c1: '#e3e9f3', c2: '#d31919', c3: '#f5b00c', potencia: 87, aero: 87, manejo: 87,
+  { id: 'f2-campos', nombre: 'Campos Racing', codigo: 'CAM', c1: '#e3e9f3', c2: '#d31919', c3: '#f5b00c', potencia: 86, aero: 86, manejo: 86, trabajo: 87,
     nivel: 4, fundado: 1997, sede: 'Alzira, España', titulosEquipos: 0, titulosPilotos: 0, proyeccion: 'Aspirante en alza', negocio: 'ambicioso',
     historia: 'Fundado en 1997 en Alzira (Valencia) por el expiloto de Fórmula 1 Adrián Campos; hoy lo dirige Adrián Campos Jr.',
     pilotos: [P('Noel', 'León', 'LEO', 5, 'México', 2004, 70), P('Nikola', 'Tsolov', 'TSO', 6, 'Bulgaria', 2006, 73)] },
-  { id: 'f2-dams', nombre: 'DAMS Lucas Oil', codigo: 'DAM', c1: '#0e1850', c2: '#56b0f7', c3: '#eef3f8', potencia: 85, aero: 85, manejo: 86,
+  { id: 'f2-dams', nombre: 'DAMS Lucas Oil', codigo: 'DAM', c1: '#0e1850', c2: '#56b0f7', c3: '#eef3f8', potencia: 86, aero: 86, manejo: 86, trabajo: 85,
     nivel: 3, fundado: 1988, sede: 'Ruaudin, Francia', titulosEquipos: 1, titulosPilotos: 0, proyeccion: 'Campeón de equipos en 2019', negocio: 'equilibrado',
     historia: 'Fundado en 1988 por Jean-Paul Driot y René Arnoux, con sede en Ruaudin (Francia). Ha sido campeón de equipos en GP2 y en F2 (2019).',
     pilotos: [P('Dino', 'Beganovic', 'BEG', 7, 'Suecia', 2004, 69), P('Roman', 'Bilinski', 'BIL', 8, 'Polonia', 2004, 67)] },
-  { id: 'f2-mp', nombre: 'MP Motorsport', codigo: 'MP', c1: '#fc6214', c2: '#131417', c3: '#f1f2f3', potencia: 86, aero: 86, manejo: 86,
+  { id: 'f2-mp', nombre: 'MP Motorsport', codigo: 'MP', c1: '#fc6214', c2: '#131417', c3: '#f1f2f3', potencia: 86, aero: 86, manejo: 86, trabajo: 86,
     nivel: 4, fundado: 1995, sede: 'Westmaas, Países Bajos', titulosEquipos: 1, titulosPilotos: 1, proyeccion: 'Doblete de títulos en 2022', negocio: 'equilibrado',
     historia: 'Fundado en 1995 en Westmaas (Países Bajos). En 2022 ganó el título de pilotos con Felipe Drugovich y el de equipos de F2.',
     pilotos: [P('Gabriele', 'Minì', 'MIN', 9, 'Italia', 2005, 71), P('Oliver', 'Goethe', 'GOE', 10, 'Alemania', 2004, 67)] },
-  { id: 'f2-prema', nombre: 'Prema Racing', codigo: 'PRE', c1: '#e01016', c2: '#f3f5f7', c3: '#128a2c', potencia: 84, aero: 84, manejo: 83,
+  { id: 'f2-prema', nombre: 'Prema Racing', codigo: 'PRE', c1: '#e01016', c2: '#f3f5f7', c3: '#128a2c', potencia: 86, aero: 86, manejo: 86, trabajo: 84,
     nivel: 5, fundado: 1983, sede: 'Grisignano di Zocco, Italia', titulosEquipos: 2, titulosPilotos: 3, proyeccion: 'Tres títulos de pilotos en F2', negocio: 'elite',
     historia: 'Fundado en 1983 en Grisignano di Zocco (Véneto). En F2 ganó los títulos de pilotos con Charles Leclerc (2017), Mick Schumacher (2020) y Oscar Piastri (2021), y el de equipos en 2020 y 2021.',
     pilotos: [P('Sebastián', 'Montoya', 'MON', 11, 'Colombia', 2005, 68), P('Mari', 'Boya', 'BOY', 12, 'España', 2004, 67)] },
-  { id: 'f2-rodin', nombre: 'Rodin Motorsport', codigo: 'ROD', c1: '#101114', c2: '#e6ecf0', c3: '#8a9097', potencia: 87, aero: 86, manejo: 87,
+  { id: 'f2-rodin', nombre: 'Rodin Motorsport', codigo: 'ROD', c1: '#101114', c2: '#e6ecf0', c3: '#8a9097', potencia: 86, aero: 86, manejo: 86, trabajo: 87,
     nivel: 4, fundado: 2024, sede: 'Farnham, Reino Unido', titulosEquipos: 0, titulosPilotos: 0, proyeccion: 'Proyecto nuevo sobre la base de Carlin', negocio: 'ambicioso',
     historia: 'Nació en 2024 de la estructura del antiguo equipo Carlin, después de que el fabricante neozelandés Rodin Cars se convirtiera en su accionista mayoritario en 2023. Sede en Farnham (Inglaterra).',
     pilotos: [P('Martinius', 'Stenshorne', 'STE', 14, 'Noruega', 2006, 70), P('Alex', 'Dunne', 'DUN', 15, 'Irlanda', 2005, 74)] },
-  { id: 'f2-art', nombre: 'ART Grand Prix', codigo: 'ART', c1: '#15171c', c2: '#ee1519', c3: '#f1f2f3', potencia: 85, aero: 86, manejo: 85,
+  { id: 'f2-art', nombre: 'ART Grand Prix', codigo: 'ART', c1: '#15171c', c2: '#ee1519', c3: '#f1f2f3', potencia: 86, aero: 86, manejo: 86, trabajo: 85,
     nivel: 5, fundado: 1996, sede: 'Saint-Pierre-du-Perray, Francia', titulosEquipos: 1, titulosPilotos: 3, proyeccion: 'Cantera histórica de campeones', negocio: 'elite',
     historia: 'Fundado en 1996 (como ASM) por Frédéric Vasseur y Nicolas Todt. Ganó los títulos de GP2 con Nico Rosberg (2005) y Lewis Hamilton (2006), y los de F2 con George Russell (2018), Nyck de Vries (2019) y Théo Pourchaire (2023), además del de equipos de 2023.',
     pilotos: [P('Kush', 'Maini', 'MAI', 16, 'India', 2000, 68), P('Tasanapol', 'Inthraphuvasak', 'INT', 17, 'Tailandia', 2005, 66)] },
-  { id: 'f2-aix', nombre: 'AIX Racing', codigo: 'AIX', c1: '#49c32f', c2: '#111216', c3: '#f0f2f3', potencia: 83, aero: 83, manejo: 83,
+  { id: 'f2-aix', nombre: 'AIX Racing', codigo: 'AIX', c1: '#49c32f', c2: '#111216', c3: '#f0f2f3', potencia: 86, aero: 86, manejo: 86, trabajo: 83,
     nivel: 2, fundado: 2024, sede: 'Andernach, Alemania', titulosEquipos: 0, titulosPilotos: 0, proyeccion: 'Equipo joven, desde 2024', negocio: 'cantera',
     historia: 'Equipo de capital emiratí con base en Andernach (Alemania), creado en 2024 a partir de PHM Racing. Su primera victoria en F2 llegó en 2024 con Taylor Barnard en una carrera al sprint.',
     pilotos: [P('Emerson', 'Fittipaldi Jr.', 'FIT', 20, 'Brasil', 2007, 64), P('Cian', 'Shields', 'SHI', 21, 'Reino Unido', 2005, 61)] },
-  { id: 'f2-var', nombre: 'Van Amersfoort Racing', codigo: 'VAR', c1: '#14161a', c2: '#f4590e', c3: '#a9aeb6', potencia: 84, aero: 83, manejo: 84,
+  { id: 'f2-var', nombre: 'Van Amersfoort Racing', codigo: 'VAR', c1: '#14161a', c2: '#f4590e', c3: '#a9aeb6', potencia: 86, aero: 86, manejo: 86, trabajo: 84,
     nivel: 2, fundado: 1975, sede: 'Zeewolde, Países Bajos', titulosEquipos: 0, titulosPilotos: 0, proyeccion: 'Escuela de formación', negocio: 'cantera',
     historia: 'Fundado en 1975 por Frits van Amersfoort en Zeewolde (Países Bajos). Escuela clásica de categorías de formación: por su equipo de F3 europea pasó Max Verstappen en 2014.',
     pilotos: [P('Nico', 'Varrone', 'VAR', 22, 'Argentina', 2000, 65), P('Rafael', 'Villagómez', 'VIL', 23, 'México', 2001, 65)] },
-  { id: 'f2-trident', nombre: 'Trident', codigo: 'TRI', c1: '#12128f', c2: '#ee2530', c3: '#f1f4f4', potencia: 85, aero: 84, manejo: 84,
+  { id: 'f2-trident', nombre: 'Trident', codigo: 'TRI', c1: '#12128f', c2: '#ee2530', c3: '#f1f4f4', potencia: 86, aero: 86, manejo: 86, trabajo: 84,
     nivel: 2, fundado: 2006, sede: 'Milán, Italia', titulosEquipos: 0, titulosPilotos: 0, proyeccion: 'Busca su primer título en F2', negocio: 'cantera',
     historia: 'Fundado en 2006 por Maurizio Salvadori, con sede en Milán. Aún sin títulos en F2; ganó el campeonato de equipos de FIA F3 en 2021.',
     pilotos: [P('Laurens', 'van Hoepen', 'VHO', 24, 'Países Bajos', 2005, 67), P('John', 'Bennett', 'BEN', 25, 'Reino Unido', 2003, 64)] }
@@ -88,7 +89,8 @@ const round = (v, d = 0) => { const k = 10 ** d; return Math.round(v * k) / k; }
 const avg = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
 
 export const ability = (d) => (d.attrs.quali * .25 + d.attrs.race * .35 + d.attrs.tyre * .15 + d.attrs.control * .15 + d.attrs.exp * .10);
-export const carRating = (t) => (t.potencia + t.aero + t.manejo) / 3;
+// fuerza del equipo: en F1, el coche; en F2 (coche idéntico), lo bien que trabaja
+export const carRating = (t) => t.trabajo ?? (t.potencia + t.aero + t.manejo) / 3;
 
 // ---------- creación ----------
 function mkDriver(w, { cat, age, lo, hi, potLo, potHi, nombre, apellido, abrev, num, nat }) {

@@ -4,9 +4,12 @@
 import * as THREE from 'three';
 
 export const PROBE_LAYER = 4;
-export function createEnvProbe({ scene, track, env, lamps, quality, night }) {
+export function createEnvProbe({ scene, track, env, lamps, quality, night, quieta = false }) {
   if (quality !== 'alta' && quality !== 'ultra' || !track.updateWorld) return null;
-  const S = quality === 'ultra' ? 256 : 128, every = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches ? 110 : quality === 'ultra' ? 30 : 45, rt = new THREE.WebGLCubeRenderTarget(S, { type: THREE.HalfFloatType, generateMipmaps: false }), cc = new THREE.CubeCamera(.3, 9000, rt), out = [null, null];
+  // 256: el mismo tamaño que el ambiente de cielo; con otro, todos los materiales de los coches se recompilaban al salir a pista.
+  // Teléfonos: una sola captura, durante la carga. Repetirla cada pocos metros era redibujar el circuito seis veces y filtrar el cubo
+  // en un solo fotograma: un tirón cada segundo y medio.
+  const S = 256, every = quieta ? Infinity : quality === 'ultra' ? 30 : 45, rt = new THREE.WebGLCubeRenderTarget(S, { type: THREE.HalfFloatType, generateMipmaps: false }), cc = new THREE.CubeCamera(.3, 9000, rt), out = [null, null];
   cc.layers.set(PROBE_LAYER); for (const c of cc.children) c.layers.set(PROBE_LAYER);
   let pm = null, face = 6, side = 0, tagged = false, first = true; const last = new THREE.Vector3(1e9, 0, 0), v = new THREE.Vector3(), own = [];
   // tarjetas brillantes en los focos, visibles solo para la sonda: dan los destellos que recorren la carrocería

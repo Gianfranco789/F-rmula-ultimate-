@@ -71,45 +71,44 @@ def body_f1(h=.0075):
     F.info = dict(Ts=Ts, Tp=Tp, W=W, Yt=Yt, Xo=Xo, zcut=[.16, -.62]); return F
 
 def body_f2(h=.0075):
-    """F2: morro más ancho y redondo, chasis alto y macizo, pontones cortos de cajón, toma de aire triangular y capó con aleta"""
-    G = Grid((-4*h, .02, -2.62), (.84, 1.04, 2.98), h); X, Y, Z = G.X, G.Y, G.Z; z = G.ax[2]
-    W = curve([(2.9, .075), (2.75, .092), (2.45, .115), (2.0, .15), (1.6, .188), (1.2, .232), (.85, .272), (.5, .3), (.1, .312), (-.35, .31), (-.8, .25), (-1.3, .15), (-1.7, .06)], .09)
-    Tp = curve([(2.9, .215), (2.75, .25), (2.45, .33), (2.0, .435), (1.6, .53), (1.2, .605), (.85, .655), (.5, .672), (.1, .69), (-.3, .715), (-.8, .66), (-1.3, .52), (-1.7, .38)], .08)
-    B = curve([(2.9, .12), (2.75, .122), (2.45, .145), (2.0, .19), (1.6, .215), (1.2, .18), (.9, .13), (.6, .09), (-1, .08), (-1.7, .1)], .1)
-    n = curve([(2.9, 2.2), (2.4, 2.4), (1.8, 2.8), (1.2, 3.4), (.5, 4.4), (-1, 4.2)], .1)
-    tap = curve([(2.9, .05), (2.2, .1), (1.6, .16), (1.0, .2), (.4, .1), (-1, 0)], .1)
-    mono = loft_field(G, W, Tp, B, n, tap)
-    mono = smax(mono, np.sqrt((Z - 2.70)**2 * (Z > 2.70) + 0 * Y) - .19, .12); mono = smax(mono, -1.65 - Z, .1)
-    # capó: joroba más alta y corta, cola muy estrecha
-    hump = loft_field(G, curve([(-.1, .2), (-.4, .245), (-.75, .235), (-1.1, .175), (-1.45, .12), (-1.9, .085), (-2.25, .062), (-2.45, .05)], .1), curve([(-.1, .66), (-.4, .75), (-.75, .735), (-1.1, .665), (-1.5, .58), (-1.9, .52), (-2.25, .485), (-2.45, .475)], .1),
-                      curve([(-.1, .1), (-1.2, .12), (-1.6, .2), (-2.0, .32), (-2.45, .37)], .1), curve([(-.1, 2.8), (-1, 2.5), (-2.45, 2.2)], .1))
-    hump = smax(hump, np.maximum(Z + .2, -2.33 - Z), .06)
-    Ws = curve([(-.2, .098), (-.36, .104), (-.6, .092), (-.95, .062), (-1.3, .042), (-1.7, .03), (-2.4, .02)], .07)
-    Ts = curve([(-.2, .985), (-.36, .99), (-.6, .968), (-.95, .885), (-1.3, .775), (-1.7, .65), (-2.1, .55), (-2.4, .49)], .08)
-    Bs = curve([(-.2, .79), (-.36, .775), (-.6, .55), (-1, .4), (-2.4, .36)], .08)
-    vv = curve([(-.2, .34), (-.5, .2), (-.9, 0), (-2.4, 0)], .08)      # boca triangular: más ancha abajo
-    zq = z; w, t, b = Ws(zq).astype(F32), Ts(zq).astype(F32), Bs(zq).astype(F32); v = (Y - (t + b)/2) / np.maximum((t - b)/2, .004)
-    spine = G.nd(sup(X / (w * (1 - vv(zq).astype(F32) * v)), v, 2.7) - 1)
-    spineb = spine; spine = smax(spine, np.maximum(Z - (-.30 - (Y - .88) * .42), -2.32 - Z), .016)
-    pil = loft_field(G, curve([(-.2, .06), (-.4, .11), (-.8, .1), (-1.3, .04)], .06), curve([(-.2, .84), (-.6, .8), (-1.3, .6)], .06), curve([(-.2, .5), (-1.3, .45)], .05), lambda q: 2.4 + 0*q)
-    pil = smax(pil, np.maximum(Z + .37, -1.25 - Z), .05)
-    # pontones de cajón: hombro ancho, techo casi plano, socavado corto, cierre brusco
-    Xo = curve([(.7, .655), (.45, .69), (.15, .70), (-.2, .685), (-.55, .62), (-.9, .47), (-1.2, .325), (-1.5, .22), (-1.9, .15), (-2.3, .12)], .09)
-    Yt = curve([(.7, .56), (.45, .575), (.15, .572), (-.2, .55), (-.55, .505), (-.9, .44), (-1.2, .385), (-1.5, .34), (-1.9, .3), (-2.3, .28)], .09)
-    U = curve([(.7, .16), (.4, .15), (0, .11), (-.5, .06), (-1, .02), (-2.3, 0)], .1); Hs = curve([(.7, .2), (0, .22), (-.6, .2), (-1.2, .12), (-2.3, .06)], .1)
-    xo, yt, uu, hs = [f(z).astype(F32) for f in (Xo, Yt, U, Hs)]; rel = np.clip((X - .3) / np.maximum(xo - .3, .05), 0, 1.3); top = yt - .03 * rel ** 2.2
-    a = np.clip((yt - hs - Y) / np.maximum(yt - hs - .1, .05), 0, 1); side = xo - uu * (a * a * (3 - 2 * a))
-    pod = smax(G.nd(Y - top), G.nd(X - side), curve([(.7, .09), (.2, .12), (-.5, .15), (-2.3, .1)], .1)(z).astype(F32)); pod = smax(pod, .085 - Y, .03)
-    front = Z - (.50 + np.clip(.57 - Y, 0, .6) * .10 - np.clip(X - .45, 0, .4) ** 2 * .9); podb = pod     # boca vertical, labio inferior adelantado
-    pod = smax(pod, G.nd(front), .03); pod = smax(pod, -1.95 - Z, .1)
-    d = smin(mono, hump, .18); d = smin(d, pil, .14); d = smin(d, spine, curve([(-.2, .03), (-.5, .12), (-1, .18), (-2.4, .14)], .1)(z).astype(F32))
-    d = smin(d, pod, curve([(.7, .04), (.3, .06), (-.3, .09), (-.8, .15), (-2.3, .14)], .1)(z).astype(F32)); rise = .2 * 1.35 * ss(-1.5, -2.62, z) ** 1.15; d = smax(d, (.082 + rise).astype(F32) - Y, .03)     # el vientre acompaña al techo del difusor
+    """Dallara F2 2024 (temporadas 2024-2026), medido sobre las fotos de perfil con la batalla real de 3,135 m: ejes en z = 1,26 y
+    -1,875. Trompa en cuña hasta el borde del alerón, pontón de boca ancha con vientre que sube delante y detrás, capó corto
+    abierto alrededor del escape alto y lomo triangular que acaba en punta."""
+    G = Grid((-4*h, .02, -1.80), (.86, 1.04, 2.70), h); X, Y, Z = G.X, G.Y, G.Z; z = G.ax[2]
+    W = curve([(2.64, .042), (2.57, .076), (2.46, .100), (2.2, .114), (1.9, .130), (1.6, .154), (1.26, .188), (1.0, .23), (.75, .27), (.5, .298), (.1, .312), (-.35, .31), (-.8, .25), (-1.3, .15), (-1.6, .1)], .05)
+    Tp = curve([(2.64, .138), (2.5, .2), (2.3, .282), (2.0, .397), (1.73, .496), (1.4, .562), (1.1, .604), (.7, .642), (.5, .66), (.1, .69), (-.3, .715), (-.8, .66), (-1.3, .5), (-1.6, .4)], .06)
+    B = curve([(2.64, .088), (2.3, .1), (2.0, .135), (1.7, .19), (1.4, .235), (1.1, .245), (.9, .19), (.65, .09), (-1, .08), (-1.6, .1)], .07)
+    n = curve([(2.64, 2.5), (2.4, 3.8), (1.8, 4.6), (1.2, 4.6), (.5, 4.6), (-1, 4.2)], .1)
+    mono = loft_field(G, W, Tp, B, n, curve([(2.64, .02), (1.8, .08), (1.0, .18), (.4, .1), (-1, 0)], .1))
+    mono = smax(mono, Z - 2.64, .04)
+    # capó: hombros tras el habitáculo que caen hacia el escape
+    hump = loft_field(G, curve([(-.1, .2), (-.4, .262), (-.75, .262), (-1.1, .222), (-1.45, .165), (-1.7, .13)], .1), curve([(-.1, .66), (-.4, .745), (-.75, .74), (-1.1, .712), (-1.45, .672), (-1.7, .64)], .1),
+                      curve([(-.1, .1), (-1.2, .12), (-1.7, .2)], .1), curve([(-.1, 2.8), (-1, 2.4), (-1.7, 2.2)], .1))
+    hump = smax(hump, Z + .2, .06)
+    # toma de aire y lomo: sección triangular que baja recta hasta la punta
+    Ws = curve([(-.3, .098), (-.42, .104), (-.65, .096), (-.95, .08), (-1.3, .066), (-1.7, .05)], .06); Bs = curve([(-.3, .765), (-.42, .74), (-.65, .55), (-1, .45), (-1.7, .42)], .06)
+    Ts = curve([(-.3, 1.032), (-.386, 1.033), (-.6, 1.018), (-.846, .966), (-1.16, .867), (-1.42, .795), (-1.7, .72)], .04); vv = curve([(-.3, .24), (-.6, .36), (-1, .5), (-1.7, .6)], .08)
+    w, t, b = Ws(z).astype(F32), Ts(z).astype(F32), Bs(z).astype(F32); v = (Y - (t + b)/2) / np.maximum((t - b)/2, .004)
+    spine = G.nd(sup(X / (w * (1 - vv(z).astype(F32) * v)), v, 2.8) - 1); spineb = spine; spine = smax(spine, Z - (-.375 - (Y - .88) * .06), .014)
+    pil = loft_field(G, curve([(-.3, .07), (-.5, .11), (-.8, .1), (-1.3, .04)], .06), curve([(-.3, .82), (-.6, .8), (-1.3, .6)], .06), curve([(-.3, .5), (-1.3, .45)], .05), lambda q: 2.4 + 0*q); pil = smax(pil, np.maximum(Z + .44, -1.25 - Z), .05)
+    # pontones
+    Xo = curve([(.55, .70), (.28, .748), (0, .758), (-.4, .742), (-.8, .675), (-1.1, .575), (-1.4, .455), (-1.6, .38), (-1.8, .32)], .08)
+    Yt = curve([(.55, .575), (.2, .588), (-.2, .575), (-.6, .535), (-1.0, .475), (-1.3, .43), (-1.6, .39), (-1.8, .37)], .09)
+    Yb = curve([(.55, .31), (.3, .292), (.14, .235), (0, .15), (-.15, .096), (-.4, .084), (-.95, .086), (-1.2, .115), (-1.4, .175), (-1.6, .26), (-1.8, .33)], .05)
+    xo, yt, yb = [f(z).astype(F32) for f in (Xo, Yt, Yb)]; rel = np.clip((X - .3) / np.maximum(xo - .3, .05), 0, 1.3)
+    a = np.clip((yt - .16 - Y) / .32, 0, 1); side = xo - curve([(.5, .05), (0, .03), (-.6, .035), (-1.6, .06)], .1)(z).astype(F32) * a * a
+    pod = smax(G.nd(Y - (yt - .022 * rel ** 2.2)), G.nd(X - side), curve([(.55, .10), (.2, .13), (-.5, .16), (-1.8, .16)], .1)(z).astype(F32)); podc = pod; pod = smax(pod, G.nd(yb - Y), .035)
+    front = Z - (.475 - np.clip(X - .36, 0, .5) * .40 - np.clip(X - .56, 0, .3) * .75 + np.clip(.42 - Y, 0, .3) * .12)
+    podm = pod; pod = smax(pod, G.nd(front), .026)
+    d = smin(mono, hump, .18); d = smin(d, pil, .12); d = smin(d, spine, curve([(-.3, .02), (-.5, .08), (-1, .13), (-1.7, .1)], .1)(z).astype(F32))
+    d = smin(d, pod, curve([(.6, .03), (.3, .05), (-.3, .09), (-.8, .17), (-1.7, .17)], .1)(z).astype(F32)); d = smax(d, .082 - Y, .02)
+    zc = -1.43 - .17 * (1 - ss(.45, .60, G.ax[1])).astype(F32)[None, :, None]; d = smax(d, zc - Z, .012)      # corte del capó: vertical junto al escape, más largo abajo
     d0 = d.copy()
-    lip = .024
-    mouth = smax(smax(podb + lip, .26 - Y + np.clip(.6 - X, 0, .3) * .3, .06), .375 - X, .06); mouth = np.maximum(mouth, .02 - Z); d = smax(d, -mouth, .016)
-    aw = np.maximum(smax(spineb + .02, .81 - Y, .03), -.66 - Z); d = smax(d, -aw, .01)
+    mouth = smax(smax(podm + .022, .315 - Y, .04), .352 - X + np.clip(.45 - Z, 0, .4) * .12, .085); mouth = np.maximum(mouth, .0 - Z); d = smax(d, -mouth, .014)
+    aw = np.maximum(smax(spineb + .018, .785 - Y, .03), -.70 - Z); d = smax(d, -aw, .01)
+    hue = np.maximum(d0 + .022, Z + 1.16); d = smax(d, -hue, .008)      # capó hueco: se ven escape y caja
     q = np.where(Z > -.12, (Z + .12) / .74, (Z + .12) / .31); cock = G.nd((np.abs(q) ** np.where(Z > -.12, 2.1, 3.4) + (np.abs(X) / .238) ** 2.4) - 1); cock = smax(cock, .33 - Y, .06); d = smax(d, -cock, .022)
-    d = blur(d, 1.1); F = Field(G, d, True, 1.5); F.d0 = Field(G, d0, True); return F
+    d = blur(d, 1.0); F = Field(G, d, True, 1.5); F.d0 = Field(G, d0, True); return F
 
 if __name__ == '__main__':
     import time; t = time.time(); F = body_f1(.01); V, Q = F.mesh(); print('body', len(V), len(Q), time.time() - t)

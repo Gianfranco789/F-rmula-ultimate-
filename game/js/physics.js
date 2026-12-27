@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import { createTyre, stepTyres } from './tyres.js';
 import { createDamage, refreshDamage, applyImpact, repairDamage } from './damage.js';
 import { waterAt } from './weather.js';
+import { perfilCircuito, curvaturaVertical } from './aeroCircuito.js';
+import { aplicarReglaje, sanitizeReglaje, cuidadoGoma } from './reglajeF2.js';
 
 // Perfiles por categoría. Todo va por unidad de masa (m/s²), con la masa real con piloto como referencia: el
 // combustible embarcado la aumenta y recorta a la vez aceleración, frenada aerodinámica y paso por curva.
@@ -64,22 +66,26 @@ const PHYS_F1 = {
 };
 const PHYS_F2 = {
   ...PHYS_F1,
-  id: 'F2', statRef: 86, statBase: 1.0886, statK: 0.11,   // mismo chasis, motor y goma para todos: los equipos casi no se distinguen
+  id: 'F2', statRef: 86, statBase: 1.0886, statK: 0,   // mismo chasis, motor y aerodinámica para todos: el equipo no cambia el coche
   mass: 795, power: 588, engineCap: 10.8, vmax: 95, vLimiter: 93,
-  drag: 0.00093, dragOpen: 0.00093, brakeBase: 15.2, brakeAero: 0.0024, brakePedal: 1.18,
-  mu: 1.535, mu0: 1.706, kDown: 0.00231, downOpen: 1, aeroFront: 0.42,
-  wheelBase: 3.135, cgFront: 1.74, cgHeight: 0.3, length: 5.22, yawK2: 1.22,
+  drag: 0.00093, dragOpen: 0.00076, brakeBase: 15.2, brakeAero: 0.0024, brakePedal: 1.18,
+  mu: 1.535, mu0: 1.706, kDown: 0.00231, downOpen: .8, aeroFront: 0.42,
+  wheelBase: 3.135, cgFront: 1.74, cgHeight: 0.3, length: 5.284, yawK2: 1.22,
   dirtyAir: 0.13, tow: 0.29, otPower: 0.12,
   gears: [0, 30, 43, 56, 69, 82, 95], rpmMax: 8750, rpmIdle: 3600,
-  pk0: 0.12, pk1: 1.02, turboUp: 0.38, turboLag: 0.42, shiftT: 0.055, shiftK: 0.2, engBrake: 1.4, brakeCool: 0.88, activeAero: false
+  pk0: 0.12, pk1: 1.02, turboUp: 0.38, turboLag: 0.42, shiftT: 0.055, shiftK: 0.2, engBrake: 1.4, brakeCool: 0.88, activeAero: false,
+  drs: true          // F2: sin Overtake ni batería; el flap trasero se abre solo en las zonas de DRS (dragOpen / downOpen)
 };
+// una rueda que sube y baja deprisa (baches, pianos) no mantiene constante la presión sobre el suelo: hasta un 1,5 % menos de agarre
+const apoyoRueda = w => 1 - Math.min(.015, Math.max(0, Math.abs(w.vel) - .08) * .07);
 export const PHYS_BY_CAT = { F1: PHYS_F1, F2: PHYS_F2 };
 // referencia común (trazado, dimensiones, pruebas): el perfil de F1
 export const PHYS = PHYS_F1;
 export const FUEL_FULL = 100;      // kg para un Gran Premio completo (305 km)
 
 const g = 9.81;
-const clamp = THREE.MathUtils.clamp;
+// mismo resultado que MathUtils.clamp, pero tan corta que el motor siempre la integra (sin crear números al llamarla)
+export const clamp = (v, a, b) => { if (v > b) v = b; return v <= a ? a : v; };
 const wrapPi = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 
 // Curva del neumático normalizada (inspirada en Pacejka simplificada): pendiente 2 en origen, pico 1 en |x|=1,
@@ -124,17 +130,34 @@ const SURF = {
 };
 const TYRE_ST = { scale: 0, cap: 1, trackT: 38 };
 
+// El motor de JavaScript fija cómo guarda cada campo con su PRIMER valor: si nace como entero (0) y luego recibe decimales, cada
+// escritura crea un número nuevo en memoria (~100 KB por cuadro con 22 coches). Naciendo con decimales se escriben en el sitio.
+export const decimales = (o, campos) => { for (const k of campos) o[k] = .5; return o; };
+const CAMPOS_FIS = ('compresion fuel fuelPerM kGrip kAero massK boost aeroMode wake water hop hopVel crashRoll crashRollVel crashPitch contactCool ghostT heading v vLat yawRate steer '
+  + 'steerInput steerVel steeringTorque throttle brake overtakeEnergy overtakeTimer overtakeDrainRate otPow otGapAtDetect gapAhead contactT slip frontSlip rearSlip driftIntensity slipstream '
+  + 'slipstreamDist slipAngle lockF lockR tcCut lat frac rpm wallHit contactHit pitch pitchVel roll rollVel heave heaveVel suspension lapStart bestLap wheelSpin statPower statAero statGrip y '
+  + 'accel latAcc axF ayF shiftCut kerbPhase dirt wallContact wallCooldown prevHeading renderHeading prevPitch renderPitch prevRoll renderRoll prevHeave renderHeave tyreCare plankCool wheelPhase').split(' ');
+// literales completos (no campo a campo): así el objeto se queda en su forma rápida
+const ruedaNueva = () => ({ x: .5, z: .5, staticLoad: .5, load: .5, grip: .5, bump: .5, comp: .5, vel: .5, slip: .5, lock: .5, spin: .5, brakeTemp: .5, brakeC: .5, wet: .5, tg: .5, kerbPhase: .5, lat: .5, name: '', front: false, sideSign: 1, surface: 'asfalto', onKerb: false });
+const gomaNueva = () => ({ wear: .5, temp: .5, flat: .5, grain: .5, grip: .5, punct: false });
+const TL_IN = { t: .5, out: .5, progressM: .5, v: .5, curvSignLat: .5, backIn: false, contactRecent: false, counting: false, timed: false };      // entrada reutilizada de los límites de pista
+const SUP = { gripSum: .5, rollResSum: .5, surfDragSum: .5, curbAsymDrag: .5, water: .5, kerbCount: 0, kerbLeftHit: 0, kerbRightHit: 0, looseCount: 0, gravelCount: 0, grassCount: 0, apronCount: 0 };
 export class CarPhysics {
   constructor(track, team, opts = {}) {
+    decimales(this, CAMPOS_FIS); this.tyreCare = 1; this.plankCool = 0;
     this.track = track;
     this.team = team;
     this.isPlayer = !!opts.isPlayer;
     this.category = opts.category === 'F2' || (!opts.category && team && team.cat === 'F2') ? 'F2' : 'F1';
-    const P = this.P = PHYS_BY_CAT[this.category];
+    // alas, refrigeración y suspensión de este circuito; en F2, además, el reglaje permitido que elige el jugador
+    const F2 = this.category === 'F2', RJ = F2 && opts.reglaje ? sanitizeReglaje(opts.reglaje) : null;
+    let P = perfilCircuito(PHYS_BY_CAT[this.category], track.def?.id, RJ ? RJ.ala : 0); if (RJ) P = aplicarReglaje(P, RJ);
+    this.P = P; this.setupCare = F2 ? cuidadoGoma(team?.trabajo) : 1;
+    this.curvV = curvaturaVertical(track); this.compresion = 0;
     let rs = (opts.seed || 1) * 48271 % 2147483647;
     this.rand = () => { rs = rs * 16807 % 2147483647; return rs / 2147483647; };
     // neumáticos, combustible, clima y daños (sin opciones de carrera: goma en temperatura, sin desgaste, depósito casi vacío)
-    this.tyre = createTyre(opts.compound || 'medio', opts.tyreTemp ?? null);
+    this.tyre = createTyre(opts.compound || 'medio', opts.tyreTemp ?? null); decimales(this.tyre, ['km', 'max']); this.tyre.km = this.tyre.max = 0; this.tyre.w = this.tyre.w.map(w => Object.assign(gomaNueva(), w));
     this.tyreScale = opts.tyreScale || 0; this.tyreCap = opts.tyreCap ?? 1;
     this.fuel = opts.fuel || 0; this.fuelPerM = opts.fuelPerM ?? FUEL_FULL / 305000;
     this.weather = opts.weather || null;
@@ -142,7 +165,7 @@ export class CarPhysics {
     this.retired = false; this.ghost = false; this.ghostT = 0; this.inPit = false;
     this.extraPenalty = 0;         // sanciones ajenas a los límites de pista (s)
     this.kGrip = 1; this.kAero = 1; this.massK = 1;   // agarre y carga actuales respecto al coche ideal (los usa la IA)
-    this.boost = 0; this.aeroMode = 0; this.wake = 0; this.water = 0;
+    this.boost = 0; this.aeroMode = 0; this.wake = 0; this.water = 0; this.drsPrev = -1; this.drsT = -9.5; this.drsZona = -1; this.drsPase = 0; this.drsOpen = this.drsListo = this.drsBloq = false;
     this.hop = 0; this.hopVel = 0; this.crashRoll = 0; this.crashRollVel = 0; this.crashPitch = 0; this.barrierHit = 'hormigon'; this.contactCool = 0; this.pitCtl = null; this.spinning = false; this.tyreLive = !!opts.tyreLive;
     this.pos = new THREE.Vector3();
     this.heading = 0;          // ángulo en el plano XZ (0 = +z)
@@ -154,7 +177,7 @@ export class CarPhysics {
     this.throttle = 0; this.brake = 0;
     // modo adelantamiento (energía eléctrica): único sistema de empuje del juego
     this.overtakeAvailable = false; this.overtakeActive = false; this.overtakeEnergy = 1; this.overtakeTimer = 0; this.overtakeDrainRate = 0;
-    this.otArmed = this.otNext = this.otNeutral = this.otLow = false; this.otPow = 0; this.otK = undefined; this.otGapAtDetect = Infinity;
+    this.otArmed = this.otNext = this.otNeutral = this.otLow = false; this.otPow = 0; this.otK = undefined; this.otKA = undefined; this.wheelPhase = 0; this.otGapAtDetect = Infinity;
     this.gapAhead = Infinity; this.carAhead = null;
     // límites de pista
     this.penalty = 0; this.trackLimits = 0; this.offLimits = false;
@@ -178,7 +201,7 @@ export class CarPhysics {
     this.halfway = false;
     this.wheelSpin = 0;
     this.skill = opts.skill || 1;
-    const upg = opts.upgrades || {};
+    const upg = (!F2 && opts.upgrades) || {};      // en F2 no hay mejoras: el coche está homologado
     // las valoraciones del equipo (83–97) se traducen a diferencias reales de coche: ~1,2 s por vuelta entre el mejor y el peor
     // de la parrilla de F1 (antes eran 5 s: ganaba el coche, no quien conduce). Las mejoras del garaje, en la misma escala.
     const st = (x) => team ? P.statBase * (1 + (x / P.statRef - 1) * P.statK) : 1;
@@ -200,14 +223,14 @@ export class CarPhysics {
     // Estado independiente de las 4 ruedas (pre-asignado: cero GC por paso)
     const staticF = g * (P.wheelBase - P.cgFront) / P.wheelBase * 0.5;
     const staticR = g * P.cgFront / P.wheelBase * 0.5;
-    this.wheels = WHEEL_DEF.map(d => ({
+    this.wheels = WHEEL_DEF.map(d => Object.assign(ruedaNueva(), {
       name: d.name, x: d.x, z: d.front ? P.cgFront : P.cgFront - P.wheelBase, front: d.front, sideSign: d.sideSign,
       staticLoad: d.front ? staticF : staticR,
       load: d.front ? staticF : staticR,
       surface: 'asfalto', grip: 1, onKerb: false,
       bump: 0, comp: 0, vel: 0,
       slip: 0, lock: 0, spin: 0, brakeTemp: 0, brakeC: 220, wet: 0, tg: 1,
-      kerbPhase: this.rand() * 6
+      kerbPhase: this.rand() * 6, lat: 0
     }));
 
     // Estado previo e interpolado para desacoplar completamente física (120 Hz) de render (cualquier FPS)
@@ -263,7 +286,7 @@ export class CarPhysics {
     this.pitch = 0; this.pitchVel = 0; this.roll = 0; this.rollVel = 0; this.heave = 0; this.heaveVel = 0;
     this.axF = 0; this.ayF = 0; this.accel = 0; this.latAcc = 0;
     this.slip = 0; this.frontSlip = 0; this.rearSlip = 0; this.driftIntensity = 0;
-    this.lap = 0; this.halfway = false; this.boost = 0; this.aeroMode = 0; this.wake = 0; this.hop = 0; this.hopVel = 0; this.crashRoll = 0; this.crashRollVel = 0; this.crashPitch = 0;
+    this.lap = 0; this.halfway = false; this.boost = 0; this.aeroMode = 0; this.drsPrev = -1; this.drsT = -9.5; this.drsZona = -1; this.drsPase = 0; this.drsOpen = this.drsListo = false; this.wake = 0; this.hop = 0; this.hopVel = 0; this.crashRoll = 0; this.crashRollVel = 0; this.crashPitch = 0;
     this.progress = -(t.N - slot.index);
     this.lat = slot.lat;
     repairDamage(this, { all: true }); for (const w of this.tyre.w) w.punct = false; this.retired = false; this.damaged = false; this.spinning = false; this.contactCool = 0; this.wallContact = 0; this.dirt = 0; this.shiftCut = 0;
@@ -363,22 +386,10 @@ export class CarPhysics {
     this.frac = along / t.ds;
   }
 
-  // entrada: {throttle 0..1, brake 0..1, steer -1..1, overtake: bool, reverse?: bool, tc?: bool, abs?: bool, ai?: bool}
-  step(dt, input, raceTime, others) {
-    this.capturePrevState();
+  // ---- tramos de step(): separados para que una rama poco usada (piano, hierba, Overtake…) no obligue a recompilar el paso entero
+  // superficie, agua y baches bajo cada rueda; deja los totales en SUP
+  _superficie(cRel, sRel, distWorld, spPos) {
     const P = this.P, t = this.track;
-    const N = t.N;
-    const speed = Math.abs(this.v);
-    const tcOn = input.tc !== false, absOn = input.abs !== false;
-
-    // ---------- evaluación de superficie y baches por rueda individual ----------
-    const tg = t.tan[this.index];
-    const trackHead = Math.atan2(tg.x, tg.z);
-    const relHead = wrapPi(this.heading - trackHead);
-    const cRel = Math.cos(relHead), sRel = Math.sin(relHead);
-    const spPos = Math.max(0, this.v);
-    const distWorld = (this.progress + this.frac) * t.ds;
-
     // goma sucia: polvo y tierra recogidos fuera del asfalto; se limpia rodando (~2 s). Salirse nunca sale gratis.
     const dirtK = 1 - .1 * this.dirt;
     let gripSum = 0, rollResSum = 0, surfDragSum = 0;
@@ -428,28 +439,18 @@ export class CarPhysics {
         if (sf.surface === 'escapatoria' || sf.surface === 'acera') apronCount++;
         // Micro-irregularidad realista del asfalto (da vida a la suspensión a > 120 km/h)
         const roadS = (distWorld + w.z) * 0.85 + w.sideSign * 1.1;
-        bump = (Math.sin(roadS) * 0.6 + Math.sin(roadS * 2.7 + 0.4) * 0.4) * 0.0045 * clamp((spPos - 15) / 55, 0, 1);
+        bump = (Math.sin(roadS) * 0.6 + Math.sin(roadS * 2.7 + 0.4) * 0.4) * 0.0045 * P.reglaje.ondula * clamp((spPos - 15) / 55, 0, 1);
       }
       const fl = this.tyre.w[i].flat;      // plano en la goma: vibración a la frecuencia de giro
       if (fl > .05) bump += Math.max(0, Math.sin(distWorld / .36 + i)) * .010 * fl * clamp(spPos / 20, 0, 1);
       w.bump = bump;
     }
+    SUP.gripSum = gripSum; SUP.rollResSum = rollResSum; SUP.surfDragSum = surfDragSum; SUP.curbAsymDrag = curbAsymDrag; SUP.water = water;
+    SUP.kerbCount = kerbCount; SUP.kerbLeftHit = kerbLeftHit; SUP.kerbRightHit = kerbRightHit; SUP.looseCount = looseCount; SUP.gravelCount = gravelCount; SUP.grassCount = grassCount; SUP.apronCount = apronCount;
+    return SUP;
+  }
 
-    const grip = gripSum * 0.25;
-    if (apronCount + looseCount >= 2 && speed > 8) this.dirt = Math.min(1, this.dirt + dt * 4); else if (this.dirt > 0) this.dirt = Math.max(0, this.dirt - dt * .5);
-    const rollRes = rollResSum * 0.25;
-    const surfDrag = surfDragSum * 0.25;
-    this.onKerb = kerbCount > 0;
-    if (gravelCount >= 2) this.surface = 'grava';
-    else if (grassCount >= 2) this.surface = 'hierba';
-    else if (looseCount >= 2) this.surface = 'hierba';
-    else if (kerbCount > 0) this.surface = 'piano';
-    else if (apronCount >= 3) this.surface = t.urbano ? 'acera' : 'escapatoria';
-    else this.surface = 'asfalto';
-    const looseSurf = grip < 0.72;
-    this.water = water;
-    if (this.pitCtl) { this.pitCtl.gas = input.throttle || 0; this.stepPit(dt, raceTime, others); return; }
-
+  _direccion(dt, input, speed) {
     // ---------- dirección progresiva con inercia direccional, sensibilidad por velocidad y retorno natural ----------
     const sIn = clamp(input.steer || 0, -1, 1);
     const digital = sIn === 0 || Math.abs(sIn) === 1;
@@ -485,10 +486,10 @@ export class CarPhysics {
         this.steerVel = 0;
       }
     }
+  }
 
-    this.throttle = clamp(input.throttle || 0, 0, 1);
-    this.brake = clamp(input.brake || 0, 0, 1);
-
+  _trafico(dt, others, speed) {
+    const t = this.track, N = t.N;
     // ---------- tráfico: rebufo y hueco al coche de delante (sin asignaciones) ----------
     this.slipstream = 0; let wake = 0;
     this.slipstreamDist = Infinity;
@@ -518,7 +519,42 @@ export class CarPhysics {
     this.carAhead = ahead;
     this.wake += (wake * clamp((speed - 25) / 35, 0, 1) - this.wake) * Math.min(1, dt * 6);
     this.gapAhead = ahead && gapS < N / 2 ? gapS * t.ds / Math.max(speed, 15) : Infinity;
+  }
 
+  // ---------- DRS de la F2: automático ----------
+  // Cada zona tiene su detección: pasarla a menos de 1 s del coche de delante habilita el flap en esa zona. Desde que se completa la primera
+  // vuelta; nunca con pista mojada, neutralización ni bandera amarilla (drsBloq); libre en sesiones cronometradas. Se abre a fondo
+  // y en recta, y se cierra al frenar, al levantar o al acabar la zona. Quien juega no tiene que tocar nada.
+  _drs(dt, raceTime) {
+    const t = this.track, N = t.N, Z = t.drsZonas || [], i = this.index;
+    this.overtakeActive = false; this.overtakeAvailable = false; this.overtakeDrainRate = 0; this.otArmed = false;
+    const low = this.otLow = !!this.weather && this.weather.wet > .2;
+    const on = raceTime > 2 && !this.finished && !this.retired && !low && !this.otNeutral && !this.inPit && !this.damage.wheelOff.some(Boolean) && this.damage.rw < .5;
+    const prev = this.drsPrev < 0 ? i : this.drsPrev, paso = (i - prev + N) % N; this.drsPrev = i;
+    let zona = -1;
+    for (let k = 0; k < Z.length; k++) {
+      const z = Z[k];
+      if (paso > 0 && paso < N / 2 && (i - z.det + N) % N < paso) {
+        this.otGapAtDetect = this.gapAhead;
+        const si = on && !this.drsBloq && this.lap >= 2 && !!this.carAhead && this.gapAhead < this.P.otGap;
+        if (si && !this.timedSession) this.events.push({ type: 'drsHabilitado', gap: this.gapAhead });
+        this.drsPase = si ? this.drsPase | 1 << k : this.drsPase & ~(1 << k);
+      }
+      if ((i - z.ini + N) % N < (z.fin - z.ini + N) % N) zona = k;
+    }
+    if (!on || (this.drsBloq && !this.drsOpen)) this.drsPase = 0;
+    if (zona !== this.drsZona && this.drsZona >= 0) this.drsPase &= ~(1 << this.drsZona);   // pasó la zona: hay que volver a ganársela
+    this.drsZona = zona;
+    this.drsListo = on && (this.timedSession ? !this.drsBloq : this.drsPase !== 0);
+    const antes = this.drsOpen;
+    this.drsOpen = this.drsListo && zona >= 0 && (this.timedSession || (this.drsPase >> zona & 1) === 1) && this.v > 28 && this.throttle > (antes ? .5 : .85) && this.brake < .02 && Math.abs(this.ayF) < 24 && (antes || raceTime - this.drsT > .8);
+    if (antes && !this.drsOpen) this.drsT = raceTime;      // sin aleteo: tras cerrarse espera 0,8 s
+    if (this.drsOpen && !antes) this.events.push({ type: 'drsAbre' });
+  }
+
+  _bateria(dt, input, raceTime) {
+    if (this.P.drs) return this._drs(dt, raceTime);
+    const P = this.P, t = this.track, N = t.N;
     // ---------- Overtake: una sola batería y un solo botón ----------
     // Reglamento deportivo FIA F1 2026, art. B7.2:
     //  · carrera: se habilita cuando el líder pasa por primera vez la Línea de Detección; desde la Línea de Activación lo
@@ -563,6 +599,100 @@ export class CarPhysics {
     }
     this.overtakeAvailable = hasCharge && !this.overtakeActive;
     this.overtakeTimer = this.overtakeEnergy * otDur;
+  }
+
+  _suspension(dt, brakePowerF, brakePowerR, slipF, slipR, lockF, lockR, spPos) {
+    const P = this.P;
+    // ---------- integración de suspensión independiente por rueda + temperatura de frenos ----------
+    const RG = P.reglaje, kSusp = 190 * RG.rigidez, cSusp = 21 * Math.sqrt(RG.rigidez); // suspensión firme de monoplaza (frecuencia natural ~2.2 Hz amortiguada)
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i];
+      const deltaLoad = w.load - w.staticLoad;
+      const targetComp = clamp(deltaLoad * 0.0021 / RG.rigidez + w.bump * 0.92, -0.042, 0.052);
+      const sAcc = kSusp * (targetComp - w.comp) - cSusp * w.vel;
+      w.vel = clamp(w.vel + sAcc * dt, -1.6, 1.6);
+      w.comp = clamp(w.comp + w.vel * dt, -0.045, 0.055);
+      w.slip = w.front ? slipF : Math.max(slipR, this.wheelSpin);
+      w.lock = w.front ? lockF : lockR;
+      w.spin = w.front ? 0 : this.wheelSpin;
+
+      // Modelo térmico de discos de freno (calentamiento proporcional a potencia de frenada, refrigeración por aire)
+      const bp = w.front ? brakePowerF : brakePowerR * 0.72;
+      const heatIn = clamp(bp / 1900, 0, 1.5) * 1.45;
+      const cool = (0.28 + spPos * 0.0085) * w.brakeTemp;
+      w.brakeTemp = clamp(w.brakeTemp + (heatIn / P.brakeCool - cool) * dt, 0, 1);
+      w.brakeC = 120 + w.brakeTemp * 930;
+    }
+  }
+
+  _chasis(dt, sp0) {
+    const RG = this.P.reglaje;
+    // Dinámica del chasis suspendido derivada directamente de las 4 suspensiones + fuerzas inerciales
+    const compF = (this.wheels[0].comp + this.wheels[1].comp) * 0.5;
+    const compR = (this.wheels[2].comp + this.wheels[3].comp) * 0.5;
+    const compL = (this.wheels[0].comp + this.wheels[2].comp) * 0.5;
+    const compRt = (this.wheels[1].comp + this.wheels[3].comp) * 0.5;
+
+    const heaveT = clamp(-(compF + compR) * 0.55 - this.compresion * .0009 / RG.rigidez, -0.038, 0.025);
+    const pitchT = clamp(-this.axF * 0.00115 + (compF - compR) * 0.38, -0.032, 0.026);
+    const rollT = clamp(this.ayF * 0.00085 / RG.rigidez + (compL - compRt) * 0.52, -0.045, 0.045);
+
+    const kBody = 120, cBody = 17;
+    this.heaveVel += (kBody * (heaveT - this.heave) - cBody * this.heaveVel) * dt;
+    const heavePrev = this.heave;
+    this.heave = clamp(this.heave + this.heaveVel * dt, -0.04, 0.03);
+    // tablón / patines del fondo contra el asfalto: la carrocería toca fondo en un bache o piano a velocidad
+    this.plankCool = Math.max(0, (this.plankCool || 0) - dt);
+    const hFondo = -0.0115 * RG.altura;      // más altura libre = toca menos
+    if (this.heave <= hFondo && heavePrev > hFondo && sp0 > 38 && this.plankCool <= 0) {
+      this.plankCool = .35;
+      this.events.push({ type: 'fondo', strength: clamp(-this.heaveVel * 8 + (sp0 - 38) / 45, .2, 1.5) });
+    }
+    this.pitchVel += (kBody * (pitchT - this.pitch) - cBody * this.pitchVel) * dt;
+    this.pitch = clamp(this.pitch + this.pitchVel * dt, -0.036, 0.03);
+    this.rollVel += (kBody * (rollT - this.roll) - cBody * this.rollVel) * dt;
+    this.roll = clamp(this.roll + this.rollVel * dt, -0.05, 0.05);
+  }
+
+  // entrada: {throttle 0..1, brake 0..1, steer -1..1, overtake: bool, reverse?: bool, tc?: bool, abs?: bool, ai?: bool}
+  step(dt, input, raceTime, others) {
+    this.capturePrevState();
+    const P = this.P, t = this.track;
+    const N = t.N;
+    const speed = Math.abs(this.v);
+    const tcOn = input.tc !== false, absOn = input.abs !== false;
+
+    // ---------- evaluación de superficie y baches por rueda individual ----------
+    const tg = t.tan[this.index];
+    const trackHead = Math.atan2(tg.x, tg.z);
+    const relHead = wrapPi(this.heading - trackHead);
+    const cRel = Math.cos(relHead), sRel = Math.sin(relHead);
+    const spPos = Math.max(0, this.v);
+    const distWorld = (this.progress + this.frac) * t.ds;
+
+    const SF = this._superficie(cRel, sRel, distWorld, spPos), water = SF.water, wx = this.weather;
+    const kerbCount = SF.kerbCount, kerbLeftHit = SF.kerbLeftHit, kerbRightHit = SF.kerbRightHit, looseCount = SF.looseCount, gravelCount = SF.gravelCount, grassCount = SF.grassCount, apronCount = SF.apronCount, curbAsymDrag = SF.curbAsymDrag;
+    const grip = SF.gripSum * 0.25;
+    if (apronCount + looseCount >= 2 && speed > 8) this.dirt = Math.min(1, this.dirt + dt * 4); else if (this.dirt > 0) this.dirt = Math.max(0, this.dirt - dt * .5);
+    const rollRes = SF.rollResSum * 0.25;
+    const surfDrag = SF.surfDragSum * 0.25;
+    this.onKerb = kerbCount > 0;
+    if (gravelCount >= 2) this.surface = 'grava';
+    else if (grassCount >= 2) this.surface = 'hierba';
+    else if (looseCount >= 2) this.surface = 'hierba';
+    else if (kerbCount > 0) this.surface = 'piano';
+    else if (apronCount >= 3) this.surface = t.urbano ? 'acera' : 'escapatoria';
+    else this.surface = 'asfalto';
+    const looseSurf = grip < 0.72;
+    this.water = water;
+    if (this.pitCtl) { this.pitCtl.gas = input.throttle || 0; this.stepPit(dt, raceTime, others); return; }
+
+    this._direccion(dt, input, speed);
+    this.throttle = clamp(input.throttle || 0, 0, 1);
+    this.brake = clamp(input.brake || 0, 0, 1);
+
+    this._trafico(dt, others, speed);
+    this._bateria(dt, input, raceTime);
 
     // ---------- fuerzas longitudinales / aerodinámicas ----------
     const sp0 = Math.max(0, this.v);
@@ -585,7 +715,8 @@ export class CarPhysics {
     // retención del motor al levantar (tracción trasera), proporcional al régimen
     const engB = this.throttle < .08 && sp0 > 6 && !this.retired ? P.engBrake * rpmN * rpmN * (1 - this.throttle / .08) : 0;
     // aerodinámica activa automática (F1 2026): alas planas en recta a fondo, cerradas al frenar, girar o seguir a alguien en curva
-    const wantOpen = P.activeAero && sp0 > 48 && this.throttle > .85 && this.brake < .02 && Math.abs(this.ayF) < 9 && Math.abs(this.steerInput) < .3 && D.rw < .5 && water < .35 ? 1 : 0;
+    // en F2 el único elemento móvil es el DRS, y manda _drs
+    const wantOpen = P.drs ? (this.drsOpen ? 1 : 0) : P.activeAero && sp0 > 48 && this.throttle > .85 && this.brake < .02 && Math.abs(this.ayF) < 9 && Math.abs(this.steerInput) < .3 && D.rw < .5 && water < .35 ? 1 : 0;
     this.aeroMode += clamp(wantOpen - this.aeroMode, -dt / .16, dt / .4);
     // altura y cabeceo: el fondo pierde carga si el coche va alto o apoya en el morro; la frenada adelanta el reparto
     const ride = 1 + clamp(-this.heave * 1.6, -.03, .05) - clamp(Math.abs(this.pitch) * 1.3 - .012, 0, .045);
@@ -603,6 +734,9 @@ export class CarPhysics {
     // peralte: la gravedad tira hacia el lado bajo de la pista (+ = sube hacia la derecha); en pista llana no cambia nada
     const bk = this.bankHere(), sdB = bk ? t.side[this.index] : null;
     const aBank = -g * bk * cRel, gN = bk ? g * (1 - bk * bk * .5) : g;
+    // cambios de rasante: una hondonada comprime el coche (más apoyo) y una cresta lo aligera; acotado para no volverlo nervioso
+    this.compresion += (clamp(sp0 * sp0 * (this.curvV[this.index] || 0), -6, 9) - this.compresion) * Math.min(1, dt * 9);
+    const apoyoV = clamp(this.compresion * .15, -.4, 1.2);
     const aSlope = -g * (t.slope[this.index] || 0) - (bk ? g * bk * (Math.sin(this.heading) * sdB.x + Math.cos(this.heading) * sdB.z) : 0);
     const muBase = P.mu0 * this.statGrip;
     const L = P.wheelBase, A = P.cgFront, B = L - A, H = P.cgHeight;
@@ -686,7 +820,7 @@ export class CarPhysics {
         // Transferencia longitudinal (aceleración carga eje trasero; frenada carga delantero y hunde el morro)
         const dFzLon = clamp(this.axF * H / L, -4.4, 4.8);
         // en una curva peraltada la propia fuerza centrípeta aprieta el coche contra el asfalto
-        const gz = bk ? Math.max(g * .5, gN - (this.ayF + aBank) * bk) : g;
+        const gz = (bk ? Math.max(g * .5, gN - (this.ayF + aBank) * bk) : g) + apoyoV;
         const FzfTotal = Math.max(0.2 * g, gz * B / L + down * aeroF - dFzLon);
         const FzrTotal = Math.max(0.2 * g, gz * A / L + down * (1 - aeroF) + dFzLon);
 
@@ -702,10 +836,10 @@ export class CarPhysics {
         wRR.load = Math.max(0.4, FzrTotal * 0.5 - dFzLatR + wRR.bump * 22);
 
         // Capacidad de agarre individual por rueda (con sensibilidad a la carga y superficie de esa rueda)
-        const Dfl = muBase * P.muFront * wFL.grip * wFL.load * loadSens(wFL.load, wFL.staticLoad);
-        const Dfr = muBase * P.muFront * wFR.grip * wFR.load * loadSens(wFR.load, wFR.staticLoad);
-        const Drl = muBase * P.muRear * wRL.grip * wRL.load * loadSens(wRL.load, wRL.staticLoad);
-        const Drr = muBase * P.muRear * wRR.grip * wRR.load * loadSens(wRR.load, wRR.staticLoad);
+        const Dfl = muBase * P.muFront * wFL.grip * apoyoRueda(wFL) * wFL.load * loadSens(wFL.load, wFL.staticLoad);
+        const Dfr = muBase * P.muFront * wFR.grip * apoyoRueda(wFR) * wFR.load * loadSens(wFR.load, wFR.staticLoad);
+        const Drl = muBase * P.muRear * wRL.grip * apoyoRueda(wRL) * wRL.load * loadSens(wRL.load, wRL.staticLoad);
+        const Drr = muBase * P.muRear * wRR.grip * apoyoRueda(wRR) * wRR.load * loadSens(wRR.load, wRR.staticLoad);
 
         const Df = Dfl + Dfr;
         const Dr = Drl + Drr;
@@ -842,28 +976,7 @@ export class CarPhysics {
       for (let i = 0; i < 4; i++) { const w = this.wheels[i], tw = this.tyre.w[i]; w.tg = D.wheelOff[i] ? .25 : tw.grip * (1 - D.susp[i] * .16); }
     }
 
-    // ---------- integración de suspensión independiente por rueda + temperatura de frenos ----------
-    const kSusp = 190, cSusp = 21; // suspensión firme de monoplaza (frecuencia natural ~2.2 Hz amortiguada)
-    const brakePowerF = Math.max(0, -lastFxf) * spPos;
-    const brakePowerR = Math.max(0, -lastFxr) * spPos;
-    for (let i = 0; i < 4; i++) {
-      const w = this.wheels[i];
-      const deltaLoad = w.load - w.staticLoad;
-      const targetComp = clamp(deltaLoad * 0.0021 + w.bump * 0.92, -0.042, 0.052);
-      const sAcc = kSusp * (targetComp - w.comp) - cSusp * w.vel;
-      w.vel = clamp(w.vel + sAcc * dt, -1.6, 1.6);
-      w.comp = clamp(w.comp + w.vel * dt, -0.045, 0.055);
-      w.slip = w.front ? slipF : Math.max(slipR, this.wheelSpin);
-      w.lock = w.front ? lockF : lockR;
-      w.spin = w.front ? 0 : this.wheelSpin;
-
-      // Modelo térmico de discos de freno (calentamiento proporcional a potencia de frenada, refrigeración por aire)
-      const bp = w.front ? brakePowerF : brakePowerR * 0.72;
-      const heatIn = clamp(bp / 1900, 0, 1.5) * 1.45;
-      const cool = (0.28 + spPos * 0.0085) * w.brakeTemp;
-      w.brakeTemp = clamp(w.brakeTemp + (heatIn / P.brakeCool - cool) * dt, 0, 1);
-      w.brakeC = 120 + w.brakeTemp * 930;
-    }
+    this._suspension(dt, Math.max(0, -lastFxf) * spPos, Math.max(0, -lastFxr) * spPos, slipF, slipR, lockF, lockR, spPos);
 
     // ---------- integrar posición ----------
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
@@ -895,30 +1008,7 @@ export class CarPhysics {
       this.yawRate += Math.sin(this.kerbPhase * 0.31) * 0.8 * Math.min(1, sp / 40) * dt;
     }
 
-    // Dinámica del chasis suspendido derivada directamente de las 4 suspensiones + fuerzas inerciales
-    const compF = (this.wheels[0].comp + this.wheels[1].comp) * 0.5;
-    const compR = (this.wheels[2].comp + this.wheels[3].comp) * 0.5;
-    const compL = (this.wheels[0].comp + this.wheels[2].comp) * 0.5;
-    const compRt = (this.wheels[1].comp + this.wheels[3].comp) * 0.5;
-
-    const heaveT = clamp(-(compF + compR) * 0.55, -0.038, 0.025);
-    const pitchT = clamp(-this.axF * 0.00115 + (compF - compR) * 0.38, -0.032, 0.026);
-    const rollT = clamp(this.ayF * 0.00085 + (compL - compRt) * 0.52, -0.045, 0.045);
-
-    const kBody = 120, cBody = 17;
-    this.heaveVel += (kBody * (heaveT - this.heave) - cBody * this.heaveVel) * dt;
-    const heavePrev = this.heave;
-    this.heave = clamp(this.heave + this.heaveVel * dt, -0.04, 0.03);
-    // tablón / patines del fondo contra el asfalto: la carrocería toca fondo en un bache o piano a velocidad
-    this.plankCool = Math.max(0, (this.plankCool || 0) - dt);
-    if (this.heave <= -0.0115 && heavePrev > -0.0115 && sp0 > 38 && this.plankCool <= 0) {
-      this.plankCool = .35;
-      this.events.push({ type: 'fondo', strength: clamp(-this.heaveVel * 8 + (sp0 - 38) / 45, .2, 1.5) });
-    }
-    this.pitchVel += (kBody * (pitchT - this.pitch) - cBody * this.pitchVel) * dt;
-    this.pitch = clamp(this.pitch + this.pitchVel * dt, -0.036, 0.03);
-    this.rollVel += (kBody * (rollT - this.roll) - cBody * this.rollVel) * dt;
-    this.roll = clamp(this.roll + this.rollVel * dt, -0.05, 0.05);
+    this._chasis(dt, sp0);
 
     this.suspension = avgBump;
     // coche levantado por un golpe rueda contra rueda: vuelo corto y caída amortiguada (limitado)
@@ -1007,11 +1097,10 @@ export class CarPhysics {
     const rel = wrapPi(this.heading - Math.atan2(tg.x, tg.z));
     const inner = P.halfWidth * Math.abs(Math.cos(rel)) + P.wheelBase * .5 * Math.abs(Math.sin(rel));
     const out = Math.abs(this.lat) - inner;
-    const ev = tlStep(this.tl, {
-      t: raceTime, out: out - lim, backIn: out < lim - .6, progressM: (this.progress + this.frac) * t.ds, v: Math.abs(this.v),
-      curvSignLat: (t.curv ? t.curv[this.index] : 0) * s, contactRecent: this.contactT > 0,
-      counting: raceTime > 0 && this.lap >= 1 && !this.finished, timed: !!this.timedSession
-    }, this.tlRules || TL_RULES);
+    const q = TL_IN; q.t = raceTime; q.out = out - lim; q.backIn = out < lim - .6; q.progressM = (this.progress + this.frac) * t.ds; q.v = Math.abs(this.v);
+    q.curvSignLat = (t.curv ? t.curv[this.index] : 0) * s; q.contactRecent = this.contactT > 0;
+    q.counting = raceTime > 0 && this.lap >= 1 && !this.finished; q.timed = !!this.timedSession;
+    const ev = tlStep(this.tl, q, this.tlRules || TL_RULES);
     this.offLimits = this.tl.off;
     if (ev) {
       this.trackLimits = this.tl.incidents; this.penalty = +(this.tl.penalty + this.extraPenalty).toFixed(2);

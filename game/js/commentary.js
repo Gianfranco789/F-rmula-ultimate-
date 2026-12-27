@@ -20,7 +20,8 @@ export function createDirector({ narr, getRace, gap }) {
     const parts = (b) => (b.texto.match(/\{(\w+)\}/g) || []).map(x => x.slice(1, -1));
     const file = (k, e) => e >= 2 && narr.hasClip(`n_${k}_x`) ? `n_${k}_x` : `n_${k}`;
     const night = def.hora === 'noche' || def.hora === 'crepusculo';
-    L = L.filter(b => parts(b).every(p => slots[p] && (!narr.hasClips || narr.hasClip(file(slots[p].k, b.energia)))) && (!o.has || o.has.test(b.texto)) && (!o.not || !o.not.test(b.texto)) && !(night && /\bsol\b/.test(b.texto)));
+    const nada = S?.r?.category === 'F2' ? /overtake|energía|batería/i : /\bDRS\b/;      // cada categoría tiene su sistema
+    L = L.filter(b => !nada.test(b.texto) && parts(b).every(p => slots[p] && (!narr.hasClips || narr.hasClip(file(slots[p].k, b.energia)))) && (!o.has || o.has.test(b.texto)) && (!o.not || !o.not.test(b.texto)) && !(night && /\bsol\b/.test(b.texto)));
     if (narr.hasClips) { const w = L.filter(b => narr.hasClip(b.id)); if (w.length) L = w; }
     let F = L.filter(b => !S.used.has(b.id)); if (!F.length) { if (prio < 2 || !L.length) return false; L.forEach(b => S.used.delete(b.id)); F = L; }
     if (o.energia != null) { const w = F.filter(b => b.energia === o.energia); if (w.length) F = w; }
@@ -95,6 +96,8 @@ export function createDirector({ narr, getRace, gap }) {
       if (S.close > 2.2 && r.time > 12 && cool('bat', 17)) { S.nb = (S.nb || 0) + 1; if (S.nb % 3 === 2) radio('ing_ataca'); else say('batalla', S.nb % 4 === 3 ? 'comentarista' : 'relator', { rival: ah, car: me }, 1, { ttl: 2.5 }) || radio('ing_ataca'); }
       else if (S.press > 2.4 && r.time > 12 && cool('def', 19)) { S.nd = (S.nd || 0) + 1; if (S.nd % 3 === 2) radio('ing_defiende', be?.phys.overtakeAvailable ? {} : { not: /tiene Overtake/ }); else say('defiende', 'relator', { rival: be, car: me }, 1, { ttl: 2.5 }); }
       if (p.overtakeActive && p.otArmed && !S.ot && cool('ot', 28)) say('overtake', 'relator', {}, 1, { ttl: 1.6 }); S.ot = !!p.overtakeActive;
+      if (p.drsOpen && !S.drs && p.gapAhead < 1.2 && cool('drs', 35)) say('drs', 'relator', {}, 1, { ttl: 1.6 }); S.drs = !!p.drsOpen;
+      if (be?.phys.drsOpen && !S.drsR && gb < 1.2 && cool('drsr', 35)) say('drs_rival', 'relator', {}, 1, { ttl: 1.6 }); S.drsR = !!be?.phys.drsOpen;
       const oR = !!be?.phys.otArmed && !!be?.phys.overtakeActive && gb < 1.4; if (oR && !S.otR && cool('otr', 30)) say('overtake_rival', 'relator', {}, 1, { ttl: 1.6 }); S.otR = oR;
       S.slip = (p.slipstream || 0) > .5 && p.v > 60 ? S.slip + h : 0; if (S.slip > 1 && cool('slip', 48)) say('rebufo', 'relator', {}, 0);
       // ---- gomas, clima y neutralización ----

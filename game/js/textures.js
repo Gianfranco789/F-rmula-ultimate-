@@ -1752,3 +1752,38 @@ export function simKerbNormal() {
   });
 }
 
+
+// ================================================= RUIDO Y MARCAS DEL SUELO (datos, no color)
+// Ruido de valor teselable, 64 celdas en 256 px y cuatro canales independientes. Los sombreadores del suelo lo leen en vez de calcularlo por
+// píxel: cuesta una fracción y, al tener mips, la variación se apaga con la distancia en lugar de hervir.
+const datos = (W, H, d, aniso) => {
+  const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; (t.userData ||= {}).shared = true;
+  return t;
+};
+let _ruidoS = null, _marcas = null;
+export function ruidoSuelo() {
+  if (_ruidoS) return _ruidoS;
+  const W = 256, M = 64, r = rng(4177), g = Float32Array.from({ length: M * M * 4 }, () => r()), d = new Uint8Array(W * W * 4), s = [0, 1, 2, 3].map(k => { const f = k / 4; return f * f * (3 - 2 * f); });
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    const i = x >> 2, j = y >> 2, i1 = (i + 1) % M, j1 = (j + 1) % M, fx = s[x & 3], fy = s[y & 3];
+    for (let c = 0; c < 4; c++) d[(y * W + x) * 4 + c] = 255 * ((g[(j * M + i) * 4 + c] * (1 - fx) + g[(j * M + i1) * 4 + c] * fx) * (1 - fy) + (g[(j1 * M + i) * 4 + c] * (1 - fx) + g[(j1 * M + i1) * 4 + c] * fx) * fy);
+  }
+  return _ruidoS = datos(W, W, d, 1);
+}
+// Marcas de rodadura, teselables: u = 8 m a lo ancho, v = 64 m a lo largo.
+// R pasadas de goma (vetas de un ancho de neumático) · G frenadas y derrapes (parejas de ruedas) · B árido estirado en el sentido de la marcha · A grietas selladas
+export function marcasPista() {
+  if (_marcas) return _marcas;
+  const W = 256, H = 512, r = rng(9043), a = new Float32Array(W * H * 4);
+  const pon = (x, y, c, v) => { const k = ((((y | 0) % H) + H) % H * W + (((x | 0) % W) + W) % W) * 4 + c; a[k] = 1 - (1 - a[k]) * (1 - v); };
+  // trazo a lo largo: x0 centro, ancho w (px), desde y0 durante n px, con deriva, bordes suaves y dibujo interior
+  const trazo = (c, x0, w, y0, n, amp, der, ini, fin, dib) => { const ph = r() * 9; for (let k = 0; k < n; k++) { const e = Math.min(1, k / (n * ini + 1), (n - k) / (n * fin + 1)), x = x0 + der * (k / n) ** 2, h = w / 2; for (let q = Math.floor(x - h - 1); q <= x + h + 1; q++) { const b = Math.min(1, Math.max(0, h + .7 - Math.abs(q - x))); if (b) pon(q, y0 + k, c, amp * e * b * (1 - dib * (.5 + .5 * Math.sin((q - x) * 2.1 + ph)))); } } };
+  for (let k = 0; k < 150; k++) trazo(0, r() * W, 5 + r() * 10, r() * H, 70 + r() * 330, .12 + r() * .3, (r() - .5) * 16, .3, .3, .25);
+  for (let k = 0; k < 13; k++) { const x = r() * W, y = r() * H, n = 50 + r() * 190, am = .35 + r() * .5, de = (r() - .5) * 26; for (const q of k % 4 ? [0, 51] : [0]) trazo(1, x + q, 9, y, n * (q ? .7 + r() * .3 : 1), am, de, .55, .06, .45); }
+  const f1 = fbm(W, H, r, [[64, .5], [32, .5]]); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a[(y * W + x) * 4 + 2] = r();
+  for (let k = 0; k < 7; k++) { let x = r() * W, y = r() * H; const tr = k % 3 === 0; for (let n = tr ? 60 + r() * 110 : 90 + r() * 200; n > 0; n--) { x += tr ? 1 : (r() - .5) * 2.4; y += tr ? (r() - .5) * 1.2 : 1; pon(x, y, 3, .85); pon(x + (tr ? 0 : 1), y + (tr ? 1 : 0), 3, .5); } }
+  const d = new Uint8Array(W * H * 4), B = (x, y) => a[((y + H) % H * W + (x + W) % W) * 4 + 2];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; let v = 0; for (let q = -2; q <= 2; q++) v += B(x, y + q); d[k] = 255 * a[k]; d[k + 1] = 255 * a[k + 1]; d[k + 2] = clamp255(255 * (.5 + (v / 5 - .5) * 1.5 + (f1[y * W + x] - .5) * .6)); d[k + 3] = 255 * a[k + 3]; }
+  return _marcas = datos(W, H, d, Math.min(8, MAX_ANISO));
+}

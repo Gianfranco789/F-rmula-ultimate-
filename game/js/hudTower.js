@@ -62,7 +62,7 @@ export function createTower({ root, lapEl, getRace, settings, fmt, fsec, clock, 
     let m = SEQ[R.seq][0]; if (m === 'vuelta' && !S.some(c => c.phys.lapTimes.length)) { R.seq = (R.seq + 1) % 4; R.st = 0; m = SEQ[R.seq][0]; } return m;
   }
   function value(c, i, S, r, m) {
-    const p = c.phys; if (c.dnf) return 'OUT';
+    const p = c.phys; if (c.dnf) return 'OUT'; if (c.dsq) return 'DSQ';
     if (m === 'mejor') { if (r.timeTrial) return fmt(p.bestLap); if (c.eliminated) return 'ELIM.'; const b = stageBest(c, r.timed), b0 = stageBest(S[0], r.timed); return !isFinite(b) ? (c.garage ? 'BOX' : 'Sin tiempo') : i === 0 ? fmt(b) : '+' + fsec(b - b0, 3); }
     if (p.inPit) return 'BOX'; if (m === 'vuelta') { const L = p.lapTimes; return L.length ? fmt(L[L.length - 1]) : '—'; }
     if (i === 0) return m === 'lider' ? 'Líder' : 'Intervalo'; const a = m === 'lider' ? S[0] : S[i - 1]; if (a.dnf || r.phase === 'intro' || r.phase === 'lights') return '—';

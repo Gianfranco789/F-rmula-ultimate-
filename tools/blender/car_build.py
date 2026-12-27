@@ -54,8 +54,11 @@ def clean(V, F, U, N):
         i += len(f)
     return V, F2, U2, np.concatenate(N2)
 
+def nuevo(kind):
+    if kind == 'f1': return Car(kind)
+    from car_f2_partes import CarF2; return CarF2(kind)
 def build_all(kind, lods=LODS):
-    car = Car(kind); objs = {}
+    car = nuevo(kind); objs = {}
     for q in lods:
         t = time.time(); G = pack(car.build(q), q == 'far')
         for (part, mat), g in G.items(): o = make(f'{q}__{part}__{mat}', *clean(np.concatenate(g['V']), g['F'], g['U'], np.concatenate(g['N'])), mat); o['lod'] = q; objs[o.name] = o
@@ -78,7 +81,7 @@ def build_all(kind, lods=LODS):
 
 def place_wheels(car, objs, q):
     out = []
-    for x, z, w in ((car.xf, 1.8, car.wf), (-car.xf, 1.8, car.wf), (car.xr, -1.8, car.wr), (-car.xr, -1.8, car.wr)):
+    for x, z, w in ((car.xf, car.zf, car.wf), (-car.xf, car.zf, car.wf), (car.xr, car.zr, car.wr), (-car.xr, car.zr, car.wr)):
         for nm in ('spin', 'fix'):
             s = objs.get(f'wheel_{q}__{nm}')
             if not s: continue

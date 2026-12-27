@@ -78,7 +78,7 @@ export function createWeatherFx({ scene, camera, track, env, quality, cars = [],
   let rt = null; const vc = new THREE.PerspectiveCamera(), n = new THREE.Vector3(), o = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), size = new THREE.Vector2(), LAY = 3; let reflOn = false, tagged = 0;
   const tag = () => { tagged = 1; const on = (x) => x.layers.enable(LAY); scene.traverse(x => { if (x.isLight || /^mundo_(kit|rotulos|arboles|semaforo|arboles3d)$|^pista_horizonte$/.test(x.name) || x === env.sky || x === halo) on(x); }); for (const c of cars) c.model.root.traverse(x => { if (x.isMesh) on(x); }); };
   // sonda de reflejos de la carrocería y dos focos reales (uno por lado) que siguen al jugador: brillos que recorren el coche
-  const me = cars.find(c => c.isPlayer), hq = quality === 'alta' || quality === 'ultra', probe = createEnvProbe({ scene, track, env, lamps, quality, night }), pDir = new THREE.Vector3(), pl = [];
+  const me = cars.find(c => c.isPlayer), hq = quality === 'alta' || quality === 'ultra', quieta = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches, probe = createEnvProbe({ scene, track, env, lamps, quality, night, quieta }), pDir = new THREE.Vector3(), pl = [];
   if (night && hq && lamps.length && track.updateWorld) for (const s of [-1, 1]) { const l = new THREE.PointLight('#fff3df', 0, 0, 2); l.castShadow = false; l.userData.noShadow = true; l.userData.L = lamps.filter(q => q.s === s); if (l.userData.L.length) { group.add(l); pl.push(l); } }
   const focos = (p) => { for (const l of pl) { const L = l.userData.L; let b = 0, bd = 1e9; for (let k = 0; k < L.length; k++) { const d = Math.hypot(L[k].x - p.x, L[k].z - p.z); if (d < bd) { bd = d; b = k; } } const q = L[b], per = (q.big ? 96 : 60) * .5, w = clamp(1 - (bd - (q.big ? 14 : 6)) / per, 0, 1); l.position.set(q.x, q.y, q.z); l.intensity = (q.big ? 900 : 230) * w * w * (3 - 2 * w); } };
   scene.userData.prePass = (renderer, cam) => {
@@ -95,6 +95,7 @@ export function createWeatherFx({ scene, camera, track, env, quality, cars = [],
   };
 
   // ---------------------------------------------------------------- por fotograma
+  let alto = innerHeight; const medir = () => { alto = innerHeight; }; addEventListener('resize', medir);
   const camP = new THREE.Vector3(), camV = new THREE.Vector3(), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), q5 = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), near = []; let first = true, lens = 0; const setU = (k, v) => { const u = final?.()?.uniforms?.[k]; if (u) u.value = v; };
   return {
     group,
@@ -114,7 +115,7 @@ export function createWeatherFx({ scene, camera, track, env, quality, cars = [],
       }
       if (me && pl.length) focos(me.model.root.position);
       im.instanceMatrix.needsUpdate = true; aK.needsUpdate = true;
-      if (cone) cone.material.uniforms.uK.value = (night ? .022 : .008) + .075 * rn; if (halo) { halo.material.uniforms.uK.value = (night ? .55 : .25) + .5 * rn; halo.material.uniforms.uH.value = innerHeight / 1.1; }
+      if (cone) cone.material.uniforms.uK.value = (night ? .022 : .008) + .075 * rn; if (halo) { halo.material.uniforms.uK.value = (night ? .55 : .25) + .5 * rn; halo.material.uniforms.uH.value = alto / 1.1; }
       reflOn = wet > .1 && !!res; if (!reflOn) WU.uReflOn.value = 0;
       // gotas: crecen con la lluvia y con el agua que levantan los coches de delante
       let ahead = 0; if (wet > .1) for (let c = 0; c < nc; c++) if (!cars[c].isPlayer && A[c].y > -900) { const dx = A[c].x - cam.position.x, dz = A[c].z - cam.position.z, d = Math.hypot(dx, dz); if (d < 45) { cam.getWorldDirection(v1); if ((dx * v1.x + dz * v1.z) / d > .85) ahead = Math.max(ahead, (1 - d / 45) * wet); } }
@@ -122,7 +123,7 @@ export function createWeatherFx({ scene, camera, track, env, quality, cars = [],
     },
     probe,
     dispose() {
-      probe?.dispose();
+      removeEventListener('resize', medir); probe?.dispose();
       delete scene.userData.prePass; WU.uReflOn.value = WU.uWet.value = WU.uDry.value = WU.uRain.value = 0; WU.tRefl.value = null; setU('lens', 0); if (rt) rt.dispose(); rt = null;
       group.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) x.material.dispose(); }); im.dispose(); scene.remove(group);
     }

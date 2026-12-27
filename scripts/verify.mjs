@@ -127,12 +127,17 @@ try {
         });
         // modo adelantamiento: el sistema existe y se activa con input.overtake
         extra.ot = await page.evaluate(() => { const p = window.__game.race.player.phys; return ['overtakeAvailable', 'overtakeActive', 'overtakeEnergy'].every(k => k in p); });
-        // sin DRS ni ERS: ni campos en la física, ni indicadores en el HUD, ni botón táctil, ni texto en la interfaz
+        // ERS: en ningún sitio. DRS: solo en la F2 y automático (pedido del 27-12-2026; lo prueba test-drs-ot-browser). En esta carrera
+        // de F1 no puede habilitarse en ningún coche ni un solo paso, ni aparecer en el HUD, ni existir como botón o tecla en ninguna categoría
         extra.noDrs = await page.evaluate(() => {
-          const p = window.__game.race.player.phys;
-          const fields = Object.keys(p).filter(k => /^(drs|ers)/i.test(k));
+          const g = window.__game, p = g.race.player.phys;
+          const fields = Object.keys(p).filter(k => /^ers/i.test(k));
+          // piso el DRS a la fuerza en todos los coches: la física de F1 lo tiene que ignorar
+          for (const c of g.race.cars) { if (c.phys.P.drs) fields.push('perfil F1 con DRS'); c.phys.drsPase = 7; }
+          for (let i = 0; i < 1200; i++) { g.sim(.05, 1 / 120); for (const c of g.race.cars) if (c.phys.drsOpen || c.phys.drsListo) { fields.push('DRS en F1: ' + c.team.abrev); i = 1200; } }
+          for (const c of g.race.cars) c.phys.drsPase = 0;
           const dom = [...document.querySelectorAll('[id],[data-k],[class]')].filter(e => /drs|\bers\b/i.test(e.id + ' ' + (e.dataset.k || '') + ' ' + e.className)).map(e => e.id || e.className);
-          const text = /\b(DRS|ERS)\b/.test(document.body.innerText + document.documentElement.innerHTML);
+          const text = /\bERS\b/.test(document.body.innerText + document.documentElement.innerHTML) || /\bDRS\b/.test(document.getElementById('hud').innerText);
           return { fields, dom, text };
         });
         // activación real con doble toque del acelerador (teclado): buscar un momento en que esté disponible,
@@ -180,7 +185,7 @@ try {
         ok('Pausa (Escape)', extra.pause);
         ok('Límites de pista: avisos 1–4/5 y 5.º aviso = +0,5 s con rótulo arriba', extra.pen[0].w === 1 && /AVISO 1\/5/.test(extra.pen[0].ban) && extra.pen[3].w === 4 && extra.pen[4].pen === 0.5 && extra.pen[4].w === 0 && /SANCIÓN/.test(extra.pen[4].ban), JSON.stringify(extra.pen.map(x => `${x.w}/${x.pen}/${x.ban}`)));
         ok('Modo adelantamiento presente en la física', extra.ot);
-        ok('Sin DRS ni ERS (física, HUD, controles y textos)', !extra.noDrs.fields.length && !extra.noDrs.dom.length && !extra.noDrs.text, JSON.stringify(extra.noDrs));
+        ok('Sin ERS en ningún sitio, y sin DRS en F1 (física, HUD y controles)', !extra.noDrs.fields.length && !extra.noDrs.dom.length && !extra.noDrs.text, JSON.stringify(extra.noDrs));
         ok('Modo adelantamiento se activa con doble toque del acelerador', extra.otFire.fired, JSON.stringify(extra.otFire));
         ok('HUD visible en carrera', extra.hud, `${extra.calls} draw calls en el último frame`);
         ok('Pantalla de resultados', resultsShown);

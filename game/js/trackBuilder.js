@@ -10,18 +10,43 @@ import { PHYS } from './physics.js';
 import { getPreset } from './env.js';
 import * as A from './envArt.js';
 import { worldReady } from './worldKit.js';
-import { roadMaterial, groundMaterial, kerbMaterial, paintMaterial } from './roadSurface.js';
+import { superficie, roadMaterial, groundMaterial, kerbMaterial, paintMaterial } from './roadSurface.js';
 import { planPit, buildWorld, worldDef } from './worldBuilder.js';
 import { ficha, pianosReales, murosReales, escapatorias, pintarEscapatorias, colorDe } from './circuitData.js';   // ficha: hora, asfalto, pianos y escapatorias reales
 
 const QUALITY = {
-  baja: { roadCols: 8, terrain: 120, trees: 1000, tufts: 0, fence: false, build: .45, lamps: 36, stands: .6 },
-  media: { roadCols: 12, terrain: 150, trees: 3000, tufts: 2500, fence: true, build: .75, lamps: 28, stands: .85 },
-  alta: { roadCols: 16, terrain: 180, trees: 6000, tufts: 6000, fence: true, build: 1, lamps: 22, stands: 1 },
-  ultra: { roadCols: 20, terrain: 220, trees: 9000, tufts: 11000, fence: true, build: 1, lamps: 18, stands: 1 }
+  baja: { roadCols: 6, terrain: 120, trees: 1000, tufts: 0, fence: false, build: .45, lamps: 36, stands: .6 },
+  media: { roadCols: 8, terrain: 150, trees: 3000, tufts: 2500, fence: true, build: .75, lamps: 28, stands: .85 },
+  alta: { roadCols: 10, terrain: 180, trees: 6000, tufts: 6000, fence: true, build: 1, lamps: 22, stands: 1 },
+  ultra: { roadCols: 12, terrain: 220, trees: 9000, tufts: 11000, fence: true, build: 1, lamps: 18, stands: 1 }
 };
 
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// Zonas de DRS de la F2: metros de la vuelta donde empieza la recta (y, si la recta tiene quiebros, donde termina). Son las rectas que
+// llevan zona en la realidad; la posición exacta de cada línea la fija el director de carrera, así que aquí sale del trazado.
+const DRS_RECTAS = {
+  monza: [[5126], [2600]], montecarlo: [[3075, 215]], silverstone: [[1056], [3996]], spa: [[1413], [6699]], suzuka: [[5478]], interlagos: [[737], [4053]],
+  marinabay: [[930, 1690], [3597], [4537]], sakhir: [[4865], [799], [2607]], albertpark: [[4827], [513], [2477], [3703]],
+  montreal: [[2325], [3057], [4169]], zandvoort: [[3958], [2656]], yasmarina: [[1375], [2795]]
+};
+/** Zonas de DRS: { det, ini, fin } en índices. La detección va antes de la curva que da a la recta; se abre ~60 m después de salir de ella. */
+export function zonasDRS(id, ks, N, ds) {
+  const recta = i => Math.abs(ks[(i + N * 2) % N]) < .005, idx = m => Math.round(m / ds) % N;
+  let R = DRS_RECTAS[id];
+  if (!R) {       // circuito sin dato: las dos rectas más largas
+    R = []; let a = 0; while (a < N && recta(a)) a++;
+    for (let k = 0, s = -1; k <= N; k++) { const c = recta(a + k); if (c && s < 0) s = k; if ((!c || k === N) && s >= 0) { if ((k - s) * ds > 380) R.push([((a + s) % N) * ds, 0, k - s]); s = -1; } }
+    R = R.sort((p, q) => q[2] - p[2]).slice(0, 2).map(r => [r[0]]);
+  }
+  return R.map(([m0, m1]) => {
+    let i = idx(m0), n = 0; while (!recta(i) && n++ < 60) i = (i + 1) % N;            // primer punto recto
+    let f = m1 ? idx(m1) : i; if (!m1) { n = 0; while (recta(f) && n++ < N) f = (f + 1) % N; }
+    let d = i; n = 0;                                                                   // vuelve hasta la entrada de la curva anterior
+    while (n++ < 400 / ds && !(Math.abs(ks[(d - 1 + N) % N]) < .003 && n * ds > 60)) d = (d - 1 + N) % N;
+    return { det: (d - Math.round(40 / ds) + N) % N, ini: (i + Math.round(60 / ds)) % N, fin: f };
+  }).sort((a, b) => a.ini - b.ini);
+}
 
 export function buildTrack(def, quality = 'alta', opts = {}) {
   const Q = QUALITY[quality] || QUALITY.alta;
@@ -211,8 +236,9 @@ export function buildTrack(def, quality = 'alta', opts = {}) {
       break;
     }
   }
+  const drsZonas = zonasDRS(def.id, ks, N, ds);
   const track = {
-    def, curve, N, ds, length, pts, tan, side, dist, curv: ks, slope, width, half, halfAt, bank, tilt, yAt: (i, lat) => pts[i].y + tilt(i, lat), otDetect, otActiva,
+    def, curve, N, ds, length, pts, tan, side, dist, curv: ks, slope, width, half, halfAt, bank, tilt, yAt: (i, lat) => pts[i].y + tilt(i, lat), otDetect, otActiva, drsZonas,
     line: lineS, speed, wallL, wallR, kerbL, kerbR, nearest, box, groundY, urbano, medL, medR,
     group: new THREE.Group(), startLights: [], animated: [], startIndex: 0
   };
@@ -263,6 +289,43 @@ class Geo {
     g.computeBoundingSphere();
     return g;
   }
+}
+
+// Malla del suelo por trozos: sólo se dibuja lo que entra en cámara, en UNA llamada (multi-draw). Los triángulos se reordenan por zonas del plano
+// (reparto en árbol, ≤ TROZO por hoja) y en cada pasada se unen las hojas visibles contiguas. Vale para cualquier cámara (aérea, reflejo, sombras) y
+// para trazados que se cruzan: el corte es por espacio, no por distancia a lo largo de la pista. Los vértices no se copian ni se tocan.
+let _t0 = null;
+const TROZO = 900, _fr = new THREE.Frustum(), _pv = new THREE.Matrix4(), CON_TROZOS = new Set(['ground', 'grass', 'runoff', 'paint', 'gravel', 'road', 'kerb']);
+function mallaPorTrozos(geo, mat) {
+  const src = geo.index.array, P = geo.attributes.position.array, nt = src.length / 3, cx = new Float32Array(nt), cz = new Float32Array(nt), ord = new Uint32Array(nt), hojas = [];
+  for (let t = 0; t < nt; t++) { ord[t] = t; const a = src[t * 3] * 3, b = src[t * 3 + 1] * 3, c = src[t * 3 + 2] * 3; cx[t] = (P[a] + P[b] + P[c]) / 3; cz[t] = (P[a + 2] + P[b + 2] + P[c + 2]) / 3; }
+  const parte = (i0, i1, prof) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, sx = 0, sz = 0;
+    for (let i = i0; i < i1; i++) { const t = ord[i], x = cx[t], z = cz[t]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; sx += x; sz += z; }
+    if (i1 - i0 > TROZO && prof < 14) {
+      const X = x1 - x0 > z1 - z0, q = X ? cx : cz, m = (X ? sx : sz) / (i1 - i0); let a = i0, b = i1 - 1;
+      while (a <= b) { if (q[ord[a]] < m) a++; else { const t = ord[a]; ord[a] = ord[b]; ord[b--] = t; } }
+      if (a > i0 && a < i1) { parte(i0, a, prof + 1); parte(a, i1, prof + 1); return; }
+    }
+    hojas.push([i0, i1]);
+  };
+  parte(0, nt, 0);
+  const idx = new src.constructor(src.length), cajas = [];
+  for (let i = 0; i < nt; i++) { const t = ord[i] * 3; idx[i * 3] = src[t]; idx[i * 3 + 1] = src[t + 1]; idx[i * 3 + 2] = src[t + 2]; }
+  for (const [a, b] of hojas) { const bx = new THREE.Box3(), v = new THREE.Vector3(); for (let i = a * 3; i < b * 3; i++) { const k = idx[i] * 3; bx.expandByPoint(v.set(P[k], P[k + 1], P[k + 2])); } cajas.push(bx); }
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const m = new THREE.BatchedMesh(hojas.length, 1, 1, mat), by = 3 * idx.BYTES_PER_ELEMENT;
+  m.geometry.dispose(); m.geometry = geo; m.boundingSphere = geo.boundingSphere;
+  // todas las hojas usan la matriz 0 (identidad): dos texturas mínimas compartidas por todas las mallas
+  if (!_t0) { _t0 = [m._matricesTexture, m._indirectTexture]; _t0[1].image = { data: new Uint32Array(1024), width: 32, height: 32 }; _t0[0].image.data.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); for (const t of _t0) { t.needsUpdate = true; (t.userData ||= {}).shared = true; } }
+  [m._matricesTexture, m._indirectTexture] = _t0;
+  m.onBeforeRender = (r, sc, cam) => {
+    _fr.setFromProjectionMatrix(_pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), r.coordinateSystem);
+    const S = m._multiDrawStarts, C = m._multiDrawCounts; let n = 0, fin = -1;
+    for (let i = 0; i < hojas.length; i++) { if (!_fr.intersectsBox(cajas[i])) continue; const [a, b] = hojas[i]; if (a === fin) C[n - 1] += (b - a) * 3; else { S[n] = a * by; C[n++] = (b - a) * 3; } fin = b; }
+    m._multiDrawCount = n;
+  };
+  return m;
 }
 
 // caja orientada (con yaw) añadida a un Geo; uvFn opcional por cara; color común
@@ -338,8 +401,11 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
   const idC = (hex, fb) => C(hex || fb);
   const lam = (o) => new THREE.MeshLambertMaterial(o);
   const pbrTrack = quality !== 'baja';
-  const roadPBR = pbrTrack ? T.simAsphaltPBR(def.width || 13) : null;
-  const M = {
+  // KIT: mundo 3D de Blender (world_kit/world_trees) con superficies horneadas. Sin él (o en el laboratorio de entorno) se usa la versión procedural.
+  const KIT = !opts.lab && worldReady();
+  const roadPBR = pbrTrack && !KIT ? T.simAsphaltPBR(def.width || 13) : null;
+  // con el kit no se pintan los lienzos de la versión procedural, que nunca llegaban a verse
+  const M = KIT ? { ground: 0, road: 0, kerb: 0, runoff: 0, paint: 0, gravel: 0, grass: 0, struct: lam({ vertexColors: true }), lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .96, .88).multiplyScalar(night ? 5 : 3) }) } : {
     ground: A.patchTerrain(lam({ map: T.simGround(suelo === 'ciudad' ? 'ciudad' : suelo), vertexColors: true }), terrainLook),
     road: pbrTrack
       ? new THREE.MeshStandardMaterial({
@@ -376,23 +442,20 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
     facade: lam({ map: T.simFacade(false, tema.fachada || (def.id === 'montecarlo' ? 'med' : tema.rascacielos ? 'cristal' : 'moderno')), vertexColors: true }),
     lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .96, .88).multiplyScalar(night ? 5 : 3) })
   };
-  if (night || dusk) { M.facade.emissiveMap = T.simFacade(true, tema.fachada || (def.id === 'montecarlo' ? 'med' : tema.rascacielos ? 'cristal' : 'moderno')); M.facade.emissive = new THREE.Color(1, 1, 1); M.facade.emissiveIntensity = night ? 1.1 : .55; }
-  M.road.userData.ownEnv = pbrTrack ? .58 : .35;
-  if (pbrTrack) M.kerb.userData.ownEnv = .38;
-  // KIT: mundo 3D de Blender (world_kit/world_trees) con superficies horneadas. Sin él (o en el laboratorio de entorno) se usa la versión procedural.
-  const KIT = !opts.lab && worldReady();
+  if (!KIT && (night || dusk)) { M.facade.emissiveMap = T.simFacade(true, tema.fachada || (def.id === 'montecarlo' ? 'med' : tema.rascacielos ? 'cristal' : 'moderno')); M.facade.emissive = new THREE.Color(1, 1, 1); M.facade.emissiveIntensity = night ? 1.1 : .55; }
+  if (!KIT) M.road.userData.ownEnv = pbrTrack ? .58 : .35;
+  if (pbrTrack && !KIT) M.kerb.userData.ownEnv = .38;
   if (KIT) {
     const hqS = quality !== 'baja', sr = suelo === 'desierto' ? 'arena' : 'hierba', L = terrainLook;
-    for (const k of ['ground', 'grass', 'road', 'kerb', 'runoff', 'gravel', 'paint', 'pit', 'barrier', 'fence', 'edge', 'atlas', 'facade']) { M[k].dispose(); }
     const tintG = { prado: [1, 1, 1], dunas: [1.22, 1.08, .92], desierto: [1, 1, 1], ciudad: [1, 1, 1] }[suelo];
     M.ground = groundMaterial(suelo === 'ciudad' ? 'asfalto' : sr, { hq: hqS, tint: suelo === 'ciudad' ? [1.35, 1.33, 1.28] : tintG, macroA: L.macroA, macroB: L.macroB, mowDir: L.mowDir, mow: 0, key: 'T' });
     M.grass = groundMaterial(sr, { hq: hqS, tint: tintG, macroA: L.macroA, macroB: L.macroB, mow: L.stripe ? 1 : 0, mowDir: L.mowDir, key: 'G' });
-    const FA = ficha(def.id)?.asf, gr = FA?.grava || (suelo === 'desierto' ? [1.1, 1, .85] : [1, 1, 1]), tr = (FA?.tono || [1, 1, 1]).map(v => .4 + .6 * v);   // ficha: tono de la grava y del asfalto exterior
+    const FA = ficha(def.id)?.asf, gr = FA?.grava || (suelo === 'desierto' ? [1.1, 1, .85] : [1, 1, 1]), tr = (superficie(def.id)?.tono || FA?.tono || [1, 1, 1]).map(v => .4 + .6 * v);   // ficha: tono de la grava y del asfalto exterior
     M.gravel = groundMaterial('grava', { hq: hqS, tint: gr, macroA: [1.05, 1.03, 1], macroB: [.92, .92, .93] });
     M.runoff = groundMaterial('asfalto', { hq: hqS, tint: [1.12 * tr[0], 1.11 * tr[1], 1.09 * tr[2]], macroA: [1.08, 1.07, 1.05], macroB: [.86, .87, .88], key: 'R' });
-    M.road = roadMaterial({ width, hq: hqS, asf: ficha(def.id)?.asf }); M.kerb = kerbMaterial(...(tema.kerb || ['#c8102e', '#f2f2ee']), hqS, /* ficha */ ficha(def.id)?.piano); M.paint = paintMaterial(hqS); M.kpaint = paintMaterial(hqS);
+    M.road = roadMaterial({ width, hq: hqS, asf: ficha(def.id)?.asf, sup: superficie(def.id) }); M.kerb = kerbMaterial(...(tema.kerb || ['#c8102e', '#f2f2ee']), hqS, /* ficha */ ficha(def.id)?.piano, superficie(def.id)?.cola); M.paint = paintMaterial(hqS); M.kpaint = paintMaterial(hqS);
   }
-  const G = {}; for (const k of Object.keys(M)) G[k] = new Geo();
+  const G = {}; for (const k of [...Object.keys(M), 'edge', 'pit', 'barrier', 'fence', 'atlas', 'facade']) G[k] ||= new Geo();
   if (KIT) for (const k of ['runoff', 'gravel']) G[k].useE = true;
   G.ground.useE = G.grass.useE = true; if (KIT) G.road.useE = true; G.grass.E = 1;
 
@@ -701,11 +764,13 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
         const m = [e.t[1][i] % 4, e.t[2][i] % 4], cerca = e.a[i] < 4; t2[i] = m.includes(1) ? (cerca ? 1 : 2) : m[0] === 0 && m[1] === 0 ? 0 : m[1] === 0 && e.b[i] < 6 ? 0 : 2;
       }
       const lim = [() => 0, (i) => Math.min(wM(i), e.a[i]), (i) => Math.min(wM(i), Math.max(e.a[i], e.b[i])), wM], Gs = [G.grass, G.gravel, G.runoff, G.runoff, G.grass], VERDE = [.3, .5, .26];
+      // m hasta el borde exterior del asfalto si allí empieza hierba/tierra (100 − m) o grava (200 − m); 0 = sin borde
+      const orilla = (i, q, d) => { for (let n = q + 1; n < 3; n++) { if (lim[n + 1](i) - lim[n](i) < .06) continue; const t = e.t[n][i]; return t === 1 ? Math.max(100.6, 200 - d) : t === 0 || t === 4 ? Math.max(0, 100 - d) : 0; } return 0; };
       for (let q = 0; q < 3; q++) for (let tp = 0; tp < 5; tp++) {
         const Gx = Gs[tp], fl = new Uint8Array(N); let hay = 0; for (let i = 0; i < N; i++) if (e.t[q][i] === tp && Math.max(lim[q + 1](i) - lim[q](i), lim[q + 1]((i + 1) % N) - lim[q]((i + 1) % N)) > .06) { fl[i] = 1; hay = 1; }
         if (hay) for (const [i0, i1] of runs(fl)) ribbon(Gx, i0, i1 + 1, (i) => { const a = halfAt[i] + lim[q](i), b = halfAt[i] + lim[q + 1](i), w = b - a, c = tp % 4 > 1 ? [a, b] : [a, a + Math.min(1.1, w * .3), b - Math.min(1.4, w * .3), b]; return s > 0 ? c : c.map(v => -v).reverse(); }, {
           dy: (i, lat, k) => tp === 1 && (k === 1 || k === 2) ? -.02 : tp % 4 > 1 ? (urbano && !q ? .045 : .035) : .025, uv: (i, lat) => { const [x, , z] = P(i, lat); return KIT ? [0, 0] : [x / 8, z / 8]; },
-          col: (i, lat, k) => { Gx.E = tp === 0 ? (k === 0 || k === 3 ? 2 : 1) : tp === 4 ? 1 : 0; return tp === 3 ? AR : tp === 4 ? VERDE : 1; } });
+          col: (i, lat, k) => { Gx.E = tp === 0 ? (k === 0 || k === 3 ? 2 : 1) : tp === 4 ? 1 : tp === 2 ? orilla(i, q, (s > 0 ? k : 1 - k) ? 0 : lim[q + 1](i) - lim[q](i)) : 0; return tp === 3 ? AR : tp === 4 ? VERDE : 1; } });
       }
       pintarEscapatorias(track, { G: G.paint, P, W: (i) => W[i], halfAt, kw: KW - .02, libre: (j) => !(pz && pz.side === s && pz.zone[j % N]) && !(s === pitSide && pitIdx.includes(j % N)), lado: s });
     } else
@@ -866,6 +931,7 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
     const a = V(s0, l0, reg[0], reg[1]), b = V(s0, l1, reg[2], reg[1]), c = V(s1, l1, reg[2], reg[3]), d = V(s1, l0, reg[0], reg[3]);
     G.atlas.quadF(a, b, c, d, 0, 1, 0);
   }
+  const cajon = (i, s0, s1, l0, l1, c) => { const t = tan[i], sd = side[i], p = pts[i], V = (s, l) => G.kpaint.v(p.x + t.x * s + sd.x * l, p.y + tilt(i, l) + .036 + .07 * (1 - Math.min(1, (l / halfAt[i]) ** 2)), p.z + t.z * s + sd.z * l, 0, 0, c[0], c[1], c[2]); G.kpaint.quadF(V(s0, l0), V(s0, l1), V(s1, l1), V(s1, l0), 0, 1, 0); };
   // línea de meta a cuadros (en varias tiras para seguir el bombeo)
   for (let k = 0; k < 4; k++) decal(0, -.8, .8, -half + k * width / 4, -half + (k + 1) * width / 4, atlasUV.checker);
   track.grid = [];
@@ -875,6 +941,10 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
     const lat = (k % 2 ? 1 : -1) * 2.9;
     const p = pts[idx], sd = side[idx], t = tan[idx];
     track.grid.push({ index: idx, lat, pos: new THREE.Vector3(p.x + sd.x * lat, p.y, p.z + sd.z * lat), heading: Math.atan2(t.x, t.z) });
+    if (KIT) { // cajón reglamentario actual: 2,7 m de ancho, laterales largos y guía amarilla que sale hacia los lados
+      cajon(idx, 2.96, 3.1, lat - 1.35, lat + 1.35, WHITEP); for (const q of [-1, 1]) { cajon(idx, .5, 2.96, lat + q * 1.29 - .06, lat + q * 1.29 + .06, WHITEP); cajon(idx, 2.86, 2.94, lat + q * 1.95 - .6, lat + q * 1.95 + .6, [.62, .4, .05]); }
+      continue;
+    }
     decal(idx, 2.9, 3.1, lat - 1.2, lat + 1.2, atlasUV.white);
     decal(idx, 1.9, 2.9, lat - 1.2, lat - 1.0, atlasUV.white);
     decal(idx, 1.9, 2.9, lat + 1.0, lat + 1.2, atlasUV.white);
@@ -1592,7 +1662,7 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
   for (const k of order) {
     if (!G[k]?.count) continue;
     const geo = G[k].build();
-    const mesh = new THREE.Mesh(geo, M[k]);
+    const mesh = KIT && CON_TROZOS.has(k) ? mallaPorTrozos(geo, M[k]) : new THREE.Mesh(geo, M[k]);
     mesh.receiveShadow = ['ground', 'grass', 'runoff', 'paint', 'gravel', 'edge', 'road', 'kerb', 'kpaint', 'barrier', 'struct', 'pit', 'atlas'].includes(k);
     if (k === 'edge') mesh.renderOrder = 1;
     mesh.castShadow = false;

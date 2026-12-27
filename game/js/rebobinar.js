@@ -19,7 +19,7 @@ function volver(f) {
   for (let i = 0; i < f.k.length; i++) { const q = f.v[i]; f.o[f.k[i]] = 'x' in q ? q.x : volver(q); }
   return f.o;
 }
-const COCHE = ['prevPos', 'pitLapAsked', 'pitWant', 'dnf', 'eliminated', 'garage', 'lostFw', 'stillT'], CARRERA = ['time', 'lastPos', 'lastOvertakeT', 'assistT'];
+const COCHE = ['prevPos', 'pitLapAsked', 'pitWant', 'dnf', 'dsq', 'eliminated', 'garage', 'lostFw', 'stillT'], CARRERA = ['time', 'lastPos', 'lastOvertakeT', 'assistT'];
 const toma = (o, K) => K.map(k => o[k]), pone = (o, K, v) => K.forEach((k, i) => { o[k] = v[i]; });
 
 export class Rebobinador {

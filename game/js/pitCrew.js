@@ -44,7 +44,7 @@ export function createPitCrew({ scene, track, getQuality = () => 'alta', audio =
   const rueda = (comp, m) => { const w = spawnDebris('wheel', { kit: m.kit, compound: comp }); w.castShadow = q !== 'baja'; w.frustumCulled = false; w.visible = false; G.add(w); return w; };
   const release = () => { if (!car) return; const off = car.phys.damage?.wheelOff || []; car.model.wheels.forEach((w, k) => { w.off = !!off[k]; }); for (const w of [...viejas, ...nuevas]) { w.removeFromParent(); w.dispose?.(); } viejas.length = nuevas.length = 0; car = null; G.visible = false; key = ''; };
   function assign(c) {
-    release(); car = c; W0 = c.model.wheels.map(w => ({ x: Math.abs(w.steer.position.x), w: w.width })); const ctl = c.phys.pitCtl;
+    release(); car = c; W0 = c.model.wheels.map(w => ({ x: Math.abs(w.steer.position.x), z: Math.abs(w.steer.position.z), w: w.width })); const ctl = c.phys.pitCtl;
     for (const p of crew) p.setTeam(c.team);
     for (let k = 0; k < 4; k++) { viejas.push(rueda(c.phys.tyre.compound, c.model)); nuevas.push(rueda(ctl.compound, c.model)); }
     const t = track, i = track.pit.boxI[ctl.slot], tg = t.tan[i], sd = t.side[i], lat = isFinite(track.pit.boxLat) ? track.pit.boxLat : track.pit.lat;
@@ -59,7 +59,7 @@ export function createPitCrew({ scene, track, getQuality = () => 'alta', audio =
   }
   // pone una rueda suelta y a quien la lleva. lado: signo X · dz: hacia dónde va (+ morro) · f: 0 en el buje … 1 apartada
   function llevar(w, p, k, dz, f, far, dt, y = 0) {
-    const [sx, ez] = W[k], out = ss(0, .42, f) * .52 + ss(.3, 1, f) * .22, along = ss(.30, 1, f) * far, x = sx * (W0[k].x + out), z = ez * 1.8 + dz * along, h = R + y * (1 - ss(.1, .7, f));
+    const [sx, ez] = W[k], out = ss(0, .42, f) * .52 + ss(.3, 1, f) * .22, along = ss(.30, 1, f) * far, x = sx * (W0[k].x + out), z = ez * W0[k].z + dz * along, h = R + y * (1 - ss(.1, .7, f));
     w.position.set(x, h, z); w.rotation.set(0, (sx < 0 ? Math.PI : 0) + sx * dz * ss(.2, 1, f) * .5, 0);
     const a = FI, dx = Math.cos(a) * .56 * sx, ddz = Math.sin(a) * .56 * dz, r = p.root, nx = x + dx, nz = z + ddz, v = Math.hypot(nx - r.position.x, nz - r.position.z) / Math.max(dt, .001);
     r.position.set(nx, 0, nz); r.rotation.y = Math.atan2(-dx, -ddz); p.play(v > .5 && v < 40 ? 'rueda_paso' : 'rueda_manos', { fade: .12, speed: 1.3 });
@@ -76,7 +76,7 @@ export function createPitCrew({ scene, track, getQuality = () => 'alta', audio =
     const fOff = ss(.19, .46, u), fOn = 1 - ss(.36, .60, u), gun1 = u > .05 && u < .19, gun2 = u > .62 && u < .80, atras = ss(.18, .25, u) - ss(.58, .64, u), hecho = u >= .82;
     for (let k = 0; k < 4; k++) {
       const [sx, ez] = W[k], j = .012 * Math.sin(k * 2.3), p = guns[k], x = W0[k].x + W0[k].w * .5 + .60 + atras * .42 + (hecho ? .16 * ss(.82, .92, u) : 0) + (phase === 'carril' || phase === 'entrada' ? .12 : 0);
-      p.root.position.set(sx * x, 0, ez * 1.8); p.root.rotation.y = -sx * Math.PI / 2; p.play(hecho ? 'pistola_lista' : 'pistola_rueda', { fade: .16 });
+      p.root.position.set(sx * x, 0, ez * W0[k].z); p.root.rotation.y = -sx * Math.PI / 2; p.play(hecho ? 'pistola_lista' : 'pistola_rueda', { fade: .16 });
       const on = (gun1 || gun2) && phase === 'parado'; if (on && zumb[k] !== (gun1 ? 1 : 2)) { zumb[k] = gun1 ? 1 : 2; const d = cam.position.distanceTo(G.position); if (d < 60) audio?.wheelGun?.((car.isPlayer ? 1 : .5) * (1 - d / 70), B * .14, k * .03 + Math.random() * .03); } void j;
       const w = m.wheels[k], dam = !!car.phys.damage?.wheelOff?.[k], sacada = phase === 'parado' && u > .19, puesta = u > .60; w.off = sacada ? !puesta : dam && !puesta && phase !== 'fuera';
       viejas[k].visible = sacada && !dam; nuevas[k].visible = phase !== 'fuera' && !puesta;
@@ -87,7 +87,7 @@ export function createPitCrew({ scene, track, getQuality = () => 'alta', audio =
     }
     const sube = ctl && phase === 'parado' ? ctl.jack : 0, quita = phase === 'fuera' ? 1 : phase === 'parado' ? ss(T - .30, T + .22, s) : 0;
     for (const J of jacks) {
-      const { L, pad } = J.g.userData, dx = J.s > 0 ? gs * 1.75 * quita : 0, dz = J.s > 0 ? .25 * quita : .5 * quita, z = J.s * (J.s > 0 ? 3.28 : 3.12) + J.s * dz + J.s * (phase === 'parado' ? .5 * (1 - ss(0, .04, u)) : phase === 'fuera' ? 0 : .5);
+      const { L, pad } = J.g.userData, dx = J.s > 0 ? gs * 1.75 * quita : 0, dz = J.s > 0 ? .25 * quita : .5 * quita, z = J.s * (car.model.category === 'F2' ? J.s > 0 ? 3.02 : 3.04 : J.s > 0 ? 3.28 : 3.12) + J.s * dz + J.s * (phase === 'parado' ? .5 * (1 - ss(0, .04, u)) : phase === 'fuera' ? 0 : .5);
       J.g.position.set(dx, 0, z); J.g.rotation.y = J.s > 0 ? 0 : Math.PI; const hy = mix(1.02, .58, sube); L.rotation.x = -Math.asin(cl((hy - .13) / .98, -1, 1)); pad.position.y = .13 + sube * .07;
       const zz = .02 + .98 * Math.cos(L.rotation.x); J.p.root.position.set(dx, 0, z + J.s * (zz + .46)); J.p.root.rotation.y = J.s > 0 ? Math.PI : 0; J.p.play('gato', { fade: 0, speed: 0 }); J.p.seek(cl(sube, 0, .999));
     }

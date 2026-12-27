@@ -44,7 +44,8 @@ def uv_helmet(c):
 class Car:
     def __init__(s, kind):
         s.kind = kind; s.F1 = kind == 'f1'; s.F = car_body.body_f1() if s.F1 else car_body.body_f2()
-        s.xf, s.xr, s.wf, s.wr = (.81, .7625, .28, .375) if s.F1 else (.805, .77, .29, .36)
+        s.xf, s.xr, s.wf, s.wr = (.81, .7625, .28, .375) if s.F1 else (.7975, .755, .305, .39)
+        s.zf, s.zr = (1.8, -1.8) if s.F1 else (1.26, -1.875)      # F2: batalla real, 3,135 m
         s.cache = {}
     # ---------------------------------------------------------------- infraestructura
     def begin(s, q):
@@ -228,11 +229,11 @@ class Car:
         zf, yb = (.60, .652) if s.F1 else (.60, .665)
         def mk():
             G = Grid((-.026, .56, -.56), (.42, 1.0, .74), .0065); d = None
-            ring = catmull([(0, .915, .33), (.10, .915, .305), (.205, .905, .215), (.272, .885, .06), (.295, .855, -.13), (.292, .79, -.30), (.283, .70, -.42), (.27, .60, -.52)], 40)
+            ring = catmull([(0, .915, .33), (.10, .915, .305), (.205, .905, .215), (.272, .885, .06), (.295, .855, -.13), (.292, .79, -.30), (.283, .70, -.42), (.27, .60, -.52)], 40); baja = 0 if s.F1 else .028; ring[:, 1] -= baja*ss(.62, .84, ring[:, 1])
             for a, b in zip(ring[:-1], ring[1:]):
                 q = capsule(G, a, b, .0235); d = q if d is None else np.minimum(d, q)
             # carenado: afila la parte trasera del tubo
-            pil = None; path = catmull([(0, .912, .335), (0, .895, .40), (0, .80, .505), (0, yb, zf), (0, yb - .06, zf + .05)], 18); g = Grid.__new__(Grid); g.__dict__ = dict(G.__dict__); g.X = G.X / .5
+            pil = None; path = catmull([(0, .912 - baja, .335), (0, .895 - baja, .40), (0, .80 - baja*.6, .505), (0, yb, zf), (0, yb - .06, zf + .05)], 18); g = Grid.__new__(Grid); g.__dict__ = dict(G.__dict__); g.X = G.X / .5
             for a, b in zip(path[:-1], path[1:]):
                 q = capsule(g, a, b, .036) * .62; pil = q if pil is None else np.minimum(pil, q)
             d = smin(d, pil, .05); foot = ellipsoid(G, (.279, .668, -.42), (.034, .042, .13)); d = smin(d, foot, .06)
@@ -337,21 +338,21 @@ class Car:
         s.dp = 'susp'; s._suspension(); s.dp = 'body'      # el juego dobla estos brazos con el recorrido de cada rueda
     def _suspension(s):
         if s.FAR: return
-        F1 = s.F1; n = s.S(5, 3); r = 'carbon'; hx = s.xf - s.wf/2 - .012; Z = 1.8; W = lambda z, y: float(s.surf_side(y, z)[0][0]) - .012; t, c = (.017, .062) if F1 else (.02, .04)
+        F1 = s.F1; n = s.S(5, 3); r = 'carbon'; hx = s.xf - s.wf/2 - .012; Z = s.zf; W = lambda z, y: float(s.surf_side(y, z)[0][0]) - .012; t, c = (.017, .062) if F1 else (.02, .04)
         hu, hl = (hx + .02, .485, Z), (hx + .035, .215, Z)
-        L = [((W(2.13, .36), .365, 2.13), hu), ((W(1.42, .50), .50, 1.42), hu), ((W(2.08, .285), .285, 2.08), hl), ((W(1.40, .31), .31, 1.40), hl)]
+        L = [((W(Z + .33, .36), .365, Z + .33), hu), ((W(Z - .38, .50), .50, Z - .38), hu), ((W(Z + .28, .285), .285, Z + .28), hl), ((W(Z - .40, .31), .31, Z - .40), hl)]
         for a, b in L: s.both(r, strut(a, b, t, c, n, 1.12, .85))
-        s.both(r, strut((W(1.72, .455), .455, 1.72), (hx + .01, .262, 1.80), t*1.05, c*.72, n)); s.both(r, strut((W(1.98, .335), .335, 1.98), (hx + .02, .34, 1.93), t*.85, c*.7, n))
+        s.both(r, strut((W(Z - .08, .455), .455, Z - .08), (hx + .01, .262, Z), t*1.05, c*.72, n)); s.both(r, strut((W(Z + .18, .335), .335, Z + .18), (hx + .02, .34, Z + .13), t*.85, c*.7, n))
         if s.HI:   # rótulas y mangueta
             for a, b in L: s.both('trim:metal', lathe([(0, .012), (.011, .009), (.014, 0), (.011, -.009), (0, -.012)], s.S(6, 6), 'x', b))
-            s.both('trim:alu', strut((hx + .03, .19, 1.80), (hx + .02, .51, 1.80), .03, .07, 5))
+            s.both('trim:alu', strut((hx + .03, .19, Z), (hx + .02, .51, Z), .03, .07, 5))
         # toma de freno delantera: conducto hueco
         def scoop(x, y, z, w, h, L0, sx=1):
             m = s.S(12, 8); a = np.arange(m)/m*2*np.pi; sec = np.stack([np.sign(np.cos(a))*np.abs(np.cos(a))**.6*w, np.sign(np.sin(a))*np.abs(np.sin(a))**.6*h], 1); P = []
             for q in np.linspace(0, 1, s.S(4, 2) + 1): k = 1 - .25*q; P.append([(x + p[0]*k + .03*q, y + p[1]*k, z - L0*q - .2*p[1]*(1 - q)) for p in np.vstack([sec, sec[:1]])])
             return shell(P, .004)
         s.both('carbon', scoop(hx - .045, .355, Z + .19, .034, .085 if F1 else .06, .16)); s.both('trim:matte', box((hx - .03, .355, Z + .05), (.03, .07, .012), .004))
-        zr = -1.8; rx = s.xr - s.wr/2 - .012; hu, hl = (rx + .02, .50, zr), (rx + .03, .205, zr)
+        zr = s.zr; rx = s.xr - s.wr/2 - .012; hu, hl = (rx + .02, .50, zr), (rx + .03, .205, zr)
         L = [((.15, .46, zr + .33), hu), ((.09, .455, zr - .17), hu), ((.19, .235, zr + .36), hl), ((.11, .235, zr - .19), hl)]
         for a, b in L: s.both(r, strut(a, b, t, c*1.05, n, 1.15, .85))
         s.both(r, strut((.15, .24, zr + .20), (rx, .47, zr + .02), t, c*.7, n)); s.both(r, strut((.09, .35, zr - .22), (rx + .02, .34, zr - .13), t*.8, c*.6, n))
@@ -397,7 +398,7 @@ class Car:
         s.add('paint', shell(P, .009 if s.HI else .012), uv=uv_body)
     # ---------------------------------------------------------------- ruedas
     def wheel_far(s):
-        for x, z, w in ((s.xf, 1.8, s.wf), (s.xr, -1.8, s.wr)):
+        for x, z, w in ((s.xf, s.zf, s.wf), (s.xr, s.zr, s.wr)):
             s.both('tyre', lathe([(.21, w*.38), (.30, w*.5), (.345, w*.47), (.36, w*.36), (.36, -w*.36), (.345, -w*.47), (.30, -w*.5), (.21, -w*.38)], 10, 'x', (x, .36, z)))
             s.both('rim', lathe([(0, w*.25), (.21, w*.38)], 10, 'x', (x, .36, z))); s.both('tyre', lathe([(.21, -w*.38), (0, -w*.25)], 10, 'x', (x, .36, z)))
     def build(s, q):
@@ -414,6 +415,7 @@ def orient_uv(V, F, U):
     return V, F
 WS = lambda k: ((k + .5) / 16, .37)
 def wheel_parts(kind, q):
+    if kind == 'f2': from car_f2_partes import wheel_f2; return wheel_f2(q)
     F1 = kind == 'f1'; HERO, HI, MID = q == 'hero', q == 'hi', q == 'mid'; n = {'hero': 88, 'hi': 34, 'mid': 18}[q]; spin, fix = [], []
     prof = [(.395, .2255), (.43, .234), (.462, .247), (.488, .270), (.499, .297), (.494, .323), (.470, .3425), (.425, .3535), (.36, .3580), (.24, .3595), (.1, .36)]
     full = prof + [(-x, r) for x, r in prof[::-1]]

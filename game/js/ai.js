@@ -5,8 +5,8 @@
 // Sin asignaciones por fotograma: el objeto de salida se reutiliza.
 import * as THREE from 'three';
 import { PACE } from './paceData.js';
+import { clamp, decimales } from './physics.js';
 
-const clamp = THREE.MathUtils.clamp;
 const wrapPi = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const G = 9.81;
 
@@ -95,9 +95,15 @@ export function speedProfile(c, cornerK = .93, brakeK = .85, out = null, kPt = n
   return v;
 }
 
+const NACEN_EN_CERO = 'attackCool yI gesT lastThr par profT cornerK brakeK profGrip profAero profEje blockT'.split(' ');
+const CAMPOS_IA = 'skill phase lane laneTarget overtakeTimer blockedT defendTimer defendCool mistakeTimer slowTimer recover react gestion ges otPlan aggr nerve pressureT diveT'.split(' ').concat(NACEN_EN_CERO);
+const pinchada = w => w.punct;
 export class AIDriver {
   constructor(car, skill, seed) {
+    decimales(this, CAMPOS_IA); for (const k of NACEN_EN_CERO) this[k] = 0;      // ver decimales() en physics.js
     this.car = car;
+    // todos los campos desde el principio y en el mismo orden: los 22 pilotos comparten forma y control() no se recompila
+    this.P = null; this.kPt = null; this.vsc = false; this.solo = false; this.push = false; this.towing = false; this.diveInside = false; this.defendSide = 0; this.turning = false; this.turnDir = 0; this.turnRev = 0;
     this.skill = skill;              // 0.84 .. 1.0
     this.seed = seed;
     this.rand = mulberry(seed * 7919 + 13);
@@ -115,7 +121,7 @@ export class AIDriver {
     this.nerve = .4 + this.rand() * .6;
     car.tyreCare = 1.08 - .16 * this.rand();   // finura con las gomas (desgaste ×0,92–1,08)
     this.pressureT = 0; this.diveT = 0;   // umbral de hueco (s) a partir del cual decide activar el modo adelantamiento
-    this.out = { throttle: 0, brake: 0, steer: 0, overtake: false, otWant: false, ai: true, reverse: false, tc: true, abs: true };
+    this.out = Object.assign({ throttle: .5, brake: .5, steer: .5, overtake: false, otWant: false, ai: true, reverse: false, tc: true, abs: true }, { throttle: 0, brake: 0, steer: 0, overtake: false, otWant: false, ai: true, reverse: false, tc: true, abs: true });
   }
 
   // perfil de velocidad propio según las prestaciones ACTUALES del coche (goma, agua, daños, combustible) y la pericia
@@ -146,7 +152,7 @@ export class AIDriver {
     const c = this.car;
     // el perfil se rehace cuando el agarre cambia de verdad (desgaste, lluvia, daños) y como mucho una vez cada 1,5 s
     this.profT = (this.profT || 0) + dt;
-    if (!this.prof || (this.profT > 1.5 && (Math.abs(c.kGrip - this.profGrip) > .006 || Math.abs(c.damage.aeroK * c.massK - this.profAero) > .006 || c.damaged && this.ejeCambio(c) || c.tyre?.w.some(w => w.punct) && this.ejeCambio(c)))) this.buildProfile();
+    if (!this.prof || (this.profT > 1.5 && (Math.abs(c.kGrip - this.profGrip) > .006 || Math.abs(c.damage.aeroK * c.massK - this.profAero) > .006 || c.damaged && this.ejeCambio(c) || c.tyre?.w.some(pinchada) && this.ejeCambio(c)))) this.buildProfile();
     const t = c.track, N = t.N, ds = t.ds, P = this.P;
     const v = Math.max(0, c.v);
     const half = t.halfAt ? Math.min(t.halfAt[c.index], t.halfAt[(c.index + Math.round((6 + v * .35) / ds)) % N]) : t.half;      // el ancho cambia a lo largo de la vuelta
@@ -174,7 +180,7 @@ export class AIDriver {
     for (let k = 0; k < cars.length; k++) {
       const o = cars[k];
       if (o === c) continue;
-      let s = this.relS(o, myS);
+      let s = (((o.progress + o.frac - myS) % N + N * 1.5) % N - N / 2) * ds;      // relS() en línea: se hace 22 × 22 veces por paso
       if (s < -40 || s > 80) continue;
       // distancia real entre coches en curva cerrada (medida por el eje engaña: por el interior están mucho más cerca)
       if (s > -14 && s < 14) s *= clamp(1 - (o.lat + c.lat) * .5 * kHere, .55, 1.5);
@@ -200,7 +206,7 @@ export class AIDriver {
       }
     }
     // con otro coche a la par no se puede usar toda la pista: cada uno sigue el eje por su carril (la trazada ideal cruza de lado a lado)
-    { let par = 0; if (!this.solo) for (let k = 0; k < cars.length; k++) { const o = cars[k]; if (o === c || o.inPit || o.ghostT > 0) continue; const s = this.relS(o, myS); if (s > -8.5 && s < 9.5 && Math.abs(o.lat - c.lat) < 6.5) { par = 1; break; } }
+    { let par = 0; if (!this.solo) for (let k = 0; k < cars.length; k++) { const o = cars[k]; if (o === c || o.inPit || o.ghostT > 0) continue; const s = (((o.progress + o.frac - myS) % N + N * 1.5) % N - N / 2) * ds; if (s > -8.5 && s < 9.5 && Math.abs(o.lat - c.lat) < 6.5) { par = 1; break; } }
       let tl = tight; if (par) for (let d = 45; d < v * 1.7; d += 6) tl = Math.max(tl, Math.abs(P.kap[(c.index + Math.round(d / ds)) % N]));   // desde antes de la frenada
       const obj = par * clamp((tl - .012) / .02, 0, 1); this.par = clamp((this.par || 0) + clamp(obj - (this.par || 0), -dt * .9, dt * 2.2), 0, 1); }
     const kPar = .8 * this.par;
@@ -334,10 +340,10 @@ export class AIDriver {
       const r = this.rand();
       const sev = (1.06 - this.skill) * 4 * (1 + (c.water || 0) * .8);
       const pWide = .25 * (1.06 - this.skill);   // muy raro: ~3 % de los errores en un piloto de .95
-      this.mistake = r < pWide && Math.abs(P.ck[c.index]) > .03 ? { type: 'ancho', t: 2.2 } : r < .45 ? { type: 'frenada', k: 1 + .045 * sev, t: 2 } : r < .8 ? { type: 'linea', off: (this.rand() - .5) * 3 * sev, t: 2.5 } : { type: 'lento', k: 1 - .06 * sev, t: 1.5 };
+      this.mistake = r < pWide && Math.abs(P.ck[c.index]) > .03 ? { type: 'ancho', t: 2.2, k: 1, off: 0 } : r < .45 ? { type: 'frenada', t: 2, k: 1 + .045 * sev, off: 0 } : r < .8 ? { type: 'linea', t: 2.5, k: 1, off: (this.rand() - .5) * 3 * sev } : { type: 'lento', t: 1.5, k: 1 - .06 * sev, off: 0 };
       this.mistakeTimer = (16 + this.rand() * 24) * (0.4 + this.skill) * (1 - (c.water || 0) * .4);
       // carácter: cada piloto falla a su manera (los agresivos se pasan de frenada, los prudentes salen lentos)
-      if (this.mistake.type === 'lento' && this.aggr > .75) this.mistake = { type: 'frenada', k: 1 + .035 * sev, t: 1.8 };
+      if (this.mistake.type === 'lento' && this.aggr > .75) this.mistake = { type: 'frenada', t: 1.8, k: 1 + .035 * sev, off: 0 };
     }
     if (this.mistake) {
       this.mistake.t -= dt;
