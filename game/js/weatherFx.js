@@ -119,7 +119,7 @@ export function createWeatherFx({ scene, camera, track, env, quality, cars = [],
       reflOn = wet > .1 && !!res; if (!reflOn) WU.uReflOn.value = 0;
       // gotas: crecen con la lluvia y con el agua que levantan los coches de delante
       let ahead = 0; if (wet > .1) for (let c = 0; c < nc; c++) if (!cars[c].isPlayer && A[c].y > -900) { const dx = A[c].x - cam.position.x, dz = A[c].z - cam.position.z, d = Math.hypot(dx, dz); if (d < 45) { cam.getWorldDirection(v1); if ((dx * v1.x + dz * v1.z) / d > .85) ahead = Math.max(ahead, (1 - d / 45) * wet); } }
-      const want = clamp(rn * .9 + ahead * .6, 0, 1); lens += (want - lens) * Math.min(1, dt * (want > lens ? 1.2 : .35)); setU('lens', lens < .02 ? 0 : lens); setU('visor', opt.cockpit ? 1 : 0); setU('lensT', T.value); setU('lensV', clamp(camV.length() / 80, 0, 1));
+      const want = clamp(rn * .9 + ahead * .6, 0, 1); if (opt.techo) lens = 0; else lens += (want - lens) * Math.min(1, dt * (want > lens ? 1.2 : .35)); setU('lens', lens < .02 ? 0 : lens); setU('visor', opt.cockpit ? 1 : 0); setU('lensT', T.value); setU('lensV', clamp(camV.length() / 80, 0, 1));
     },
     probe,
     dispose() {

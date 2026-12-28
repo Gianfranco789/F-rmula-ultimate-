@@ -1003,6 +1003,7 @@ $('#prompt').addEventListener('pointerdown', e => { if (e.currentTarget.classLis
 const TOUCH_TRAVEL = { suave: 1.3, normal: 1, rapida: .72 };
 const CAMBIO = .3;   // parte del botón vecino que hay que pisar para que el dedo cambie de botón o de pedal
 const touchTravelPx = () => Math.round(Math.max(84, Math.min(210, innerWidth * .165)) * (TOUCH_TRAVEL[settings.touchSens] || 1));
+let reapuntar = null;
 function applyTouchMode() {
   const t = $('#touch');
   t.classList.toggle('mode-slide', settings.touchSteer !== 'buttons');
@@ -1015,7 +1016,11 @@ function applyTouchMode() {
   const ptrs = new Map(), lado = new Map(); let bL = null, bR = null;
   let lead = null, anchor = 0;
   // cada dedo se queda con su botón: para pasar al otro hay que entrar de verdad en él, no alcanza con desviarse hacia el hueco
+  // cuánto gira: depende de en qué parte del botón está el dedo (borde de adentro = poco, de la mitad hacia afuera = todo) y de la velocidad:
+  // en horquillas casi cualquier toque es giro completo; a 250 km/h el mismo toque es una corrección
+  const cuanto = (x, d, v) => { const t = clamp(d === 1 ? (bL.right - x) / bL.width : (x - bR.left) / bR.width, 0, 1), k = clamp((v - 18) / 50, 0, 1), min = .72 - .44 * k; return min + (1 - min) * clamp(t / (.45 + .3 * k), 0, 1) ** (1 + .35 * k); };
   const elegir = (x, d) => d === 1 ? (x > bR.left + bR.width * CAMBIO ? 2 : 1) : d === 2 ? (x < bL.right - bL.width * CAMBIO ? 1 : 2) : x < (bL.right + bR.left) / 2 ? 1 : 2;
+  reapuntar = () => { if (ptrs.size && settings.touchSteer === 'buttons') upd(); };      // la velocidad cambia aunque el dedo esté quieto
   const drawWheel = raw => {
     const tr = touchTravelPx();
     if (lead !== null) wheel.style.setProperty('--tw-x', (anchor - zone.getBoundingClientRect().left) + 'px');
@@ -1025,11 +1030,11 @@ function applyTouchMode() {
   };
   const upd = () => {
     if (settings.touchSteer === 'buttons') {
-      let l = 0, r = 0;
+      let l = 0, r = 0; const v = race?.player?.phys.v || 0;
       if (ptrs.size && !bL) { bL = L.getBoundingClientRect(); bR = R.getBoundingClientRect(); }
-      for (const [id, x] of ptrs) { const d = elegir(x, lado.get(id)); lado.set(id, d); if (d === 1) l = 1; else r = 1; }
+      for (const [id, x] of ptrs) { const d = elegir(x, lado.get(id)); lado.set(id, d); const g = cuanto(x, d, v); if (d === 1) l = Math.max(l, g); else r = Math.max(r, g); }
       touch.left = l; touch.right = r; touch.steer = 0; touch.steerOn = false;
-      L.classList.toggle('down', !!l); R.classList.toggle('down', !!r);
+      L.classList.toggle('down', !!l); R.classList.toggle('down', !!r); L.style.setProperty('--g', l.toFixed(2)); R.style.setProperty('--g', r.toFixed(2));
       return;
     }
     touch.left = touch.right = 0;
@@ -1160,9 +1165,10 @@ function readInput(dt = 0) {
   const k = (...c) => c.some(x => keys.has(x));
   let throttle = k('KeyW', 'ArrowUp') ? 1 : +touch.gas || 0; // pedales táctiles: presión analógica 0..1
   let brake = k('KeyS', 'ArrowDown') ? 1 : +touch.brake || 0;
-  let steer = (k('KeyD', 'ArrowRight') || touch.right ? 1 : 0) - (k('KeyA', 'ArrowLeft') || touch.left ? 1 : 0);
+  reapuntar?.();
+  let steer = (k('KeyD', 'ArrowRight') ? 1 : +touch.right || 0) - (k('KeyA', 'ArrowLeft') ? 1 : +touch.left || 0);
   // volante táctil analógico: ya trae su curva → la física no aplica la curva de mando (linear)
-  let linear = false;
+  let linear = steer !== 0 && Math.abs(steer) < 1;      // botones táctiles: ya vienen con su medida
   if (touch.steerOn && steer === 0) { steer = shapeTouch(touch.steer, race?.player?.phys.v || 0); linear = true; }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const p of pads) {
@@ -2085,7 +2091,7 @@ function raceUpdate(dt) {
   for (const f of r.track.animated) f(t);
   updateCamera(dt); r.pitCrew?.update(dt, r, camera); r.drivers?.update(dt, camera, r.cam === 3 && r.phase !== 'intro' && r.phase !== 'finish' && r.phase !== 'done');
   r.env.setMomento?.(r.timed || r.timeTrial ? 0 : (r.track.N ? p.progress / (r.track.N * r.laps) : 0));   // ficha: anochecer real (Yas Marina, Sakhir)
-  r.env.setWeather?.(r.weather, dt); r.weatherFx?.update(dt, r.weather, camera, { cockpit: r.cam === 3 && r.phase === 'race' });
+  r.env.setWeather?.(r.weather, dt); r.weatherFx?.update(dt, r.weather, camera, { cockpit: r.cam === 3 && r.phase === 'race', techo: !!r.podium && !r.podium.over });
   r.env.follow(p.renderPos || p.pos, camera);
   r.track.updateWorld?.(camera, dt);
   // posprocesado según velocidad (un único pase barato)

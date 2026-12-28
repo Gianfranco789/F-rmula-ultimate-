@@ -102,13 +102,16 @@ export class SkidMarks {
 }
 
 // ---------- posprocesado ----------
+// NaN o infinito → negro de 1 píxel, mirando los bits (isnan y las comparaciones se pueden optimizar y desaparecer en la GPU del iPhone).
+// Sin esto, un solo píxel inválido se extendía por el brillo en cuadrados negros.
+const SANO = 'vec3 sano(vec3 c){ uvec3 e = floatBitsToUint(c) & 0x7f800000u; return any(equal(e, uvec3(0x7f800000u))) ? vec3(0.) : c; }\n';
 const VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }';
 const VSK = 'uniform vec2 k; varying vec2 vUv; void main(){ vUv=uv*k; gl_Position=vec4(position.xy,0.,1.); }';
 const BrightShader = new THREE.ShaderMaterial({
   uniforms: { k: { value: new THREE.Vector2(1, 1) }, tDiffuse: { value: null }, texel: { value: new THREE.Vector2() }, threshold: { value: .9 } },
   vertexShader: VSK,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 texel; uniform float threshold; varying vec2 vUv;
-    vec3 cap(vec3 c){ float l = max(c.r, max(c.g, c.b)); return c * min(1., 6. / max(l, 1e-4)); }
+  fragmentShader: SANO + `uniform sampler2D tDiffuse; uniform vec2 texel; uniform float threshold; varying vec2 vUv;
+    vec3 cap(vec3 c){ c = sano(c); float l = max(c.r, max(c.g, c.b)); return c * min(1., 6. / max(l, 1e-4)); }
     void main(){
       // 4 muestras bilineales = media de 16 texeles (antialias del umbral)
       // cada muestra se limita en luminancia (anti-"luciérnagas": un reflejo especular de 1 píxel no se
@@ -143,9 +146,9 @@ const FinalShader = {
     tintShadow: { value: new THREE.Vector3(1, 1, 1) }, tintHigh: { value: new THREE.Vector3(1, 1, 1) }
   },
   vertexShader: VS,
-  fragmentShader: `
+  fragmentShader: SANO + `
     uniform sampler2D tDiffuse, tBloom; uniform vec2 k, lim, limB;
-    vec4 T(vec2 u){ return texture2D(tDiffuse, min(u * k, lim)); } vec4 TB(vec2 u){ return texture2D(tBloom, min(u * k, limB)); }
+    vec4 T(vec2 u){ return vec4(sano(texture2D(tDiffuse, min(u * k, lim)).rgb), 1.); } vec4 TB(vec2 u){ return texture2D(tBloom, min(u * k, limB)); }
     uniform float tone, aa, sharp; uniform vec2 px; uniform float bloomK, exposure, time, speed, boost, hit, flash, vignette, saturation, contrast, aspect;
     uniform float lens, lensT, lensV, visor;
     uniform vec2 center; uniform vec3 tintShadow, tintHigh; varying vec2 vUv;

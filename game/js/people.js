@@ -122,8 +122,9 @@ const FACE = {};
 // piel: brillo húmedo en ojos y dientes, y un paso de luz rojizo en la penumbra (la piel nunca cae a gris)
 // 'f' = primer plano: color a 1,6 veces el atlas y relieve (alfa) de poros, arrugas, labios y barba, con las normales calculadas en pantalla
 const BUMP = `uniform sampler2D uFrente; vec2 fuF() { return (vMapUv * 2048. - vec2(330., 440.)) / vec2(640., 960.); } float fuW(vec2 f) { vec2 e = min(f, 1. - f); return smoothstep(0., .06, min(e.x, e.y)); }
-vec3 fuPiel(vec3 N, float cara, float w) { vec2 f = fuF(), dx = dFdx(f), dy = dFdy(f); float h = texture2D(uFrente, f).a, k = .0021 * w; vec2 d = vec2(texture2D(uFrente, f + dx).a - h, texture2D(uFrente, f + dy).a - h) * k;
-  vec3 P = -vViewPosition, X = dFdx(P), Y = dFdy(P), R1 = cross(Y, N), R2 = cross(N, X); float D = dot(X, R1) * cara; return normalize(abs(D) * N - sign(D) * (d.x * R1 + d.y * R2)); }`;
+// en milímetros y con salida segura: en el contorno de la cara el triángulo se ve de canto (D = 0) y normalizar un vector nulo daba píxeles inválidos en el iPhone
+vec3 fuPiel(vec3 N, float cara, float w) { vec2 f = fuF(), dx = dFdx(f), dy = dFdy(f); float h = texture2D(uFrente, f).a, k = 2.1 * w; vec2 d = vec2(texture2D(uFrente, f + dx).a - h, texture2D(uFrente, f + dy).a - h) * k;
+  vec3 P = -vViewPosition * 1e3, X = dFdx(P), Y = dFdy(P), R1 = cross(Y, N), R2 = cross(N, X); float D = dot(X, R1) * cara; vec3 g = abs(D) * N - sign(D) * (d.x * R1 + d.y * R2); float q = dot(g, g); return q > 1e-9 && q < 1e18 ? g * inversesqrt(q) : N; }`;
 function faceMaterial(i, f = false) {
   f = f && !!T.frente[i]; const id = i + (f ? 'f' : ''); if (FACE[id]) return FACE[id];
   const m = FACE[id] = new THREE.MeshStandardMaterial({ map: T.cara[i], color: 0xe9e6e4, alphaTest: .42, roughness: .56, metalness: 0, envMapIntensity: .8, side: THREE.FrontSide }); m.userData.shared = true;
