@@ -81,7 +81,7 @@ export function createTower({ root, lapEl, getRace, settings, fmt, fsec, clock, 
     tick -= dt; if (tick > 0) return; tick = .25; const S = r.sorted; if (!S?.length) return; measure();
     // cabecera: vuelta o reloj de la sesión, y estado de pista
     if (r.timeTrial) { txt(E.k, 'Contrarreloj'); txt(E.lap, `V${Math.max(1, p.lap)}`); } else if (r.timed) { txt(E.k, r.timed.label()); txt(E.lap, r.timed.flag ? 'Final' : clock(r.timed.left)); } else { txt(E.k, 'Vuelta'); txt(E.lap, `${Math.min(Math.max(1, p.lap), r.laps)}/${r.laps}`); }
-    const f = r.vsc ? ['VSC' + (r.vsc.limit ? ` · ${Math.round(r.vsc.limit * 3.6)} km/h` : ''), 'y'] : FLAGS[r.flags?.shown]; E.st.dataset.f = f ? f[1] : ''; txt(E.flag, f ? f[0] : '');
+    const f = r.vsc?.sc ? ['SC' + (r.vsc.limit ? ` · ${Math.round(r.vsc.limit * 3.6)} km/h` : ''), 'y'] : r.vsc ? ['VSC' + (r.vsc.limit ? ` · ${Math.round(r.vsc.limit * 3.6)} km/h` : ''), 'y'] : FLAGS[r.flags?.shown]; E.st.dataset.f = f ? f[1] : ''; txt(E.flag, f ? f[0] : '');
     const m = mode(r, S); if (m !== col) { col = m; txt(E.ttl, TITLES[m]); E.rows.classList.remove('flip'); void E.rows.offsetWidth; E.rows.classList.add('flip'); }
     cls(root, 'clk', !!(r.timed || r.timeTrial));
     // quién sale: todos si caben; si no, los de cabeza y una ventana alrededor del jugador

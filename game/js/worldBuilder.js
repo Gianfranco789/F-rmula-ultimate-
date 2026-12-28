@@ -16,19 +16,19 @@ const C = (h) => new THREE.Color(h);
 
 // ---------------------------------------------------------------- identidad de cada circuito
 // boxes: [lado, desde, hasta] (m respecto a meta; lado +1 = derecha del piloto) · sp: especies (0 pino mediterráneo, 1 plátano,
-// 2 ciprés, 3 palmera, 4 abeto, 5 arbusto, 6 eucalipto) · gr: tipos de grada (c cubierta, a abierta, t temporal)
+// 2 ciprés, 3 palmera, 4 abeto, 5 arbusto, 6 eucalipto, 7 abedul, 8 haya, 9 pino silvestre, 10 árbol de la lluvia) · gr: tipos de grada (c cubierta, a abierta, t temporal)
 const W = {
-  monza: { boxes: [1, -300, 160], sp: [1, 1, 1, 5, 0], gr: 'cat', bar: 'armco', casas: 10, casa: ['#d9b48a', '#cf9d78', '#e6d3b0'] },
+  monza: { boxes: [1, -300, 160], sp: [8, 1, 8, 1, 9, 5], gr: 'cat', bar: 'armco', casas: 10, casa: ['#d9b48a', '#cf9d78', '#e6d3b0'] },
   montecarlo: { boxes: [1, -360, 20], sp: [0, 1, 2, 3, 5], gr: 'ttt', bar: 'armco', med: 1, barcos: 34 },
-  silverstone: { boxes: [1, -280, 150], sp: [1, 1, 5, 5], gr: 'aca', bar: 'armco', naves: 9, casas: 4, casa: ['#a86a4c', '#b98a6a'], molinos: 4 },
-  spa: { boxes: [1, -240, 150], sp: [4, 4, 4, 4, 1, 5], gr: 'cta', bar: 'armco', casas: 16, casa: ['#d8d4cc', '#b7a894', '#c9b9a0'] },
-  suzuka: { boxes: [1, -240, 160], sp: [1, 4, 1, 0, 5], gr: 'cca', bar: 'armco', noria: 1, casas: 10, casa: ['#dcdcd8', '#bfc4c8'], naves: 3 },
-  interlagos: { boxes: [-1, -230, 130], sp: [3, 1, 1, 6, 5], gr: 'aat', bar: 'muro', torres: 46, casas: 22, casa: ['#e0b48c', '#d9926a', '#e8dcc4', '#9fc0c8'] },
-  marinabay: { boxes: [-1, -360, 90], sp: [3, 1, 3, 5], gr: 'cta', bar: 'muro', torres: 90, noria: 1, barcos: 6 },
+  silverstone: { boxes: [1, -280, 150], sp: [8, 1, 7, 5, 5], gr: 'aca', bar: 'armco', naves: 9, casas: 4, casa: ['#a86a4c', '#b98a6a'], molinos: 4 },
+  spa: { boxes: [1, -240, 150], sp: [4, 4, 4, 4, 8, 7, 9, 8, 5], gr: 'cta', bar: 'armco', casas: 16, casa: ['#d8d4cc', '#b7a894', '#c9b9a0'] },
+  suzuka: { boxes: [1, -240, 160], sp: [8, 4, 1, 9, 8, 7, 5], gr: 'cca', bar: 'armco', noria: 1, casas: 10, casa: ['#dcdcd8', '#bfc4c8'], naves: 3 },
+  interlagos: { boxes: [-1, -230, 130], sp: [3, 10, 1, 6, 8, 5], gr: 'aat', bar: 'muro', torres: 46, casas: 22, casa: ['#e0b48c', '#d9926a', '#e8dcc4', '#9fc0c8'] },
+  marinabay: { boxes: [-1, -360, 90], sp: [3, 10, 10, 1, 3, 5], gr: 'cta', bar: 'muro', torres: 90, noria: 1, barcos: 6 },
   sakhir: { boxes: [1, -240, 160], sp: [3, 3, 5], gr: 'cca', bar: 'armco', naves: 6, gruas: 2 },
-  albertpark: { boxes: [1, -420, 300], sp: [6, 6, 3, 5, 1], gr: 'tta', bar: 'muro', torres: 40, velas: 14, casas: 8, casa: ['#b8765a', '#d8d2c6'] },
-  montreal: { boxes: [-1, -200, 300], sp: [1, 4, 1, 1, 5], gr: 'tat', bar: 'muro', torres: 22, velas: 5 },
-  zandvoort: { boxes: [1, -280, 360], sp: [5, 5, 5, 1, 4], gr: 'tca', bar: 'armco', molinos: 9, casas: 16, casa: ['#a4553a', '#b86b4a', '#e2ddd2'] },
+  albertpark: { boxes: [1, -420, 300], sp: [6, 8, 6, 3, 1, 5], gr: 'tta', bar: 'muro', torres: 40, velas: 14, casas: 8, casa: ['#b8765a', '#d8d2c6'] },
+  montreal: { boxes: [-1, -200, 300], sp: [1, 8, 7, 4, 1, 5], gr: 'tat', bar: 'muro', torres: 22, velas: 5 },
+  zandvoort: { boxes: [1, -280, 360], sp: [5, 5, 5, 9, 7], gr: 'tca', bar: 'armco', molinos: 9, casas: 16, casa: ['#a4553a', '#b86b4a', '#e2ddd2'] },
   yasmarina: { boxes: [1, -230, 210], sp: [3, 3, 5], gr: 'cac', bar: 'muro', hotel: 1, barcos: 26, torres: 12, naves: 2 }
 };
 export const worldDef = (id) => W[id] || { boxes: null, sp: [1, 5], gr: 'cat', bar: 'armco' };

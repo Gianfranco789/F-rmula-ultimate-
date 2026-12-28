@@ -103,7 +103,8 @@ export function createDirector({ narr, getRace, gap }) {
       // ---- gomas, clima y neutralización ----
       const w = p.tyre?.wear || 0; if (w < S.wear - .2) S.wear = 0; if (w > .72 && S.wear < .72) { S.wear = w; say('gomas'); radio('ing_gomas', { has: /parar|alto|cayendo/i }); } else if (w > .45 && S.wear < .45) { S.wear = w; tec('gomas'); }
       const W = r.weather; if (W) { if (S.rain != null) { if (W.rain > .12 && S.rain <= .12) { say('lluvia', 'relator', {}, 2); radio('ing_lluvia', { has: /llover/ }); } else if (W.rain < .04 && W.wet > .12 && !S.dry && W.wet < S.wet - .04) { S.dry = true; say('seca'); radio('ing_lluvia', { has: /secando/ }); } } if (W.rain > .12) S.dry = false; S.rain = W.rain; S.wet = Math.max(W.wet, S.wet * .999); if (W.wet > .5 && cool('moj', 70)) say('mojado', 'relator', {}, 0); }
-      if (!!r.vsc !== S.vsc) { S.vsc = !!r.vsc; if (S.vsc) { say('sc', 'relator', {}, 2); radio('ing_sc', { has: /Respeta/ }); } else { say('sc_fin', 'relator', {}, 2); } }
+      if (r.vsc?.sc) S.vscSC = true; else if (!r.vsc && S.vscSC) S.vscSC = false, S.vsc = false;      // el auto de seguridad lo anuncia sucesos.js
+      if (!r.vsc?.sc && !!r.vsc !== S.vsc) { S.vsc = !!r.vsc; if (S.vsc) { say('sc', 'relator', {}, 2); radio('ing_sc', { has: /Respeta/ }); } else { say('sc_fin', 'relator', {}, 2); } }
       // ---- hitos por vuelta ----
       const lap = p.lap, left = r.laps - lap; if (lap !== S.lap) { const first = S.lap === 0; S.lap = lap; if (!first && lap > 1) {
         if (left === 0 && r.laps > 1) { say(pos === 1 ? 'ultima_lider' : 'ultima', 'relator', {}, 2); if (Math.random() < .5) tec('ultima_tec'); else radio('ing_ultima'); }

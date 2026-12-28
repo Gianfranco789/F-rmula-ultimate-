@@ -163,6 +163,7 @@ export class CarPhysics {
     this.weather = opts.weather || null;
     this.damage = createDamage(); this.damageLevel = opts.damageLevel || 'off'; this.damaged = false;
     this.retired = false; this.ghost = false; this.ghostT = 0; this.inPit = false;
+    decimales(this, ['potK', 'frenoK']); this.potK = this.frenoK = 1; this.averia = false;      // fallas mecánicas (sucesos.js)
     this.extraPenalty = 0;         // sanciones ajenas a los límites de pista (s)
     this.kGrip = 1; this.kAero = 1; this.massK = 1;   // agarre y carga actuales respecto al coche ideal (los usa la IA)
     this.boost = 0; this.aeroMode = 0; this.wake = 0; this.water = 0; this.drsPrev = -1; this.drsT = -9.5; this.drsZona = -1; this.drsPase = 0; this.drsOpen = this.drsListo = this.drsBloq = false;
@@ -706,7 +707,7 @@ export class CarPhysics {
     const spool = this.throttle * clamp(.25 + rpmN * .95, 0, 1);
     this.boost += (spool - this.boost) * Math.min(1, dt / (spool > this.boost ? P.turboUp / Math.max(.45, rpmN) : .12));
     const curve = Math.min(1, P.pk0 + P.pk1 * rpmN) * (1 - P.turboLag * (1 - Math.min(1, this.boost)));
-    const power = P.power * this.statPower * otMul * massK * curve;
+    const power = P.power * this.potK * this.statPower * otMul * massK * curve;
     const vLim = P.vLimiter + (this.overtakeActive && this.otArmed ? 4 : 0);
     let aEng = Math.min(P.engineCap, power / Math.max(sp0, 4)) * this.throttle;
     if (sp0 > vLim - 3) aEng *= clamp((vLim - sp0) / 3, 0, 1);
@@ -730,7 +731,7 @@ export class CarPhysics {
     // frenos de carbono: fríos muerden menos y pasados de temperatura pierden tacto (fading)
     const bT = (this.wheels[0].brakeTemp + this.wheels[1].brakeTemp) * .5;
     const brakeK = (bT > .93 ? 1 - (bT - .93) * 1.6 : 1) * (1 - Math.max(0, .05 - bT) * 1.4);
-    const brakeReq = this.brake * (this.statBrake || 1) * brakeK * (P.brakeBase * P.brakePedal + P.brakeAero * .95 * sp0 * sp0 * this.statAero) * (this.damage.wheelOff.some(Boolean) ? .6 : 1);
+    const brakeReq = this.brake * (this.statBrake || 1) * brakeK * (P.brakeBase * P.brakePedal + P.brakeAero * .95 * sp0 * sp0 * this.statAero) * (this.damage.wheelOff.some(Boolean) ? .6 : 1) * this.frenoK;
     // peralte: la gravedad tira hacia el lado bajo de la pista (+ = sube hacia la derecha); en pista llana no cambia nada
     const bk = this.bankHere(), sdB = bk ? t.side[this.index] : null;
     const aBank = -g * bk * cRel, gN = bk ? g * (1 - bk * bk * .5) : g;

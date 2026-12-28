@@ -37,7 +37,7 @@ import { solEn } from './circuitData.js';
 const PRESETS = {
   // mediodía: cielo limpio y algo velado, luz blanca
   dia: {
-    elev: 44, azim: 35, sun: '#ffedd0', sunI: 5.1, hemiSky: '#aebccd', hemiGround: '#665e4c', hemiI: .7,
+    elev: 44, azim: 35, sun: '#ffedd0', sunI: 5.1, hemiSky: '#b9c0c8', hemiGround: '#7a6f5a', hemiI: .8,
     zenith: '#3a6fb0', horizon: '#bcd2e4', ground: '#9aa6ad', glow: '#fff4dc', glowAmt: .25, glowPow: 30, sunSize: .0008, sunDisc: 30,
     cloudCover: .55, cloudCol: '#ffffff', cloudShade: '#a9b4c2', cloudScale: .55, streak: 1.6, cloudAmt: .85,
     fog: '#b9cadb', fogD: .00021, exposure: 1.0, envI: 1.0, horizonSharp: .5, groundEnv: '#5e625e'
@@ -78,7 +78,7 @@ const VENUE = {
   // septiembre, llanura padana: sol suave y calima clara
   monza: { horizon: '#cbd8e0', zenith: '#3d70ab', fog: '#c0cdd6', fogD: .00024, cloudCover: .6 },
   // junio en la Riviera: cielo limpio y luz dura
-  montecarlo: { zenith: '#2c66ac', horizon: '#c4dbe9', cloudCover: .66, sunI: 5.3, fogD: .00016 },
+  montecarlo: { zenith: '#2c66ac', horizon: '#c4dbe9', cloudCover: .66, sunI: 5.2, fogD: .00016, hemiSky: '#c6c6c4', hemiGround: '#857a66', hemiI: .92, sun: '#ffeed4' },
   // julio inglés: nubes y claros
   silverstone: { zenith: '#5380b0', horizon: '#cfdae2', cloudCover: .42, cloudAmt: .95, sunI: 4.7, hemiI: .7 },
   // julio en las Ardenas: cúmulos y aire húmedo sobre el bosque
@@ -95,8 +95,8 @@ const VENUE = {
   zandvoort: { zenith: '#5587b8', horizon: '#d6e0e4', cloudCover: .45, cloudAmt: .92, fogD: .00026, sunI: 4.8 },
   // el color de la niebla nocturna acompaña al resplandor de la ciudad (Marina Bay) o al desierto (Sakhir)
   // largada a las 17:00, con el sol a pocos grados: azul arriba y dorado sólo cerca del horizonte
-  yasmarina: { zenith: '#3b5f9e', cloudCover: .62, cloudAmt: .5, horizon: '#e8bd98', horizonSharp: .36, glow: '#ffb377', glowAmt: .5, glowPow: 9, cloudCol: '#ffe0c2', cloudShade: '#8a86a0', sun: '#ffcb9c', hemiSky: '#b3bdd0', hemiGround: '#6f665a', fog: '#b3a49c' },
-  marinabay: { horizon: '#4a4350', zenith: '#070b18', fog: '#1f1e27' }, sakhir: { horizon: '#2f2a30', zenith: '#04070f', cloudCover: .8 }
+  yasmarina: { zenith: '#3b5f9e', cloudCover: .62, cloudAmt: .5, horizon: '#e8bd98', horizonSharp: .36, glow: '#ffb377', glowAmt: .5, glowPow: 9, cloudCol: '#ffe0c2', cloudShade: '#8a86a0', sun: '#ffcb9c', hemiSky: '#c4c0c2', hemiGround: '#7d6e5c', fog: '#b3a49c' },
+  marinabay: { horizon: '#4d4846', zenith: '#0a0f1e', fog: '#2b2930', hemiSky: '#b4b6c2', hemiGround: '#6e675c', hemiI: 1.0, sunI: 4.3, envI: .95, exposure: 1.1 }, sakhir: { horizon: '#2f2a30', zenith: '#04070f', cloudCover: .8 }
 };
 // de día se usa el sol de mitad de carrera; el crepúsculo arranca en la largada y evoluciona (setMomento)
 const solDe = (hora, id) => { if (hora === 'noche' || hora === 'ocaso') return {}; const s = solEn(id, hora === 'crepusculo' ? 0 : .5); return s ? { elev: Math.max(4, s.elev), azim: s.azim } : {}; };

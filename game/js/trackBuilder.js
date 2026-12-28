@@ -611,6 +611,9 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
     }
     H[v] = h;
   }
+  // entre dos tramos a distinta altura el terreno baja en ladera, no en escalón: se relajan solo las pendientes imposibles
+  { const W1 = GR + 1, lib = []; for (let z = 1; z < GR; z++) for (let x = 1; x < GR; x++) { const v = z * W1 + x, j = iN[v]; if (j >= 0 && dN[v] < 170 && dN[v] > wallMax(j) + 6) lib.push(v); }
+    for (let it = 0; it < 28; it++) for (const v of lib) { const a = H[v - 1], b = H[v + 1], c = H[v - W1], e = H[v + W1], h = H[v], m = (a + b + c + e) / 4; if (Math.max(Math.abs(a - h), Math.abs(b - h), Math.abs(c - h), Math.abs(e - h)) > 5.5) H[v] = h + (m - h) * .6; } }
   // pasillo de la pista: el terreno nunca por encima del asfalto
   // Se abre una celda completa de la malla: lo que suba o baje de verdad junto al muro lo dibuja el talud (más fino).
   const celda = gx[(GR >> 1) + 1] - gx[GR >> 1];
@@ -829,7 +832,7 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
     const uvW = urbano && suelo === 'ciudad' ? 8 : 16;
     let prev = null, prevT = null;
     const luz = (d) => KIT ? .94 * (night ? .1 + .9 * Math.exp(-Math.max(0, d - 16) / 26) : 1) : .9;      // misma caída de luz que la malla del terreno
-    const talud = (i, s, d, x, z) => { const nn = track.nearest(x, z, 4), dd = nn.i >= 0 && nn.d < d - 6 ? nn.d : d; return suelo0(x, z, i, dd); };
+    const talud = (i, s, d, x, z) => { const nn = track.nearest(x, z, 4), h = suelo0(x, z, i, d); if (nn.i < 0 || nn.d > d - 6) return h; return h + (suelo0(x, z, nn.i, nn.d) - h) * smoothstep(4, 22, d - nn.d); };   // si otra parte del trazado queda más cerca, manda su suelo (si no, el talud quedaba volando sobre la de abajo)
     for (let j = 0; j <= N; j++) {
       const i = j % N;
       const med = (s > 0 ? track.medR : track.medL)[i];

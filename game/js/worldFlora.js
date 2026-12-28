@@ -8,7 +8,9 @@ import { WU, wtex, kitGeo, kitExtra, DESK } from './worldKit.js';
 import { recortar } from './recorte.js';
 import { bosqueEn } from './bosques.js';
 
-const LIB = 'world_trees', SCALE = [1, 1, 1, 1, 1, 1, 1];
+const LIB = 'world_trees';
+// celda del atlas (4 × 6) de cada especie y variante: 0 pino, 1 plátano, 2 ciprés, 3 palmera, 4 abeto, 5 arbusto, 6 eucalipto, 7 abedul, 8 haya, 9 pino silvestre, 10 árbol de la lluvia
+const NE = 11, celda = (k, v) => (k < 7 ? k * 2 : 16 + (k - 7) * 2) + v, HOJA = [1, 6, 7, 8, 10], esHoja = (k) => HOJA.includes(k);
 const treeName = (sp, v) => `arbol_${sp}_${v}`;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
 
@@ -27,7 +29,7 @@ function impostorPatch(mat, depth) {
       .replace('#include <begin_vertex>', `${depth ? 'vec2 rg = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0]) + 1e-5);' : ''} vH = position.y; float px = position.x * aTree.z;
         vec3 transformed = vec3(rg.x * px, position.y, rg.y * px);
         ${depth ? '' : 'if (aTree.w < .5 && distance(cameraPosition.xz, bC.xz) < uTreeNear) transformed = vec3(0., -1e4, 0.);'}`)
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = aTree.xy + vec2(uv.x, 1. - uv.y) * .25;\n#endif');
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = aTree.xy + vec2(uv.x, 1. - uv.y) * vec2(.25, 1. / 6.);\n#endif');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH; uniform float uWet;')
       .replace('#include <map_fragment>', depth ? '#include <map_fragment>' : '#include <map_fragment>\ndiffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .7) * vec3(.86, .87, .9); diffuseColor.rgb *= mix(.55, 1.1, smoothstep(.05, .8, vH)) * (1. - .22 * uWet);')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
@@ -49,7 +51,8 @@ function treeMat() {
 // especie de una hoja ancha sin etiqueta: por bosquetes, según el circuito
 const def_ = (tall, hoja, x, z) => { const L = hoja.length && Math.sin(x * .021) * Math.cos(z * .017) + Math.sin(x * 3.1 + z * 2.3) * .5 < .75 ? hoja : tall; return L[Math.floor((Math.sin(x * 12.9 + z * 78.2) * .5 + .5) * 9.99) % L.length] ?? 1; };
 
-const hojaDe = (tall) => tall.find(k => k === 1 || k === 6) ?? tall[0];
+// en el monte las especies van por rodales, con ejemplares sueltos de las otras
+const hojaDe = (tall, x, z, r) => { const L = tall.filter(k => k !== 4 && k !== 3); if (!L.length) return tall[0]; const m = r < .3 ? r / .3 : .5 + .5 * Math.sin(x * .013 + z * .009 + 1.7 * Math.sin(z * .006)); return L[Math.min(L.length - 1, Math.floor(m * L.length))]; };
 // la hoja deja pasar luz y recibe el rebote de las de al lado: a contraluz no puede quedar negra (de noche, casi nada)
 const CONTRALUZ = { v: .34 };
 export function buildForest(c) {
@@ -60,21 +63,21 @@ export function buildForest(c) {
   const forest = (x, z) => .5 + .5 * (.55 * Math.sin(x * .0047 + seed) * Math.cos(z * .0041 - seed * .7) + .3 * Math.sin(x * .0113 - z * .0089 + seed * 2.1) + .15 * Math.sin(x * .031 + z * .027 + 1.3));
   const dens = tema.arboles ?? .6, thr = THREE.MathUtils.clamp(.62 - dens * .17, .28, .62), pick = () => sp[Math.floor(R() * sp.length)], tall = sp.filter(k => k !== 5), span = inner + 700;
   if (c.geo) { // arbolado real: pies cartografiados, hileras y masas forestales con su contorno (la cantidad depende de la calidad)
-    const L = c.geo.D.arboles, lim = { baja: .3, media: .8, alta: 1, ultra: 1 }[quality] * L.length, con = sp.find(k => k === 4 || k === 0) ?? tall[0], hoja = tall.filter(k => k === 1 || k === 6), pal = sp.includes(3) ? 3 : tall[0], ult = Math.floor(L.length * .45);
+    const L = c.geo.D.arboles, lim = { baja: .3, media: .8, alta: 1, ultra: 1 }[quality] * L.length, con = sp.find(k => k === 4 || k === 0 || k === 9) ?? tall[0], hoja = tall.filter(esHoja), pal = sp.includes(3) ? 3 : tall[0], ult = Math.floor(L.length * .45);
     // las dos tandas del archivo van de más a menos visibles: la primera entera antes que la segunda
     const sel = lim <= ult ? L.filter((t, i) => t[4] === 0 && (i * lim / ult) % 1 + lim / ult >= 1) : L.filter((t, i) => t[4] === 0 || ((i - ult) * (lim - ult) / (L.length - ult)) % 1 + (lim - ult) / (L.length - ult) >= 1);
     for (const [x, z, k, s] of sel) { const y = track.heightAt(x, z), e = k === 5 ? 5 : k === 1 ? con : k === 2 ? pal : def_(tall, hoja, x, z); trees.push([x, y, z, s, e, R() < .5 ? 0 : 1]); }
   }
   const masa = c.geo ? bosqueEn(track.def.id) : null, monte = suelo === 'dunas', abeto = (x, z) => sp.includes(4) && Math.sin(x * .011 + 1.3) * Math.cos(z * .009) + .5 * Math.sin(x * .031 - z * .027) > (sp.filter(k => k === 4).length > 2 ? .02 : .55);
-  if (sp.filter(k => k === 4).length > 2) for (const t of trees) if (t[4] === 1 && abeto(t[0], t[2])) t[4] = 4;      // Ardenas: rodales de pícea entre las hayas
+  if (sp.filter(k => k === 4).length > 2) for (const t of trees) if (esHoja(t[4]) && abeto(t[0], t[2])) t[4] = 4;      // Ardenas: rodales de pícea entre las hayas
   if (masa) { // bosque real (contornos de OSM) hasta el horizonte: más ralo y con pies más grandes cuanto más lejos
     const pie = new Set(trees.map(t => Math.floor(t[0] / 40) * 4096 + Math.floor(t[2] / 40))), cel = [], x0 = Math.floor((cx - 2600) / 40), z0 = Math.floor((cz - 2600) / 40);
     for (let a = 0; a < 130; a++) for (let b = 0; b < 130; b++) { const x = (x0 + a + .5) * 40, z = (z0 + b + .5) * 40; if (!masa(x, z)) continue; const nn = track.nearest(x, z, 40); cel.push([nn.i < 0 ? 1100 + Math.hypot(x - cx, z - cz) * .2 : nn.d, x, z, pie.has((x0 + a) * 4096 + z0 + b)]); }
-    cel.sort((p, q) => p[0] - q[0]); const tope = trees.length + Math.round((baja ? 1100 : quality === 'media' ? 3000 : 7600) * Math.min(1, .45 + dens * .35));
-    for (const [d, x, z, ya] of cel) { if (trees.length >= tope) break; const den = d < 130 ? (ya ? 2 : 7) : d < 330 ? 4.4 : d < 900 ? 1.3 : .8, esc = d < 130 ? 1 : d < 330 ? 1.12 : d < 900 ? 1.4 : 1.9, n = Math.floor(den + R()); for (let q = 0; q < n; q++) { const X = x + (R() - .5) * 42, Z = z + (R() - .5) * 42; if (add(X, Z, esc * (.78 + R() * .42) * (monte ? .8 : 1), monte && R() < .82 ? 5 : abeto(X, Z) ? 4 : tall[Math.floor(R() * tall.length)] === 4 ? 4 : hojaDe(tall)) && d > 90) trees[trees.length - 1].ancho = d < 330 ? 1.45 : 1.8; } }
+    cel.sort((p, q) => p[0] - q[0]); const tope = trees.length + Math.round((baja ? 1100 : quality === 'media' ? 3500 : 8800) * Math.min(1, .45 + dens * .35));
+    for (const [d, x, z, ya] of cel) { if (trees.length >= tope) break; const den = d < 130 ? (ya ? 4 : 10) : d < 330 ? 5 : d < 900 ? 1.3 : .8, esc = d < 130 ? 1 : d < 330 ? 1.12 : d < 900 ? 1.4 : 1.9, n = Math.floor(den + R()); for (let q = 0; q < n; q++) { const X = x + (R() - .5) * 42, Z = z + (R() - .5) * 42; if (add(X, Z, esc * (.78 + R() * .42) * (monte ? .8 : 1), monte && R() < .82 ? 5 : abeto(X, Z) ? 4 : tall[Math.floor(R() * tall.length)] === 4 ? 4 : hojaDe(tall, X, Z, R())) && d > 90) trees[trees.length - 1].ancho = d < 330 ? 1.45 : 1.8; } }
   }
   if (c.geo && !baja && suelo !== 'desierto' && dens > .5) { // sotobosque: matorral al pie de las arboledas que se ven desde la pista (sólo impostor)
-    const n0 = trees.length, tope = Math.round((quality === 'media' ? 350 : 800) * Math.min(1.2, dens)); let k = 0; for (let j = 0; j < n0 && k < tope; j++) { const t0 = trees[(j * 7919) % n0]; if (t0[4] === 5 || t0[4] === 3) continue; const nn = track.nearest(t0[0], t0[2], 12); if (nn.i < 0 || nn.d > 85) continue; const a = R() * 6.283, r = 2.5 + R() * 4; if (add(t0[0] + Math.cos(a) * r, t0[2] + Math.sin(a) * r, 1.1 + R() * 1.1, 5)) { trees[trees.length - 1].solo = 1; k++; } }
+    const n0 = trees.length, tope = Math.round((quality === 'media' ? 480 : 1100) * Math.min(1.2, dens)); let k = 0; for (let j = 0; j < n0 && k < tope; j++) { const t0 = trees[(j * 7919) % n0]; if (t0[4] === 5 || t0[4] === 3) continue; const nn = track.nearest(t0[0], t0[2], 12); if (nn.i < 0 || nn.d > 85) continue; const a = R() * 6.283, r = 2.5 + R() * 4; if (add(t0[0] + Math.cos(a) * r, t0[2] + Math.sin(a) * r, 1.1 + R() * 1.1, 5)) { trees[trees.length - 1].solo = 1; k++; } }
   }
   for (let t = 0; !c.geo && t < nT * 24 && trees.length < nT; t++) {
     const f = R();
@@ -94,12 +97,12 @@ export function buildForest(c) {
 
   const n = trees.length, g = new THREE.BufferGeometry(), pg = new THREE.PlaneGeometry(1, 1); pg.translate(0, .5, 0); g.setIndex(pg.index); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, pg.attributes[k]);
   const at = new Float32Array(n * 4), imp = new THREE.InstancedMesh(g, impostorPatch(new THREE.MeshLambertMaterial({ map: wtex('arboles'), alphaTest: .42, alphaToCoverage: quality === 'alta' || quality === 'ultra', emissive: '#8fa07c', emissiveMap: wtex('arboles'), emissiveIntensity: CONTRALUZ.v }), false), n);
-  const lado = {}; for (let k = 0; k < 7; k++) for (const v of [0, 1]) lado[k * 2 + v] = kitExtra(treeName(k, v), LIB).lado || 14;
+  const lado = {}; for (let k = 0; k < NE; k++) for (const v of [0, 1]) lado[celda(k, v)] = kitExtra(treeName(k, v), LIB).lado || 14;
   trees.forEach((t, j) => {
-    const cell = t[4] * 2 + t[5], L = lado[cell] * t[3] * SCALE[t[4]]; _m.makeScale(L, L, L); _m.setPosition(t[0], t[1] - .15, t[2]); imp.setMatrixAt(j, _m);
-    at[j * 4] = (cell % 4) * .25; at[j * 4 + 1] = (cell >> 2) * .25; at[j * 4 + 2] = (R() < .5 ? -1 : 1) * (t.ancho || 1); at[j * 4 + 3] = t.solo || 0;
-    const nn = night || dusk ? track.nearest(t[0], t[2], 5) : null, li = nn ? (night ? .16 + .8 * Math.exp(-Math.max(0, (nn.i >= 0 ? nn.d : 300) - 14) / 34) : 1) : 1, v = (.84 + R() * .3) * li;
-    _c.setRGB(v * (.94 + R() * .14), v, v * (.86 + R() * .14)); imp.setColorAt(j, _c); t.push(_c.clone(), R() * 6.283);
+    const cell = celda(t[4], t[5]), L = lado[cell] * t[3], e = t.esbelto = .88 + R() * .3; _m.makeScale(L, L * e, L); _m.setPosition(t[0], t[1] - .15, t[2]); imp.setMatrixAt(j, _m);
+    at[j * 4] = (cell % 4) * .25; at[j * 4 + 1] = (cell >> 2) / 6; at[j * 4 + 2] = (R() < .5 ? -1 : 1) * (t.ancho || 1); at[j * 4 + 3] = t.solo || 0;
+    const nn = night || dusk ? track.nearest(t[0], t[2], 5) : null, li = nn ? (night ? .16 + .8 * Math.exp(-Math.max(0, (nn.i >= 0 ? nn.d : 300) - 14) / 34) : 1) : 1, v = (.74 + R() * .42) * li, tono = R();      // cada árbol con su verde: del amarillento al azulado
+    _c.setRGB(v * (.86 + tono * .34), v, v * (1.02 - tono * .3)); imp.setColorAt(j, _c); t.push(_c.clone(), R() * 6.283);
   });
   g.setAttribute('aTree', new THREE.InstancedBufferAttribute(at, 4)); imp.frustumCulled = false; imp.name = 'mundo_arboles'; imp.castShadow = false; imp.receiveShadow = false;
   // sombra de árboles: una malla aparte sólo con los pies cercanos, ordenados por distancia (la cascada próxima dibuja el principio de la lista)
@@ -116,7 +119,7 @@ export function buildForest(c) {
   // árboles 3D cercanos
   const R0 = (DESK ? { baja: 0, media: 75, alta: 145, ultra: 210 } : { baja: 0, media: 36, alta: 48, ultra: 120 })[quality], cap = (DESK ? { baja: 0, media: 130, alta: 320, ultra: 560 } : { baja: 0, media: 40, alta: 56, ultra: 300 })[quality]; let bm = null, last = null, rec = null, lastS = null; WU.uTreeNear.value = 0;
   if (R0) {
-    const gs = []; let nv = 0, ni = 0; for (let k = 0; k < 7; k++) for (const v of [0, 1]) { const q = kitGeo(treeName(k, v), LIB); gs.push(q); if (q && sp.includes(k) || q && k === 5) { nv += q.attributes.position.count; ni += q.index.count; } }
+    const gs = []; let nv = 0, ni = 0; for (let k = 0; k < NE; k++) for (const v of [0, 1]) { const q = kitGeo(treeName(k, v), LIB); gs.push(q); if (q && sp.includes(k) || q && k === 5) { nv += q.attributes.position.count; ni += q.index.count; } }
     bm = new THREE.BatchedMesh(cap, nv, ni, treeMat()); const ids = gs.map((q, j) => q && (sp.includes(j >> 1) || j >> 1 === 5) ? bm.addGeometry(q) : -1); const any = ids.find(x => x >= 0);
     for (let k = 0; k < cap; k++) { bm.addInstance(any); bm.setMatrixAt(k, _m.identity()); bm.setColorAt(k, _c.setRGB(1, 1, 1)); bm.setVisibleAt(k, false); }
     bm.frustumCulled = false; bm.name = 'mundo_arboles3d'; bm.castShadow = false; bm.receiveShadow = true; bm.userData.ids = ids; track.group.add(bm); rec = recortar(bm, new Float32Array(cap * 4));
@@ -137,7 +140,7 @@ export function buildForest(c) {
       WU.uTreeNear.value = cand.length > cap ? Math.max(0, cand[cap - 1][0] - PASO - 1) : R0; const quiere = new Set(); for (let k = 0; k < Math.min(cap, cand.length); k++) quiere.add(cand[k][1]);
       // cada árbol conserva su hueco mientras siga cerca: sólo se escriben los que entran
       const libres = []; for (let k = 0; k < cap; k++) { if (hueco[k] >= 0 && !quiere.has(hueco[k])) { donde.delete(hueco[k]); hueco[k] = -1; bm.setVisibleAt(k, false); } if (hueco[k] < 0) libres.push(k); }
-      for (const j of quiere) { if (donde.has(j)) continue; const t = trees[j], id = bm.userData.ids[t[4] * 2 + t[5]]; if (id < 0) continue; const k = libres.pop(); if (k === undefined) break; hueco[k] = j; donde.set(j, k); _q.setFromAxisAngle(UP, t[7]); _s.setScalar(t[3]); bm.setGeometryIdAt(k, id); bm.setMatrixAt(k, _m.compose(_p.set(t[0], t[1] - .15, t[2]), _q, _s)); bm.setColorAt(k, t[6]); bm.setVisibleAt(k, true); rec.poner(k, t[0], t[1] + 7 * t[3], t[2], 11 * t[3]); }
+      for (const j of quiere) { if (donde.has(j)) continue; const t = trees[j], id = bm.userData.ids[t[4] * 2 + t[5]]; if (id < 0) continue; const k = libres.pop(); if (k === undefined) break; hueco[k] = j; donde.set(j, k); _q.setFromAxisAngle(UP, t[7]); _s.set(t[3], t[3] * t.esbelto, t[3]); bm.setGeometryIdAt(k, id); bm.setMatrixAt(k, _m.compose(_p.set(t[0], t[1] - .15, t[2]), _q, _s)); bm.setColorAt(k, t[6]); bm.setVisibleAt(k, true); rec.poner(k, t[0], t[1] + 7 * t[3], t[2], 11 * t[3]); }
       rec.sucio();
     }
   };

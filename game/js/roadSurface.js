@@ -164,7 +164,8 @@ export function groundMaterial(kind, { hq, tint = [1, 1, 1], macroA = [1.1, 1.03
         float ti = 1. - smoothstep(.1, 1., de + ir), co = (1. - smoothstep(.0, .12, de + ir * .75 - .12)) * (1. - gv * .45);
         col = mix(col, mix(vec3(.16, .128, .085), vec3(.36, .33, .28), gv) * (.7 + .6 * n4.b), ti * .5); col = mix(col, mix(vec3(.098, .1, .045), vec3(.42, .39, .33), gv) * (.55 + .9 * n4.a), co); }` : ''}
       float mw = abs(fract(dot(p, uMD) / 9.) - .5) * 2.; col *= 1. + vEx * uMow * (smoothstep(.44, .56, mw) - .5) * .2;
-      ${kind === 'hierba' ? "{ float dt = clamp(vEx - 1., 0., 1.); dt = smoothstep(.45, .95, dt + (g3.r - .5) * .75 + (g2.g - .5) * .35); col = mix(col, vec3(.15, .12, .078) * (.7 + .6 * wN(p * 9.)), dt * .8); }" : ''}
+      ${kind === 'hierba' ? `{ float seco = smoothstep(.52, .78, wN(p * .06 + 3.1) * .55 + g2.b * .45), mata = smoothstep(.55, .8, g3.g) * (1. - fd); col = mix(col, col * vec3(1.28, 1.1, .82), seco * .55); col *= 1. - .22 * mata;      // manchas secas y matas más altas
+        float dt = clamp(vEx - 1., 0., 1.); dt = smoothstep(.45, .95, dt + (g3.r - .5) * .75 + (g2.g - .5) * .35); col = mix(col, vec3(.15, .12, .078) * (.7 + .6 * wN(p * 9.)), dt * .8); }` : ''}
       wetCalc(p, ${kind === 'asfalto' ? '.35' : '-.25'}, 0.); col *= mix(1., ${kind === 'asfalto' ? '.5' : '.66'}, wW);
       diffuseColor.rgb = col * vColor.rgb;
       ${asfK ? 'nT = ((n4.gb - .5) * .22 + (wT(p * 61.).gb - .5) * .62) * (1. - fd);' : `#ifdef FU_HQ

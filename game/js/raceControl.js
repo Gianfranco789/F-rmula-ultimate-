@@ -10,6 +10,7 @@ import { tyreRule, tyreRuleMet, paradaNula, RACE_PENALTIES, PIT_RULE_PENALTY } f
 import { FUEL_FULL } from './physics.js';
 import { speedProfile } from './ai.js';
 import { TEAMS } from './tracks.js';
+import { Sucesos } from './sucesos.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const mulberry = (a) => () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const s1 = (v) => (Math.round(v * 10) / 10).toFixed(v % 1 ? 1 : 0).replace('.', ',');
@@ -22,6 +23,7 @@ export function simSettings(s = {}) {
     damage: pick(s.damage, ['off', 'reducido', 'completo'], 'reducido'),
     tyreWear: pick(s.tyreWear, ['off', 'x1', 'x3', 'real'], 'x3'),
     weather: pick(s.weather, ['auto', 'seco', 'nublado', 'lluvia', 'variable'], 'seco'),
+    imprevistos: s.imprevistos === true || s.imprevistos === 'true',
     ghostLap: s.ghostLap !== false,
     startCompound: s.startCompound in COMPOUNDS ? s.startCompound : 'auto'
   };
@@ -61,6 +63,7 @@ export class RaceControl {
     race.weather = setup.wx; race.pitRequest = null; race.vsc = null; race.tyreRule = setup.rule; race.simSettings = setup.S;
     this.vscCool = 0; this.jump = { armed: false, done: false };
     this.prof = null; this.profT = 9;
+    this.suc = race.suc = setup.S.imprevistos && !setup.free ? new Sucesos(race, setup, ui, this) : null;
     for (const c of race.cars) {
       const p = c.phys;
       if (!p.usedTyres) p.usedTyres = new Set([p.tyre.compound]);
@@ -87,10 +90,10 @@ export class RaceControl {
   // una vez por paso de física (reparte el trabajo: casi todo va a 10 Hz)
   step(dt) {
     const r = this.r; if (!this.enabled) return;
-    this.setup.wx.step(dt, r.cars.length);
+    this.setup.wx.step(dt, r.cars.length); this.suc?.paso(dt);
     if (++this.tick % 12) return;
     const d = dt * 12; this.t += d;
-    if (!r.timed) this.pits();
+    this.suc?.tick(d); if (!r.timed) this.pits();
     this.protect(d);
     for (const c of r.cars) { c.phys.otNeutral = !!r.vsc; if (c.ai) c.ai.push = c.phys.lap >= this.setup.laps; }   // neutralización: sin Overtake (B7.2.2 c)
     if (!r.timed && !r.timeTrial) { this.vsc(d); this.blue(d); this.ruleNotice(); }
@@ -133,9 +136,9 @@ export class RaceControl {
   lineWater() { const w = this.setup.wx; return w.wet * (1 - w.dryLine * .92); }
   decide(c) {
     const S = this.setup, p = c.phys;
-    return pitDecision(p, c.plan, { lap: p.lap, laps: S.laps, wet: this.lineWater(), rain: S.wx.rain, scale: S.scale, km: S.km, loss: S.loss, lapT: S.lapT, vsc: !!this.r.vsc, rule: S.rule, rnd: S.rnd, secos: S.secos, cumplida: this.ruleOk(c), nula: this.nula(p) });
+    return pitDecision(p, c.plan, { lap: p.lap, laps: S.laps, wet: this.lineWater(), rain: S.wx.rain, scale: S.scale, km: S.km, loss: S.loss, lapT: S.lapT, vsc: !!this.r.vsc, sc: !!this.r.vsc?.sc, rule: S.rule, rnd: S.rnd, secos: S.secos, cumplida: this.ruleOk(c), nula: this.nula(p) });
   }
-  nula(p) { return paradaNula(this.setup.rule, p.lap, !!this.r.vsc); }
+  nula(p) { return paradaNula(this.setup.rule, p.lap, !!this.r.vsc && !this.r.vsc.sc); }
   motivo(n) { const R = this.setup.rule; return n === 'pronto' ? `La obligatoria vale desde la vuelta ${R.desde}` : n === 'vsc' ? 'Con coche de seguridad virtual no vale como obligatoria' : 'En la última vuelta ya no vale'; }
   // goma aconsejada para el jugador (la interfaz puede usarla como opción por defecto)
   recommend(c = this.r.player) {
@@ -177,6 +180,7 @@ export class RaceControl {
   // eventos de la física que interesan a dirección de carrera. Devuelve true si ya los ha tratado.
   event(c, e) {
     const r = this.r, p = c.phys;
+    this.suc?.evento(c, e);
     if (c.remote) return e.type !== 'contacto' && e.type !== 'fondo';      // coche de otro jugador: sus sanciones, paradas y daños los lleva él
     if (e.type === 'contacto' && e.fault && this.setup.S.collisions === 'realista' && !r.timed && !r.timeTrial && this.enabled && (r.phase === 'race' || !c.isPlayer)) {
       // alcance por detrás: tolerante en la primera vuelta y con toques leves
@@ -202,7 +206,7 @@ export class RaceControl {
       }
       return false;
     }
-    if (e.type === 'abandono') { c.dnf = true; c.retireT = r.time; this.ui.say?.(`${c.team.piloto} se queda fuera de carrera.`, 1); if (c.isPlayer) this.ui.retire?.(); return true; }
+    if (e.type === 'abandono') { c.dnf = true; c.retireT = r.time; this.ui.say?.(`${c.team.piloto} se queda fuera de carrera.`, 1); if (c.isPlayer) this.ui.retire?.(e.reason); return true; }
     if (e.type === 'vuelta' && !r.timed && e.lap > r.laps && !c.dnf) this.onFinish(c);
     return false;
   }
@@ -221,7 +225,9 @@ export class RaceControl {
     // F2: con un coche parado hay amarilla y la detección de DRS queda desactivada para todos
     for (const c of r.cars) c.phys.drsBloq = parado || !!r.vsc;
     this.vscCool = Math.max(0, this.vscCool - d);
-    if (!r.vsc && danger && this.vscCool <= 0 && r.phase === 'race' && r.sorted?.[0] && r.sorted[0].phys.lap < r.laps + 1) {
+    if (r.vsc?.sc) { const c = r.vsc.car; if (c && !c.isPlayer && !c.garage && r.vsc.t > 16) this.remove(c); if (danger && danger !== c && danger.stillT > 10 && !danger.isPlayer) this.remove(danger); }
+    else if (!r.vsc && danger && this.vscCool <= 0 && r.phase === 'race' && this.suc?.porCoche(danger)) { /* sale el auto de seguridad de verdad */ }
+    else if (!r.vsc && danger && this.vscCool <= 0 && r.phase === 'race' && r.sorted?.[0] && r.sorted[0].phys.lap < r.laps + 1) {
       r.vsc = { t: 0, dur: 13 + this.setup.rnd() * 9, over: 0, car: danger, k: .62, ending: 0 };
       this.ui.banner?.('REDUCE · NO ADELANTES', 'COCHE DE SEGURIDAD VIRTUAL', 'warn');
       this.ui.say?.('Coche de seguridad virtual. Todos reducen el ritmo.', 1);
@@ -231,7 +237,8 @@ export class RaceControl {
     // velocidad máxima del jugador en cada punto (la IA la aplica sola)
     const p = r.player.phys; this.profT += d;
     if (!this.prof || this.profT > 4) { this.profT = 0; this.prof = speedProfile(p, .93, .8, this.prof); }
-    v.limit = Math.min(this.prof[(p.index + 3) % r.track.N] * v.k, 54) + 4;
+    v.limit = v.sc ? Math.max(8, Math.min(this.prof[(p.index + 3) % r.track.N] * v.k, 66, this.suc.tope(r.player)) + 3) : Math.min(this.prof[(p.index + 3) % r.track.N] * v.k, 54) + 4;
+    if (v.sc) { this.orden(v, d); return; }
     if (r.phase === 'race' && !r.player.ai && v.t > 5 && !p.inPit) {
       v.over = Math.max(0, v.over + (p.v > v.limit ? d : -d * .7));
       if (v.over > 1.5 && !v.warned) { v.warned = true; this.ui.toast?.('Demasiado rápido bajo neutralización', `Máximo ${Math.round(v.limit * 3.6)} km/h aquí`, '#F5C518'); }
@@ -242,6 +249,16 @@ export class RaceControl {
       r.vsc = null; this.vscCool = 8;
       this.ui.banner?.('PISTA LIBRE', 'FIN DE LA NEUTRALIZACIÓN', 'warn');
     }
+  }
+  // con el auto de seguridad en pista nadie adelanta: aviso, y si no se devuelve el puesto, sanción
+  orden(v, d) {
+    const r = this.r, me = r.player, p = me.phys; if (me.ai || r.phase !== 'race') return; const s = p.progress + p.frac;
+    const delante = r.cars.filter(c => c !== me && !c.garage && !c.phys.retired && !c.phys.inPit && !c.averia && c.phys.progress + c.phys.frac > s).map(c => r.cars.indexOf(c));
+    if (p.inPit || !v.orden || v.t < 6) { v.orden = delante; v.mal = 0; return; }
+    const pase = v.orden.filter(k => { const c = r.cars[k]; return !delante.includes(k) && !c.garage && !c.phys.retired && !c.phys.inPit && !c.averia; }); for (const k of delante) if (!v.orden.includes(k)) v.orden.push(k);
+    v.orden = v.orden.filter(k => delante.includes(k) || pase.includes(k)); v.mal = pase.length ? (v.mal || 0) + d : 0;
+    if (v.mal > .6 && !v.avisado) { v.avisado = true; this.ui.toast?.('No se puede adelantar', `Devolvé el puesto a ${r.cars[pase[0]].team.abrev}`, '#F5C518'); }
+    if (v.mal > 9) { v.orden = delante; v.mal = 0; v.avisado = false; this.penalize(me, RACE_PENALTIES.vsc, 'vsc', 'ADELANTAR CON AUTO DE SEGURIDAD'); }
   }
   remove(c) { c.garage = true; c.phys.v = 0; if (c.model?.root) c.model.root.visible = false; this.changed = true; }
 

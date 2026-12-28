@@ -29,6 +29,8 @@ import { createPodium } from './podium.js';
 import { preloadPeople, preloadCara, createDrivers } from './people.js';
 import { monosCarrera, soltarMonos } from './monosReales.js';
 import { createPitCrew } from './pitCrew.js';
+import { createAutoSeguridad, preloadAutoSC } from './autoSeguridad.js';
+import { FALLAS } from './sucesos.js';
 import { createTaller } from './tallerDiferido.js';
 import { createFondo, EQUIPOS } from './fondo.js';
 import { createCameras } from './cameras.js';
@@ -64,7 +66,7 @@ const HUD_LEVELS = ['esencial', 'competicion', 'telemetria'];
 const HUD_LABELS = { esencial: 'Esencial', competicion: 'Competición', telemetria: 'Telemetría' };
 // móvil: arranca en calidad Media (la elección se guarda)
 const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) || (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 900);
-const FABRICA = { quality: isMobile ? 'media' : 'alta', brakeAssist: true, tc: true, abs: true, cam: 0, volume: .8, blur: true, showFps: false, dynRes: true, autoQ: true, hudLevel: 'competicion', towerMode: 'auto', lapHud: true, touchSteer: 'buttons', touchSens: 'normal', narrator: true, narrVoice: false, music: true, musicVol: .7, sfxVol: .9, narrVol: .9, collisions: 'libre', damage: 'reducido', tyreWear: 'x3', weather: 'auto', ghostLap: true, startCompound: 'auto', camFov: 0, narrCaptions: true };
+const FABRICA = { quality: isMobile ? 'media' : 'alta', brakeAssist: true, tc: true, abs: true, cam: 0, volume: .8, blur: true, showFps: false, dynRes: true, autoQ: true, hudLevel: 'competicion', towerMode: 'auto', lapHud: true, touchSteer: 'buttons', touchSens: 'normal', narrator: true, narrVoice: false, music: true, musicVol: .7, sfxVol: .9, narrVol: .9, collisions: 'libre', damage: 'reducido', tyreWear: 'x3', weather: 'auto', ghostLap: true, imprevistos: false, startCompound: 'auto', camFov: 0, narrCaptions: true };
 const settings = Object.assign({}, FABRICA, store.get('settings', {}));
 // guardado dañado: lo que no sea del mismo tipo que el valor de fábrica (o un número no finito) vuelve a ese valor
 for (const k in FABRICA) if (typeof settings[k] !== typeof FABRICA[k] || typeof settings[k] === 'number' && !Number.isFinite(settings[k])) settings[k] = FABRICA[k];
@@ -893,7 +895,7 @@ $('#garageRace').onclick = () => { audio.init(); audio.uiSfx('confirm'); modes.o
 $('#raceBtn').onclick = () => { audio.init(); audio.uiSfx('confirm'); modes.openRace(); };
 
 // ajustes (controles segmentados)
-const BOOL_SET = ['autoQ', 'brakeAssist', 'tc', 'abs', 'blur', 'showFps', 'dynRes', 'narrator', 'narrVoice', 'music', 'ghostLap', 'narrCaptions', 'lapHud'];
+const BOOL_SET = ['autoQ', 'brakeAssist', 'tc', 'abs', 'blur', 'showFps', 'dynRes', 'narrator', 'narrVoice', 'music', 'ghostLap', 'narrCaptions', 'lapHud', 'imprevistos'];
 function syncSettings() {
   $$('#settingsForm .seg').forEach(sg => {
     const k = sg.dataset.set; const v = settings[k];
@@ -988,6 +990,7 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyP' && !e.repeat) { if (state.paused) togglePause(); else hx?.pitBtn(true); }
     if (!state.paused && e.code === 'KeyR') respawn();
     if (e.code === 'KeyZ' && !e.repeat) rebobinar();
+    if (!state.paused && !e.repeat && /^(Digit|Numpad)[1-3]$/.test(e.code)) hx?.responder(+e.code.slice(-1) - 1);
   }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyP') hx?.pitBtn(false); });
@@ -1371,8 +1374,9 @@ async function startRace(opts = {}) {
   nextRace.weatherFx = createWeatherFx({ scene: raceScene, camera, track, env, quality: settings.quality, cars, final: () => post?.final });
   nextRace.rc = new RaceControl(nextRace, setup, {
     banner: tlBanner, toast, say: (t, p) => tv.raw(t, p),
-    retire: () => { if (race !== nextRace || nextRace.phase !== 'race') return; nextRace.abandon = true; centerMsg('Abandono', 'Daños irreparables', 2600); finishPlayer(true); }
+    retire: (m) => { if (race !== nextRace || nextRace.phase !== 'race') return; nextRace.abandon = true; const f = FALLAS.find(x => x[0] === m); nextRace.motivo = f ? m : null; centerMsg('Abandono', f ? `Falla mecánica: ${m}` : 'Daños irreparables', 2600); finishPlayer(true); }
   });
+  if (nextRace.suc?.hay && setup.pit) try { await preloadAutoSC(renderer); nextRace.autoSC = createAutoSeguridad(raceScene, track); } catch (e) { console.warn('Auto de seguridad', e); }
   nextRace.visual = new CarVisualState(raceScene, track);
   nextRace.reb = !ev?.net && !ev?.timed && !timeTrial ? new Rebobinador(nextRace) : null;
   // fantasma de la mejor vuelta (contrarreloj)
@@ -1443,7 +1447,7 @@ function endRace() {
     raceScene.background = null;
     raceScene.clear();
   }
-  r.pitCrew?.dispose(); r.drivers?.dispose(); r.weatherFx?.dispose();
+  r.pitCrew?.dispose(); r.autoSC?.dispose(); r.drivers?.dispose(); r.weatherFx?.dispose();
   if (r.env) r.env.dispose();
   if (scene === raceScene) scene = showroom.scene;
   if (r.podium) { try { r.podium.api.dispose(); } catch (_) { /* escena ya liberada */ } r.podium = null; }
@@ -1713,7 +1717,7 @@ function updateHUD(dt) {
   let pr = '', act = false;
   if (r.phase === 'race') {
     if (p.surface === 'hierba' || p.surface === 'arena') { pr = isTouch ? 'Fuera de pista · toca aquí para volver' : 'Fuera de pista · <kbd>R</kbd> volver a pista'; act = true; }
-    else if (Math.abs(p.v) < 2 && !p.reversing && r.time > 6) { r.stuckT = (r.stuckT || 0) + dt; if (r.stuckT > 2) { pr = isTouch ? '¿Atascado? · toca aquí para volver a pista' : '¿Atascado? <kbd>R</kbd> volver a pista · freno: marcha atrás'; act = true; } }
+    else if (Math.abs(p.v) < 2 && !p.reversing && !p.inPit && r.time > 6) { r.stuckT = (r.stuckT || 0) + dt; if (r.stuckT > 2) { pr = isTouch ? '¿Atascado? · toca aquí para volver a pista' : '¿Atascado? <kbd>R</kbd> volver a pista · freno: marcha atrás'; act = true; } }
     if (Math.abs(p.v) >= 2 || p.reversing) r.stuckT = 0;
   }
   const pe = H('prompt');
@@ -1979,6 +1983,8 @@ function raceUpdate(dt) {
           for (let k = 0; k < 30; k += 2) vt = Math.min(vt, r.assistProf[(c.phys.index + k) % t.N] * 1.03 + k * .6);
           if (c.phys.v > vt + 1) { input.brake = Math.max(input.brake, clamp((c.phys.v - vt) / 8, .2, 1)); input.throttle = Math.min(input.throttle, .3); }
         }
+        // con el auto de seguridad el coche respeta el ritmo de la fila: corta gas y frena suave si te pasás
+        if (r.vsc?.sc && r.vsc.t > 3 && r.vsc.limit) { const x = c.phys.v - r.vsc.limit; if (x > -1) { input.throttle = Math.min(input.throttle, clamp(-x, 0, 1)); if (x > 2) input.brake = Math.max(input.brake, clamp(x / 14, .08, .8)); input.overtake = false; } }
       } else {
         // sin goma elástica: los rivales corren con el mismo coche y las mismas reglas que el jugador, vaya delante o detrás
         if (!c.ai) c.ai = new AIDriver(c.phys, c.skill ?? .9, 1);
@@ -2089,7 +2095,7 @@ function raceUpdate(dt) {
   if (r.ghostLap) updateGhostCar(r, p, dt, t);
   r.fx.smoke.update(dt); r.fx.sparks.update(dt); r.fx.dust.update(dt);
   for (const f of r.track.animated) f(t);
-  updateCamera(dt); r.pitCrew?.update(dt, r, camera); r.drivers?.update(dt, camera, r.cam === 3 && r.phase !== 'intro' && r.phase !== 'finish' && r.phase !== 'done');
+  updateCamera(dt); r.pitCrew?.update(dt, r, camera); r.autoSC?.update(dt, r.suc?.E.sc); r.drivers?.update(dt, camera, r.cam === 3 && r.phase !== 'intro' && r.phase !== 'finish' && r.phase !== 'done');
   r.env.setMomento?.(r.timed || r.timeTrial ? 0 : (r.track.N ? p.progress / (r.track.N * r.laps) : 0));   // ficha: anochecer real (Yas Marina, Sakhir)
   r.env.setWeather?.(r.weather, dt); r.weatherFx?.update(dt, r.weather, camera, { cockpit: r.cam === 3 && r.phase === 'race', techo: !!r.podium && !r.podium.over });
   r.env.follow(p.renderPos || p.pos, camera);
@@ -2211,12 +2217,13 @@ function showResults() {
   const best = p.bestLap;
   const prevRec = career.best[r.def.id];
   const rec = isFinite(best) && (!prevRec || best < prevRec);
+  const bal = r.suc?.balance();
   $('#resStats').innerHTML = [
     [fmt(best), rec ? 'Récord personal' : 'Mejor vuelta', rec],
     [r.stats.top + ' km/h', 'Velocidad punta'],
     [r.stats.overtakes, 'Adelantamientos'],
     [(p.trackLimits || 0) + (p.penalty ? ` · +${fsec(p.penalty, p.penalty % 1 ? 1 : 0)} s` : ''), 'Límites de pista'],
-    [`${r.stats.otUses || 0}`, r.player.phys.P.drs ? 'Usos de DRS' : 'Usos de Overtake']
+    [`${r.stats.otUses || 0}`, r.player.phys.P.drs ? 'Usos de DRS' : 'Usos de Overtake'], ...filaTactica(bal)
   ].map(([v, n, hl]) => `<div class="${hl ? 'hl' : ''}"><span>${n}</span><b>${v}</b></div>`).join('');
   career.races++; if (myPos === 1) career.wins++; if (myPos <= 3) career.podiums++;
   if (rec) career.best[r.def.id] = best;
@@ -2421,6 +2428,8 @@ function renderEventResults(r, result, out) {
   setTimeout(() => { if (race === r && r.phase === 'done' && !r.resultsShown) { r.resultsShown = true; show('results'); } }, 700);
 }
 // carrera de un evento: resultado oficial (sanciones aplicadas), registro en la temporada y pantalla de resultados
+// lo que las decisiones de radio te hicieron ganar o perder, según el cálculo del equipo
+const filaTactica = (b) => b ? [[`${b.s > 0 ? 'Ganaste' : b.s < 0 ? 'Perdiste' : 'Igual:'} ${fsec(Math.abs(b.s), 1)} s`, 'Decisión clave de boxes (cálculo del equipo)', b.s > 1]] : [];
 function showEventRaceResults(r, sorted, fastest) {
   const fl = r.cars.find(c => c.phys.bestLap === fastest && isFinite(fastest));
   const pen = {}, warn = {}, times = {};
@@ -2436,6 +2445,7 @@ function showEventRaceResults(r, sorted, fastest) {
     penalties: pen, warnings: warn, times,
     player: { pos: sorted.indexOf(p) + 1, grid: p.grid + 1, dnf: !!p.dnf, dsq: !!p.dsq && !p.dnf, warnings: warn[p.driverId] || 0, penaltySec: pen[p.driverId] || 0, best: p.phys.bestLap, lapCv: lapCv(p.phys.lapTimes.filter((_, i) => p.phys.lapValid[i])), wallHits: r.stats.hits, overtakes: r.stats.overtakes }
   };
+  result.player.motivo = p.dnf ? r.motivo || null : null; const bal = result.tactica = r.suc?.balance() || null;
   const out = r.event.onDone ? r.event.onDone(result) : null;
   r.eventOut = out;
   const myPos = result.player.pos;
@@ -2450,7 +2460,7 @@ function showEventRaceResults(r, sorted, fastest) {
     [fmt(p.phys.bestLap), 'Mejor vuelta'],
     [r.stats.overtakes, 'Adelantamientos'],
     [`${result.player.warnings} · +${fsec(result.player.penaltySec, 1)} s`, 'Avisos · sanción']
-  ]).map(([v, n, hl]) => `<div class="${hl ? 'hl' : ''}"><span>${n}</span><b>${v}</b></div>`).join('');
+  ]).concat(filaTactica(bal)).map(([v, n, hl]) => `<div class="${hl ? 'hl' : ''}"><span>${n}</span><b>${v}</b></div>`).join('');
   $('#again b').textContent = out?.continueLabel || 'Continuar';
   $('#hud').classList.remove('cinematic'); $('#hud').classList.add('done');
   $('#centerMsg').classList.remove('show'); $('#toasts').innerHTML = ''; $('#penBanner').classList.remove('show');

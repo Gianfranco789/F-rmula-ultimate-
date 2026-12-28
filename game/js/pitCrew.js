@@ -22,11 +22,11 @@ function gato() {         // morro hacia -Z (hacia el coche); palanca con pivote
   for (const x of [-.13, .13]) add(L, new THREE.BoxGeometry(.03, .03, .98), st, x, 0, .49); add(L, new THREE.CylinderGeometry(.018, .018, .46, 10), bk, 0, 0, .98, 0, Math.PI / 2);
   g.userData = { L, pad }; return g;
 }
-function luz() {          // semáforo de salida sobre un brazo, a la altura de los ojos del piloto
+function luz(gs) {        // semáforo de salida: pórtico con brazo delante del morro y dos faros grandes (rojo arriba, verde abajo) mirando al piloto
   const g = new THREE.Group(), bk = new THREE.MeshStandardMaterial({ color: '#141619', roughness: .5 }), add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
-  add(new THREE.CylinderGeometry(.022, .03, 1.9, 10), bk, 0, .95, 0).castShadow = true; add(new THREE.BoxGeometry(.30, .30, .07), bk, 0, 1.55, 0);
-  const lamp = c => new THREE.MeshBasicMaterial({ color: c }), rojo = add(new THREE.CircleGeometry(.105, 20), lamp('#300'), 0, 1.55, -.037); rojo.rotation.y = Math.PI; const back = add(new THREE.CircleGeometry(.105, 20), rojo.material, 0, 1.55, .037); void back;
-  g.userData.lamp = rojo.material; return g;
+  add(new THREE.CylinderGeometry(.04, .055, 2.75, 12), bk, gs * 2.35, 1.37, 0).castShadow = true; const brazo = add(new THREE.CylinderGeometry(.03, .035, 2.2, 10), bk, gs * 1.3, 2.68, 0); brazo.rotation.z = Math.PI / 2; add(new THREE.BoxGeometry(.40, .78, .10), bk, gs * .42, 2.26, 0);
+  const faro = (y) => { const m = new THREE.MeshBasicMaterial({ color: '#222' }); for (const z of [-.056, .056]) { const o = add(new THREE.CircleGeometry(.15, 26), m, gs * .42, y, z); if (z < 0) o.rotation.y = Math.PI; } return m; };
+  g.userData.rojo = faro(2.45); g.userData.verde = faro(2.07); return g;
 }
 
 export function createPitCrew({ scene, track, getQuality = () => 'alta', audio = null }) {
@@ -38,7 +38,7 @@ export function createPitCrew({ scene, track, getQuality = () => 'alta', audio =
   for (let k = 0; k < 4; k++) { const p = persona(k, 'pistola_rueda'); p.setProp(pistola()); guns.push(p); }
   for (let k = 0; k < 4; k++) sale.push(persona(k + 1, 'rueda_manos')); for (let k = 0; k < 4; k++) pone.push(persona(k + 2, 'rueda_manos'));
   for (let e = 0; e < 2; e++) { const g = gato(); g.rotation.y = e ? Math.PI : 0; G.add(g); jacks.push({ g, p: persona(e + 3, 'gato'), s: e ? -1 : 1 }); }
-  const semaforo = luz(); G.add(semaforo);
+  const semaforo = luz(-track.pit.side); G.add(semaforo);
   let car = null, W0 = null, last = null, phase = '', showT = 0, zumb = [0, 0, 0, 0], key = '';
   const pos = new THREE.Vector3(), N = track.N, gs = -track.pit.side;      // gs: signo X del lado de los garajes
   const rueda = (comp, m) => { const w = spawnDebris('wheel', { kit: m.kit, compound: comp }); w.castShadow = q !== 'baja'; w.frustumCulled = false; w.visible = false; G.add(w); return w; };
@@ -91,7 +91,7 @@ export function createPitCrew({ scene, track, getQuality = () => 'alta', audio =
       J.g.position.set(dx, 0, z); J.g.rotation.y = J.s > 0 ? 0 : Math.PI; const hy = mix(1.02, .58, sube); L.rotation.x = -Math.asin(cl((hy - .13) / .98, -1, 1)); pad.position.y = .13 + sube * .07;
       const zz = .02 + .98 * Math.cos(L.rotation.x); J.p.root.position.set(dx, 0, z + J.s * (zz + .46)); J.p.root.rotation.y = J.s > 0 ? Math.PI : 0; J.p.play('gato', { fade: 0, speed: 0 }); J.p.seek(cl(sube, 0, .999));
     }
-    semaforo.position.set(gs * 1.55, 0, 3.05); const st = phase === 'fuera' ? 'v' : phase === 'parado' && ctl.window ? 'v' : 'r'; if (key !== st) { key = st; semaforo.userData.lamp.color.set(st === 'v' ? '#22ff55' : '#ff1a10').multiplyScalar(2.2); }
+    semaforo.position.set(0, 0, 5.0); const st = phase === 'fuera' ? 'v' : phase === 'parado' && ctl.window ? 'v' : 'r'; if (key !== st) { key = st; semaforo.userData.rojo.color.set(st === 'r' ? '#ff1a10' : '#2a0504').multiplyScalar(st === 'r' ? 2.4 : 1); semaforo.userData.verde.color.set(st === 'v' ? '#22ff55' : '#04200b').multiplyScalar(st === 'v' ? 2.8 : 1); }
     for (const p of crew) p.update(dt);
   }
   return { update, group: G, crew, get car() { return car; }, dispose() { release(); crew.forEach(p => p.dispose()); G.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.geometry.userData.shared) { o.geometry.dispose(); if (!o.material.userData.shared) o.material.dispose(); } }); G.removeFromParent(); } };

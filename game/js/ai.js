@@ -103,7 +103,7 @@ export class AIDriver {
     decimales(this, CAMPOS_IA); for (const k of NACEN_EN_CERO) this[k] = 0;      // ver decimales() en physics.js
     this.car = car;
     // todos los campos desde el principio y en el mismo orden: los 22 pilotos comparten forma y control() no se recompila
-    this.P = null; this.kPt = null; this.vsc = false; this.solo = false; this.push = false; this.towing = false; this.diveInside = false; this.defendSide = 0; this.turning = false; this.turnDir = 0; this.turnRev = 0;
+    this.P = null; this.kPt = null; this.vsc = false; this.scK = .6; this.scV = 1e9; this.solo = false; this.push = false; this.towing = false; this.diveInside = false; this.defendSide = 0; this.turning = false; this.turnDir = 0; this.turnRev = 0;
     this.skill = skill;              // 0.84 .. 1.0
     this.seed = seed;
     this.rand = mulberry(seed * 7919 + 13);
@@ -253,7 +253,8 @@ export class AIDriver {
       if (side && !inside && Math.abs(spaceL - spaceR) < 1.5) side = c.lat > ahead.lat ? 1 : -1;
       if (side) { this.overtakeSide = side; this.overtakeTarget = tgt = ahead; this.overtakeTimer = 10; this.blockedT = 0; this.diveInside = inside !== 0 && side === inside; }
     }
-    if (!tgt) this.laneTarget = 0;
+    if (tgt && this.vsc) { this.overtakeTarget = tgt = null; this.overtakeSide = 0; }
+    if (!tgt) this.laneTarget = c.averia && tight < .02 ? (c.lat > 0 ? 1 : -1) * (half - .9) - t.line[iLook] : 0;
     const follow = !!ahead && !tgt;
     // defensa: un solo movimiento hacia el interior antes de la frenada (los buenos defienden más)
     if (!tgt && behind && behindS > -26 && behindS < -8 && behind.v > v + 1 - this.aggr * .8 && this.defendCool < 0 && Math.abs(nextTurn) > .025 && this.rand() < dt * 3.5 * this.skill * (.55 + this.aggr * .7)) {
@@ -330,7 +331,8 @@ export class AIDriver {
       const g = b < Infinity ? clamp((b / Math.max(30, v) - .8) / 1.2, 0, 1) : 0; this.ges = (this.ges || 0) + (g - (this.ges || 0)) * .25;
     }
     if (this.ges > .01) vt *= 1 - this.gestion * this.ges;
-    if (this.vsc) vt = Math.min(vt * .6, 53);
+    if (this.vsc) vt = Math.min(vt * this.scK, this.scK > .7 ? 74 : 53, this.scV);
+    if (c.averia) vt = Math.min(vt, 24);
     // se está yendo abierto en curva: levantar para cerrar la trazada antes de salirse
     const outErr = -(c.lat - tLat) * Math.sign(P.kap[ic]);
     if (outErr > 1.3 && Math.abs(P.kap[ic]) > .003) vt = Math.min(vt, this.prof[ia] * (1 - Math.min(.08, (outErr - 1.3) * .025)));

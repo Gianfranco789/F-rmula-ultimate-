@@ -102,6 +102,11 @@ export function trasSesion(save, i) {
   const mejor = cl((i.expPos - (i.pos || 22)) * .55, -5, 5), gana = i.pos === 1 ? 6 : i.pos <= 3 ? 3.5 : i.pos <= 8 ? 1 : 0;
   const e = { confianza: R((mejor * .9 + (i.dnf ? -4 : 0) + (i.beatTeammate ? 1.5 : -1)) * peso), presion: R((i.dnf ? 5 : -mejor * 1.1 - gana * .6 + 1) * peso), prensa: R((gana * 1.2 + (i.dnf ? -2 : 0)) * peso), interes: +((mejor * .9 + gana * 1.25 + (i.dnf ? -2 : 0)) * peso * k).toFixed(2) };
   if (i.rivalPos && i.pos) e.presion += i.pos < i.rivalPos ? -1 : 1;
+  // falla mecánica: no es culpa tuya, ni el equipo ni el plan te la cobran
+  if (i.dnf && i.motivo) { e.confianza = 1; e.presion = 1; e.interes = 0; if (h.planes) h.planes = null; anotar(save, `Abandono por falla mecánica (${i.motivo}). El equipo te pidió disculpas.`); }
+  else if (i.averia && i.pos) { e.confianza += 1.5 * peso; e.presion = Math.min(e.presion, 0); anotar(save, `Largaste desde el fondo por ${i.averia} y terminaste P${i.pos}.`); }
+  // las decisiones que tomaste por radio suman o restan, según lo que calculó el equipo
+  if (i.tactica && !i.dnf && Math.abs(i.tactica.s) > 1) { const s = i.tactica.s, mala = s < 0 && i.tactica.suerte === 'mala'; e.confianza += cl(s * .22, -2.5, 3) * (mala ? .4 : 1); if (s > 3) { e.prensa += 1; e.interes += .8 * k; } anotar(save, s > 0 ? `Tu decisión de boxes hizo ganar ${Math.abs(s).toFixed(1).replace('.', ',')} s.` : mala ? 'El auto de seguridad salió justo después de tu parada: mala suerte.' : `Tu decisión de boxes costó ${Math.abs(s).toFixed(1).replace('.', ',')} s.`); }
   const r = h.planes && i.key && h.planes.key.endsWith(':' + i.key) ? h.planes.lista[h.planes.sel] : null;
   if (r) {
     const ok = !!RETOS[r.k].ok(i, r.n); h.retos[ok ? 0 : 1]++; h.planes = null;

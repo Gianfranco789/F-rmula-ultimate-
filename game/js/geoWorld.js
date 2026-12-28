@@ -116,13 +116,19 @@ function materialGeo(quality) {
   const baja = quality === 'baja', m = baja ? new THREE.MeshLambertMaterial({ emissive: '#000000' }) : new THREE.MeshStandardMaterial({ roughness: .85, metalness: 0, emissive: '#000000' }); m.userData.ownEnv = .85;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = WU.uNight; sh.uniforms.uWet = WU.uWet;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC, aS; varying vec2 vU; varying vec4 vC; flat varying vec4 vS;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvU = uv * vec2(.0625, .05); vC = vec4(aC.rgb * aC.rgb, aC.a); vS = aS;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC, aS; varying vec2 vU; varying vec4 vC; flat varying vec4 vS; varying vec3 vGP, vGN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvU = uv * vec2(.0625, .05); vC = vec4(aC.rgb * aC.rgb, aC.a); vS = aS; vGP = (modelMatrix * vec4(position, 1.)).xyz; vGN = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vU; varying vec4 vC; flat varying vec4 vS; uniform float uNight, uWet; float gR = .85; vec3 gE = vec3(0.);
+      varying vec2 vU; varying vec4 vC; flat varying vec4 vS; varying vec3 vGP, vGN; uniform float uNight, uWet; float gR = .85; vec3 gE = vec3(0.);
       float gH(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float gN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gH(i), gH(i+vec2(1,0)), f.x), mix(gH(i+vec2(0,1)), gH(i+vec2(1,1)), f.x), f.y); }
       float gB(float a, float b, float x, float w){ return smoothstep(a - w, a + w, x) * (1. - smoothstep(b - w, b + w, x)); }
+      // lo que devuelve un vidrio: cielo arriba, ciudad de enfrente (recortada e irregular) abajo
+      vec3 reflejo(vec3 n, float s, out float fr){
+        vec3 v = normalize(vGP - cameraPosition); fr = .06 + .94 * pow(1. - clamp(abs(dot(v, n)), 0., 1.), 4.); vec3 r = reflect(v, n); r.xz += (gH(vec2(s, s * 1.3)) - .5) * .05; float az = atan(r.x, r.z), skyl = .07 + .2 * gH(vec2(floor(az * 17.), 4.)) * gH(vec2(floor(az * 5.), 9.));
+        vec3 cielo = mix(vec3(.62, .7, .78), vec3(.2, .36, .62), smoothstep(.0, .75, r.y)), ciudad = mix(vec3(.2, .19, .18), vec3(.36, .33, .29), gH(vec2(floor(az * 17.), 2.))) * (.7 + .3 * step(.5, fract(r.y * 40.)));
+        return mix(ciudad, cielo, smoothstep(skyl - .012, skyl + .012, r.y)) * mix(1., .035, uNight);
+      }
       vec3 fachada(){
         float st = floor(vS.x + .5), sd = vS.y * .37, fh = max(vS.z * .04, 1.); vec3 c = vC.rgb; vec2 u = vU;
         if (st < 8.5 && st != 6.) {
@@ -145,7 +151,16 @@ function materialGeo(quality) {
           else if (st == 1.) { c = mix(c, c * .62, v * .35); }
           vec3 vid = st == 1. ? mix(vec3(.02, .035, .05), vC.rgb * .32, .6) : vec3(.022, .03, .038); vid *= .75 + .7 * r2;
           vid = mix(vid, vid * .8 + .01, lej); float cort = step(.62, r) * (1. - step(8.5, st)) * (st == 1. ? .12 : .4); vid = mix(vid, vec3(.3, .28, .24), cort * (1. - lej * .5));
+          // hueco con fondo: dintel y jamba en sombra, carpintería, y el vidrio refleja el cielo y la calle
+          vec2 g = vec2((f.x - w.x) / (w.y - w.x), (f.y - w.z) / (w.w - w.z)); float cerca = 1. - lej, somb = (1. - .62 * smoothstep(st == 1. ? .97 : .86, 1., g.y)) * (1. - .45 * smoothstep(.12, .0, g.x));
+          float hojas = st == 1. ? 1. : bajo > .5 ? 3. : st == 5. || st == 2. ? 2. : 2., mx = abs(fract(g.x * hojas) - .5), bx = a.x / (w.y - w.x) * hojas, marcoV = smoothstep(.455 - bx, .455 + bx, mx), marcoH = st == 0. || st == 8. || st == 3. || st == 7. ? 1. - smoothstep(.02, .035 + a.y * 2., abs(g.y - .62)) : 0.;
+          float fr; vec3 rf = reflejo(normalize(vGN), r * 37. + id.y, fr); vid = mix(vid, rf, clamp(fr * 1.15 + (st == 1. ? .3 : .10), 0., .85) * (1. - cort * .75));
+          vec3 carp = st == 1. ? vC.rgb * .5 : st == 0. || st == 8. ? vec3(.6, .57, .5) : vec3(.12, .13, .14); if (st == 0. && sd > 60.) carp = vec3(.3, .2, .12); vid = mix(vid, carp, max(marcoV, marcoH) * cerca * (bajo > .5 ? .55 : .85)); vid *= mix(1., somb, cerca);
+          // locales a la calle: cartel sobre la vidriera y toldo de color
+          if (bajo > .5 && fh > 2.6 && (st < 2.5 || st == 5.)) { float loc = floor(id.x / 2.), rl = gH(vec2(loc, sd)), ban = gB(.77, .94, f.y, a.y) * step(.25, rl) * cerca; float rc = fract(rl * 7.3) * 6.; vec3 cl = rc < 1. ? vec3(.02, .07, .045) : rc < 2. ? vec3(.12, .018, .02) : rc < 3. ? vec3(.02, .035, .09) : rc < 4. ? vec3(.55, .5, .4) : rc < 5. ? vec3(.02) : vec3(.3, .14, .05); c = mix(c, cl, ban); float let = step(.45, gH(vec2(floor(u.x * 9.), loc))) * gB(.815, .895, f.y, a.y) * step(.12, fract(id.x * .5 + f.x * .5)) * step(fract(id.x * .5 + f.x * .5), .85); c = mix(c, rc >= 3. && rc < 4. ? vec3(.06, .05, .04) : vec3(.72, .66, .52), let * ban); gE += (cl * .5 + vec3(.5, .42, .3) * let) * ban * uNight * .8;
+            vid = mix(vid, vec3(.5, .38, .24) * (.35 + .65 * gH(floor(vec2(u.x * 5., f.y * 7.)) + sd)), .35 * cerca * (1. - fr)); }
           c = mix(c, vid, v); gR = mix(.86, st == 1. ? .08 : .16, v * (1. - cort * .8));
+          c = mix(c, c * .72, cerca * hay * step(0., u.y) * gB(w.x, w.y, f.x, a.x) * gB(w.z - .07, w.z - .005, f.y, a.y) * step(st, 8.5) * (st == 1. ? 0. : 1.) * step(.5, id.y));   // sombra bajo el alféizar
           float lj2 = clamp(max(a.x, a.y) * .7 - .5, 0., 1.), luz = mix(step(1. - p, r), mix(step(1. - p * .5, gH(floor(q / vec2(3., 1.)) + sd)) * .55, p * .16, lj2), lej); vec3 tono = mix(vec3(1., .66, .32), vec3(.82, .9, 1.), step(st == 1. ? .45 : .82, r2)); gE += tono * v * luz * (.35 + .85 * r2) * uNight * (st == 1. ? .75 : .95);
           if (u.y < 0.) { c = mix(vC.rgb, vec3(.34, .33, .3), .6) * (.85 + .2 * gN(u * vec2(5., 1.7))); }
           c *= .9 + .16 * gN(vec2(u.x * .7 + sd, u.y * .21)); c *= mix(.74, 1., smoothstep(-.5, 4.5, u.y));

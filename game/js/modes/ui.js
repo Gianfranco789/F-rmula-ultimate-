@@ -9,6 +9,7 @@ import { NATS, rnd, carRank, player as worldPlayer, teamsOf, raceTeamId, effRole
 import { AJUSTES_F2 } from '../reglajeF2.js';
 import * as C from './career.js';
 import * as H from './historia.js';
+import { formaEquipo, autoDelDia, averiaSalida } from '../sucesos.js';
 import { createDialogo } from './dialogo.js';
 import { createChampionship, recordChampionshipSession, standaloneWorld, entriesFor, gridDrivers } from './standalone.js';
 import { saveSlot, loadSlot, clearSlot, loadRecords, saveRecord, savedAt } from './save.js';
@@ -142,7 +143,7 @@ const lluviaTxt = (id) => { const x = LLUVIA[id]; return x ? `${nivelLluvia(id)}
 export const whereCard = (def, extra = '') => `<div class="rs-where"><h1>${esc(def.nombre)}</h1><p class="rs-f">${(def.longitudKm || 0).toFixed(3).replace('.', ',')}<i>km</i>${api.curves?.(def) ?? ''}<i>curvas</i>${lapsForDistance(def, 1)}<i>vueltas de GP</i></p><p>${esc(def.pais || '')} · ${HORA_TXT[def.hora] || 'De día'}${def.tipo === 'urbano' ? ' · Urbano' : ''}</p><p class="rs-ll">${lluviaTxt(def.id)}</p>${extra}</div>`;
 // ajustes de simulación que comparten todos los modos (se guardan en Ajustes)
 const simRow = (label, k, opts, d) => row(label, seg('set:' + k, opts, String(api.getSetting?.(k) ?? d)));
-const simRows = (race) => simRow('Clima', 'weather', [['auto', 'Según circuito'], ['seco', 'Seco'], ['nublado', 'Nublado'], ['lluvia', 'Lluvia'], ['variable', 'Variable']], 'auto') + (race ? simRow('Neumáticos', 'startCompound', [['auto', 'El equipo decide'], ['blando', 'Blando'], ['medio', 'Medio'], ['duro', 'Duro']], 'auto') : '') + simRow('Contacto', 'collisions', [['libre', 'Con choques'], ['realista', 'Con sanciones'], ['fantasma', 'Fantasma']], 'libre') + simRow('Daños', 'damage', [['off', 'Sin daños'], ['reducido', 'Reducido'], ['completo', 'Completo']], 'reducido') + (race ? simRow('Desgaste', 'tyreWear', [['off', 'No'], ['x1', '×1'], ['x3', '×3'], ['real', 'Según distancia']], 'x3') : '');
+const simRows = (race) => simRow('Clima', 'weather', [['auto', 'Según circuito'], ['seco', 'Seco'], ['nublado', 'Nublado'], ['lluvia', 'Lluvia'], ['variable', 'Variable']], 'auto') + (race ? simRow('Neumáticos', 'startCompound', [['auto', 'El equipo decide'], ['blando', 'Blando'], ['medio', 'Medio'], ['duro', 'Duro']], 'auto') : '') + simRow('Contacto', 'collisions', [['libre', 'Con choques'], ['realista', 'Con sanciones'], ['fantasma', 'Fantasma']], 'libre') + simRow('Daños', 'damage', [['off', 'Sin daños'], ['reducido', 'Reducido'], ['completo', 'Completo']], 'reducido') + (race ? simRow('Imprevistos', 'imprevistos', [['false', 'No'], ['true', 'Sí']], 'false') : '') + (race ? simRow('Desgaste', 'tyreWear', [['off', 'No'], ['x1', '×1'], ['x3', '×3'], ['real', 'Según distancia']], 'x3') : '');
 
 // F2: el coche es único; estos son los únicos ajustes que permite el reglamento
 export const filasReglajeF2 = () => `<div class="m-ph"><span>Reglaje de F2</span><small>Mismo coche para todos los equipos</small></div>` + AJUSTES_F2.map(a => simRow(a.name, 'f2_' + a.key, [-2, -1, 0, 1, 2].map(v => [v, v === -2 ? a.menos : v === 2 ? a.mas : v ? (v > 0 ? '+1' : '−1') : 'Base']), '0')).join('');
@@ -197,16 +198,16 @@ function buildEvent({ world, season, ev, sess, difficulty, title, onDone, onExit
 // diferencia de puntos antes/después de registrar una sesión
 const snapshot = (s) => ({ ...s.points });
 const diffPts = (s, before) => { const o = {}; for (const [id, v] of Object.entries(s.points)) { const d = v - (before[id] || 0); if (d) o[id] = d; } return o; };
-function playerInfo(world, season, sess, res, grid) {
+function playerInfo(world, season, sess, res, grid, exp = 0) {
   const p = worldPlayer(world), pid = p.id, tid = lastTeamOf(season, pid);
   const rank = tid ? carRank(world, tid) : 5;
-  const expPos = Math.round((rank - 1) * 2 + 1.5);
+  const expPos = exp || Math.round((rank - 1) * 2 + 1.5);
   const pos = res.order.indexOf(pid) + 1 || null;
   const mate = (season.events[season.round]?.entries || season.lineup).find(e => e.teamId === tid && e.driverId !== pid);
   const matePos = mate ? res.order.indexOf(mate.driverId) + 1 : 0;
   return {
     type: sess.type, pos, expPos, grid: grid ? grid.indexOf(pid) + 1 : null, beatTeammate: matePos ? pos && pos < matePos : null,
-    warnings: res.player?.warnings || res.warnings?.[pid] || 0, dnf: (res.dnf || []).includes(pid), dsq: (res.dsq || []).includes(pid), lapCv: res.player?.lapCv ?? null, wallHits: res.player?.wallHits || 0
+    warnings: res.player?.warnings || res.warnings?.[pid] || 0, dnf: (res.dnf || []).includes(pid), motivo: res.player?.motivo || null, tactica: res.tactica || null, dsq: (res.dsq || []).includes(pid), lapCv: res.player?.lapCv ?? null, wallHits: res.player?.wallHits || 0
   };
 }
 function resultStats(sess, res, ptsGain, pid, season) {
@@ -247,8 +248,21 @@ function caminoCard() {
     ${e.pos ? `<p class="hi-riv">Tú <b>P${e.pos}</b> · ${esc(e.rivalD?.apellido || 'Tu rival')} <b>P${e.rivalPos}</b> en el campeonato</p>` : ''}</div>`;
 }
 const estadoF1 = (e) => `<div class="m-card hi-camino"><span class="m-k">TU SITUACIÓN</span><div class="hi-dos">${bar(e.confianza, 'Confianza del equipo')}${bar(e.presion, 'Presión', e.presion >= 65 ? 'mal' : '')}</div></div>`;
+// el auto de este fin de semana: igual en la clasificación y en la carrera, y el equipo te juzga según lo que da hoy
+const finde = (s, ev) => `${cs.world.seed}|${s.id}|${ev.round}`;
+function hoy(s, ev) { const w = cs.world, id = raceTeamId(worldPlayer(w)) || worldPlayer(w).tempSeat, cat = w.teams[id]?.cat; return id ? autoDelDia(finde(s, ev), teamsOf(w, cat).map(t => ({ id: t.id, car: t.car })), id, cat === 'F2') : null; }
+function conForma(s, ev, L) { return L.map(e => { const t = e.team, d = formaEquipo(finde(s, ev), t.id, t.cat === 'F2'); if (t.cat === 'F2') return { ...e, team: { ...t, trabajo: +((t.trabajo ?? 85) + d).toFixed(1) } }; const k = 1 + d / 100; return { ...e, team: { ...t, potencia: +(t.potencia * k).toFixed(1), aero: +(t.aero * k).toFixed(1), manejo: +(t.manejo * k).toFixed(1) } }; }); }
+const ratingDia = (s, ev) => { const f = C.ratingFn(cs), k = finde(s, ev), E = Object.fromEntries(eventEntries(s, ev).map(e => [e.driverId, e.teamId])); return (id, t) => f(id, t) + (E[id] ? formaEquipo(k, E[id], cs.world.teams[E[id]]?.cat === 'F2') * .6 : 0); };
+// averías de la clasificación o cambios de motor y caja: largan al fondo (solo en la carrera principal)
+function averias(s, ev, sess, ids) { if (sess?.type !== 'race' || sess.kind === 'sprint') return {}; const w = cs.world, yo = w.playerId, t = raceTeamId(worldPlayer(w)) || worldPlayer(w).tempSeat, r = t ? carRank(w, t) : 5; return averiaSalida(finde(s, ev), ids, yo, r <= 3 ? 0 : r <= 7 ? 1 : 2); }
+function parrilla(s, ev, sess, ids) { const g = sessionGrid(s, ev, sess, ids), a = averias(s, ev, sess, ids); return [...g.filter(id => !a[id]), ...g.filter(id => a[id])]; }
+function diaCard(sess, s, ev) {
+  if (!sess || !cs.historia) return ''; const h = hoy(s, ev); if (!h) return ''; const a = averias(s, ev, sess, eventEntries(s, ev).map(e => e.driverId))[cs.world.playerId];
+  const t = h.dif >= 2 ? 'El auto vino muy bien este fin de semana' : h.dif === 1 ? 'El auto está un poco mejor que lo normal' : h.dif === 0 ? 'El auto está donde siempre' : h.dif === -1 ? 'Hoy el auto está un poco por debajo' : 'Fin de semana difícil: al auto le falta ritmo';
+  return `<div class="hi-dia"><span class="m-k">EL AUTO HOY</span><p>${t}. <b>El equipo espera un ${h.exp}.º puesto</b>${h.dif ? ` (lo normal sería ${h.normal}.º)` : ''}.</p>${a ? `<p class="mal"><b>Problema mecánico: ${esc(a)}.</b> Vas a largar desde el fondo; el equipo lo sabe y lo tiene en cuenta.</p>` : ''}</div>`;
+}
 function planCard(sess, s, ev) {
-  if (sess?.type !== 'race' || !cs.historia) return ''; const ids = eventEntries(s, ev).map(e => e.driverId), P = H.planes(cs, sess, sessionGrid(s, ev, sess, ids)); if (!P) return '';
+  if (sess?.type !== 'race' || !cs.historia) return ''; const ids = eventEntries(s, ev).map(e => e.driverId), P = H.planes(cs, sess, parrilla(s, ev, sess, ids)); if (!P) return '';
   return `<div class="hi-plan" role="group" aria-label="Plan de carrera"><span class="m-k">PLAN DE CARRERA</span>${P.lista.map((r, i) => `<button type="button" data-act="plan" data-v="${i}" class="${P.sel === i ? 'on' : ''}" aria-pressed="${P.sel === i}"><small>${r.x ? 'Ambicioso' : 'Prudente'}</small><b>${esc(H.retoTexto(r))}</b></button>`).join('')}</div>`;
 }
 const escenaCard = () => { const g = cs.historia && H.escena(cs); return g ? `<div class="m-card m-alert hi-esc"><span class="m-k">ESCENA PENDIENTE</span><h3>${esc(g.t)}</h3><div class="m-btns"><button class="cta" data-act="escena"><b>Continuar la historia</b></button></div></div>` : ''; };
@@ -451,7 +465,7 @@ function storyOverview() {
       actions = `${isRes ? `<button class="cta" data-act="runTest" ${testDone ? 'disabled' : ''}><b>${testDone ? 'Test completado esta ronda' : 'Test de desarrollo'}</b></button>` : ''}<button class="btn" data-act="advanceRound">Ver la ronda y avanzar</button>`;
     }
     main = `<div class="m-card m-hero"><span class="m-k">${cat} · RONDA ${ev.round + 1}/${s.events.length}${ev.sprint ? ' · SPRINT' : ''}</span><h3>${esc(tr.nombre)}</h3><small>${esc(tr.pais || '')}${racing?.temp ? ' · sustitución temporal' : ''}${!racing ? (p.contract ? ' · piloto reserva: no corres esta ronda' : ' · agente libre') : ''}</small>
-      <div class="m-hero-grid"><canvas data-map="${ev.track}" width="240" height="140"></canvas>${sessionList(ev, s, w)}</div>${racing ? planCard(sess, s, ev) : ''}<div class="m-btns">${actions}</div>${racing && cat === 'F2' ? `<details class="m-reglaje"><summary>Reglaje del coche</summary>${filasReglajeF2()}</details>` : ''}
+      <div class="m-hero-grid"><canvas data-map="${ev.track}" width="240" height="140"></canvas>${sessionList(ev, s, w)}</div>${racing ? diaCard(sess, s, ev) + planCard(sess, s, ev) : ''}<div class="m-btns">${actions}</div>${racing && cat === 'F2' ? `<details class="m-reglaje"><summary>Reglaje del coche</summary>${filasReglajeF2()}</details>` : ''}
       ${!racing && p.contract && effRole(p) === 'reserva' ? '<p class="m-note">Como reserva haces tests con el coche real junto al titular: tu ritmo frente a él cuenta para tus objetivos, tu reputación y las oportunidades de sustituirle. A mitad de temporada el equipo puede darte un fin de semana de evaluación.</p>' : ''}</div>`;
   } else main = `<div class="m-card"><p>Temporada terminada.</p></div>`;
   const recent = cs.inbox.slice(0, 3).map(m => `<li class="${m.read ? '' : 'unread'}"><b>${esc(m.subject)}</b><small>${esc(m.from)}</small></li>`).join('');
@@ -575,7 +589,7 @@ function runCareerSession() {
     onDone: (res) => {
       const before = snapshot(s);
       const grid = event.grid;
-      const pinfo = playerInfo(cs.world, s, sess, res, grid);
+      const pinfo = { ...playerInfo(cs.world, s, sess, res, grid, hoy(s, ev)?.exp), averia };
       const { ok, h } = registrar(key, sess, res, pinfo);
       persistCareer();
       const gain = diffPts(s, before);
@@ -589,7 +603,10 @@ function runCareerSession() {
     },
     onExit: () => openStory('resumen')
   });
-  event.entries = H.ajustarInscritos(cs, event.entries);      // las piezas que ganaste y el rival bajo presión llegan a la pista
+  const averia = event.grid ? averias(s, ev, sess, event.entries.map(e => e.driverId))[cs.world.playerId] || null : null;
+  if (event.grid) event.grid = parrilla(s, ev, sess, eventEntries(s, ev).map(e => e.driverId));
+  if (cs.historia) event.sim = { ...event.sim, imprevistos: true };
+  event.entries = conForma(s, ev, H.ajustarInscritos(cs, event.entries));      // las piezas que ganaste y el rival bajo presión llegan a la pista
   markLast('story');
   api.startRace({ event });
 }
@@ -597,11 +614,11 @@ function simCareerSession() {
   const { s, ev, sess } = careerEventCtx();
   if (!sess) return;
   const ents = eventEntries(s, ev);
-  const grid = sess.type === 'race' ? sessionGrid(s, ev, sess, ents.map(e => e.driverId)) : null;
-  const res = sess.type === 'practice' ? null : simulateSession(sess, ents, C.ratingFn(cs), () => rnd(cs.world), grid);
+  const grid = sess.type === 'race' ? parrilla(s, ev, sess, ents.map(e => e.driverId)) : null;
+  const res = sess.type === 'practice' ? null : simulateSession(sess, ents, ratingDia(s, ev), () => rnd(cs.world), grid);
   if (!res) { C.skipSession(cs, sess.key); persistCareer(); say('Libres sin disputar.'); render(); return; }
   const before = snapshot(s);
-  const { h } = registrar(sess.key, sess, res, playerInfo(cs.world, s, sess, res, grid));
+  const { h } = registrar(sess.key, sess, res, playerInfo(cs.world, s, sess, res, grid, hoy(s, ev)?.exp));
   persistCareer();
   const pos = res.order.indexOf(cs.world.playerId) + 1, g = diffPts(s, before)[cs.world.playerId] || 0;
   say(`<b>${esc(sess.label)} simulada</b> · P${pos}${sess.type === 'race' ? ` · +${g} pts` : ''} (según tus atributos y el coche)${h?.reto ? `<br>Plan ${h.reto.ok ? 'cumplido' : 'fallado'}: ${esc(h.reto.texto)}` : ''}`);

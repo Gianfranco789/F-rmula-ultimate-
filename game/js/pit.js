@@ -25,7 +25,7 @@ export class PitControl {
     this.t = phys.track; this.pit = this.t.pit; this.slot = slot % this.pit.boxI.length; this.compound = compound;
     this.phase = 'entrada'; this.timer = 0; this.stopFor = stopTime(rnd, phys.damage) + (phys.category === 'F2' ? paradaExtra(phys.team?.trabajo) : 0); this.aleron = phys.damage.fw > ALERON_MIN; this.opts = opts; this.human = !!opts.human; this.gas = 0; this.gasAntes = true; this.jack = 0; this.window = false; this.salida = null;
     // tiempo que trabaja la cuadrilla; en el coche del jugador queda un margen final para salir a tiempo con el acelerador
-    this.work = this.stopFor - (this.human ? .34 : .06);
+    this.work = this.stopFor - (this.human ? .34 : .06); if (this.human) this.stopFor += .4;      // el verde queda a la vista: si no se acelera, sale solo 0,7 s después
     this.lat0 = phys.lat; this.s0 = 0; this.stopped = 0; this.speeding = false; this.stats = { t0: 0, total: 0 };
   }
   // ¿toca tomar el control? distancia necesaria para llegar a la línea del limitador a la velocidad permitida
@@ -119,11 +119,11 @@ export function enterPit(phys, slot, compound, rnd, opts = {}) {
   return true;
 }
 // segundos que cuesta una parada en este circuito respecto a seguir en pista
-export function pitLoss(t) {
+export function pitLoss(t, ritmo = 1) {      // ritmo: velocidad en pista respecto a la normal (con auto de seguridad la parada cuesta menos)
   if (!hasPit(t)) return Infinity;
   const p = t.pit, n = fwdN(p.inI, p.outI, t.N); let onTrack = 0;
   for (let k = 0; k < n; k++) onTrack += t.ds / Math.max(15, t.speed[(p.inI + k) % t.N]);
-  return n * t.ds / (p.limit || 22.2) + 2.6 + 3.4 - onTrack;
+  return n * t.ds / (p.limit || 22.2) + 2.6 + 3.4 - onTrack / ritmo;
 }
 
 // ---------- estrategia ----------
@@ -171,12 +171,12 @@ export function pitDecision(phys, plan, o) {
   const now = compoundGrip(ty.compound, o.wet) * wearGrip(ty.wear), pick = bestCompound(o.wet, C.dry ? ty.compound : dryPick());
   if (pick !== ty.compound) {
     const gain = (compoundGrip(pick, o.wet) - now) / Math.max(.3, now) * .45 * o.lapT * left;
-    if (gain > o.loss * (o.vsc ? .7 : 1.15)) return pick;
+    if (gain > o.loss * (o.sc ? .5 : o.vsc ? .7 : 1.15)) return pick;
   }
   if (o.wet > .12) return ty.wear > .8 && left > 2 ? bestCompound(o.wet, 'medio') : null;
   const next = plan && plan.stops[(o.rule?.dsq ? phys.stopsOk : phys.stops) || 0];
   if (debe && !cuenta) return null;                                      // parar ahora no serviría para la norma
-  if (next && (o.lap >= next.lap || (o.vsc && o.lap >= next.lap * .6))) return debe && phys.usedTyres.size < 2 && next.compound === ty.compound ? dryPick() : next.compound;
+  if (next && (o.lap >= next.lap || (o.vsc && o.lap >= next.lap * (o.sc ? .4 : .6)))) return debe && phys.usedTyres.size < 2 && next.compound === ty.compound ? dryPick() : next.compound;
   // goma en el acantilado: parar solo si compensa
   if (ty.wear > .74 && left >= 2) { const stay = stintCost(ty.compound, left, o.km, o.scale, o.lapT) + o.lapT * .035 * left; if (stay > o.loss) return dryPick(); }
   return null;

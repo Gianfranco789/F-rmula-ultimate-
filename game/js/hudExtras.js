@@ -13,10 +13,27 @@ const CAR = `<svg viewBox="0 0 44 78"><path data-p="fw" d="M4 4h36v7H4z"/><path 
 
 export function createHudExtras({ root, getRace, toast, audio, isTouch }) {
   root.innerHTML = `<div class="hx-lane"><div class="hx-vsc"><b>VSC</b><span></span></div></div>
+  <div class="hx-luz" aria-live="assertive"><i></i><i></i><b></b></div>
+  <div class="hx-rad" role="group" aria-label="Radio del equipo"><div class="hr-t"><i>RADIO</i><b></b></div><div class="hr-o"></div><u></u></div>
   <div class="hx-pit"><b></b><div class="hx-cs">${Object.keys(COL).map(k => `<i data-c="${k}" style="--c:${COL[k]}">${NOM[k][0]}</i>`).join('')}</div><small></small></div>
   <div class="hx-row"><div class="hx-dmg">${CAR}</div><div class="hx-wx"><svg viewBox="0 0 24 24"></svg><span></span></div>
   <button type="button" class="hx-ty" aria-label="Neumáticos y boxes"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="${R}" class="bg"/><circle cx="22" cy="22" r="${R}" class="fg" transform="rotate(-90 22 22)" stroke-dasharray="${LEN}"/><circle cx="22" cy="22" r="${R}" class="hd" transform="rotate(-90 22 22)" stroke-dasharray="${LEN}" stroke-dashoffset="${LEN}" style="--l:${LEN}"/><text x="22" y="28.5"></text></svg><div class="hx-w4"><i></i><i></i><i></i><i></i></div><div class="hx-tx"><b></b><span></span></div></button></div>`;
   const q = (s) => root.querySelector(s), E = { vsc: q('.hx-vsc'), vscT: q('.hx-vsc span'), pit: q('.hx-pit'), pitB: q('.hx-pit b'), pitS: q('.hx-pit small'), cs: [...root.querySelectorAll('.hx-cs i')], dmg: q('.hx-dmg'), wx: q('.hx-wx'), wxI: q('.hx-wx svg'), wxT: q('.hx-wx span'), ty: q('.hx-ty'), fg: q('.fg'), tx: q('.hx-ty text'), w4: [...root.querySelectorAll('.hx-w4 i')], b: q('.hx-tx b'), s: q('.hx-tx span') };
+  const L = { el: q('.hx-luz'), b: q('.hx-luz b'), st: '', sal: 0 }, RD = { el: q('.hx-rad'), t: q('.hr-t b'), o: q('.hr-o'), u: q('.hx-rad u'), id: 0 };
+  // semáforo grande de la parada: rojo mientras trabajan, verde cuando ya podés salir
+  function luces(dt) {
+    const r = getRace(), c = r?.player.phys.pitCtl; let st = '';
+    if (c && c.phase === 'parado') { st = c.window ? 'v' : 'r'; L.sal = 1.6; } else if (c && c.phase === 'salida' && L.sal > 0) { L.sal -= dt; st = 'f'; } else if (!c) L.sal = 0;
+    if (st === L.st) return; if (st === 'v') { audio?.beep?.(true); navigator.vibrate?.(60); } L.st = st; L.el.className = 'hx-luz' + (st ? ' show ' + (st === 'r' ? 'r' : 'v') : ''); if (st) L.b.textContent = st === 'r' ? 'Esperá' : st === 'v' ? '¡Acelerá!' : '¡Afuera!';
+  }
+  // radio: el equipo propone y se contesta con 1, 2 y 3 o tocando
+  function radio() {
+    const s = getRace()?.suc, k = s?.E.preg, id = k?.id || 0;
+    if (id !== RD.id) { RD.id = id; RD.el.classList.toggle('show', !!k); if (k) { RD.t.textContent = k.titulo; RD.o.innerHTML = k.ops.map((o, i) => `<button type="button" data-i="${i}">${isTouch ? '' : `<kbd>${i + 1}</kbd>`}<span><b>${o.txt}</b><small>${o.sub}</small></span></button>`).join(''); audio?.beep?.(false); navigator.vibrate?.(25); } }
+    if (k) RD.u.style.transform = `scaleX(${Math.max(0, 1 - k.t / k.dura).toFixed(3)})`;
+  }
+  function responder(i) { const s = getRace()?.suc; if (!s?.E.preg?.ops[i]) return false; s.elegir(i); audio?.beep?.(true); radio(); return true; }
+  RD.o.addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (!b) return; e.stopPropagation(); e.preventDefault(); responder(+b.dataset.i); });
   const last = new Map(), set = (el, v) => { if (last.get(el) !== v) { last.set(el, v); el.textContent = v; } };
   let t = 0, wxK = '', order = null, idx = -1;
   // Pedir boxes es una decisión, no un roce: hay que MANTENER P (o el neumático) hasta que se llena el aro. Después se elige goma
@@ -43,8 +60,8 @@ export function createHudExtras({ root, getRace, toast, audio, isTouch }) {
   E.ty.addEventListener('contextmenu', e => e.preventDefault());
   for (const i of E.cs) i.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); choose(i.dataset.c); });
   function update(dt) {
-    t -= dt; if (t > 0) return; t = .2; const r = getRace(); if (!r) return; const p = r.player.phys, ty = p.tyre, live = r.phase === 'race' || r.phase === 'lights';
-    root.classList.toggle('on', live);
+    luces(dt); t -= dt; if (t > 0) return; t = .2; const r = getRace(); if (!r) return; const p = r.player.phys, ty = p.tyre, live = r.phase === 'race' || r.phase === 'lights';
+    root.classList.toggle('on', live); radio();
     if (ty) { const c = COL[ty.compound] || '#fff', left = clamp(1 - (ty.wear || 0), 0, 1), warn = left < .3; E.ty.style.setProperty('--c', c); E.ty.classList.toggle('warn', warn); E.fg.style.strokeDashoffset = (LEN * (1 - left)).toFixed(1); set(E.tx, NOM[ty.compound]?.[0] || '?'); set(E.b, Math.round(left * 100) + ' %'); set(E.s, ty.laps >= 1 ? `${Math.floor(ty.laps)} ${ty.laps < 2 ? 'vuelta' : 'vueltas'}` : NOM[ty.compound] || '');
       const opt = COMPOUNDS[ty.compound]?.opt || 95; for (let i = 0; i < 4; i++) { const w = ty.w?.[i], T = (w?.temp ?? ty.temp ?? opt) - opt, k = T < -18 ? '#5C9CE0' : T > 22 ? '#E0402F' : T > 12 ? '#E8A33A' : '#C9CDD2'; const el = E.w4[i], v = w?.punct ? '#000' : k; if (last.get(el) !== v) { last.set(el, v); el.style.background = v; } } }
     E.ty.hidden = !ty;
@@ -56,5 +73,5 @@ export function createHudExtras({ root, getRace, toast, audio, isTouch }) {
     const sel = lim ? p.pitCtl?.compound : pr; for (const i of E.cs) { i.classList.toggle('on', i.dataset.c === sel); const no = !!(COMPOUNDS[i.dataset.c].dry && r.rc?.setup?.secos && !r.rc.setup.secos.includes(i.dataset.c)); if (i.hidden !== no) i.hidden = no; }
     const v = r.vsc; E.vsc.classList.toggle('show', !!v); if (v) set(E.vscT, v.limit ? `Máximo ${Math.round(v.limit * 3.6)} km/h` : 'Reduce, sin adelantar');
   }
-  return { update, requestPit, pitBtn };
+  return { update, requestPit, pitBtn, responder };
 }

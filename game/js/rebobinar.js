@@ -28,11 +28,11 @@ export class Rebobinador {
   guardar(dt) {
     const r = this.r; if (this.act || r.phase !== 'race' || (this.t += dt) < REB.paso) return; this.t = 0;
     if (r.player.phys.inPit) { this.L.length = 0; return; }        // dentro de boxes no se rebobina: la cuadrilla ya está trabajando
-    this.L.push({ vsc: r.vsc ? { o: r.vsc, v: { ...r.vsc } } : null, cool: r.rc?.vscCool, r: toma(r, CARRERA), st: foto(r.stats), c: r.cars.map(c => ({ c, v: toma(c, COCHE), pen: c.penLog?.length || 0, p: foto(c.phys), ai: c.ai ? foto(c.ai) : null, u: new Set(c.phys.usedTyres || []) })) });
+    this.L.push({ suc: r.suc ? foto(r.suc.E) : null, av: r.cars.map(c => c.averia ? { ...c.averia } : null), vsc: r.vsc ? { o: r.vsc, v: { ...r.vsc } } : null, cool: r.rc?.vscCool, r: toma(r, CARRERA), st: foto(r.stats), c: r.cars.map(c => ({ c, v: toma(c, COCHE), pen: c.penLog?.length || 0, p: foto(c.phys), ai: c.ai ? foto(c.ai) : null, u: new Set(c.phys.usedTyres || []) })) });
     if (this.L.length > REB.max) this.L.shift();
   }
   poner(s) {
-    pone(this.r, CARRERA, s.r); volver(s.st); this.r.vsc = s.vsc ? Object.assign(s.vsc.o, s.vsc.v) : null; if (this.r.rc && s.cool !== undefined) this.r.rc.vscCool = s.cool;
+    if (s.suc) volver(s.suc); this.r.cars.forEach((c, k) => { c.averia = s.av[k]; }); pone(this.r, CARRERA, s.r); volver(s.st); this.r.vsc = s.vsc ? Object.assign(s.vsc.o, s.vsc.v) : null; if (this.r.rc && s.cool !== undefined) this.r.rc.vscCool = s.cool;
     for (const q of s.c) { pone(q.c, COCHE, q.v); if (q.c.model?.root) q.c.model.root.visible = !q.c.garage; if (q.c.penLog) q.c.penLog.length = Math.min(q.c.penLog.length, q.pen); volver(q.p); q.c.phys.usedTyres = new Set(q.u); q.c.phys.events = []; if (q.ai) volver(q.ai); q.c.phys.snapRenderState(); }
   }
   empezar() {

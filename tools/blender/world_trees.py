@@ -1,8 +1,8 @@
-# FORMULA ULTIMATE — árboles del mundo (Blender 5.3): 7 especies × 2 variantes.
+# FORMULA ULTIMATE — árboles del mundo (Blender 5.3): 11 especies × 2 variantes.
 #   1. ramitas modeladas hoja a hoja → fotografiadas con transparencia (fila inferior del atlas)
 #   2. árboles 3D (tronco + ramas + racimos de ramitas con normales de copa y oclusión en color de vértice) → world_trees.glb
 #   3. impostores: cada árbol 3D fotografiado de lado (resto del atlas) para la distancia
-# Atlas game/assets/world_arboles.webp (2048²): celdas de 512 (4×4). 14 impostores: celda = especie*2+variante (de arriba-izq);
+# Atlas game/assets/world_arboles.webp (2048 × 3072): celdas de 512 (4 × 6). Impostores: celda = especie*2+variante (de arriba-izq); las especies 7..10 ocupan las celdas 16..23;
 # última fila: x 1024.. no usada por impostores → ver CARD (ramitas 256×256) .
 import bpy, numpy as np, os, sys, math, random
 from mathutils import Vector
@@ -13,11 +13,13 @@ S.render.threads_mode = 'FIXED'; S.render.threads = 2; S.render.film_transparent
 S.render.image_settings.file_format = 'PNG'; S.render.image_settings.color_mode = 'RGBA'
 w = bpy.data.worlds.new('w'); S.world = w; w.use_nodes = True; BG = w.node_tree.nodes['Background']; BG.inputs[0].default_value = (1, 1, 1, 1)
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); S.collection.objects.link(cam); S.camera = cam; cam.data.type = 'ORTHO'; cam.data.clip_end = 500
-ESP = ['pino', 'platano', 'cipres', 'palmera', 'abeto', 'arbusto', 'eucalipto']
+ESP = ['pino', 'platano', 'cipres', 'palmera', 'abeto', 'arbusto', 'eucalipto', 'abedul', 'haya', 'pino_silvestre', 'arbol_lluvia']
 # celdas del atlas en UV de Blender (v hacia arriba): impostor k → 512 px; tarjetas → 256 px en las 2 últimas celdas de 512 (k = 14, 15)
-def cell512(k): return (k % 4) * .25, 1 - (k // 4 + 1) * .25
+FIL = 6; VS = 4 / FIL  # filas del atlas y escala vertical de las UV
+def cell512(k): return (k % 4) * .25, 1 - (k // 4 + 1) / FIL
+def celda(sp, v): return (sp * 2 if sp < 7 else 16 + (sp - 7) * 2) + v
 def card(k):  # 0..6 ramitas, 7 corteza
-    x0, y0 = cell512(14 + k // 4); q = k % 4; return x0 + (q % 2) * .125, y0 + (q // 2) * .125
+    x0, y0 = cell512(14 + k // 4); q = k % 4; return x0 + (q % 2) * .125, y0 + (q // 2) * .125 * VS
 
 def mat_vc():
     m = bpy.data.materials.new('vc'); m.use_nodes = True; nt = m.node_tree; a = nt.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'Col'
@@ -93,13 +95,13 @@ def bleed(a, it=24):  # extiende el color bajo el alfa para que los mipmaps no s
         k = (~m) & (n > 0); rgb[k] = s[k] / n[k][:, None]; m |= k
     if m.any(): rgb[~m] = rgb[m].mean(0)
     return np.dstack([rgb, al])
-AT = np.zeros((2048, 2048, 4), np.float32)
-def put(a, u, v): y, x = round(v * 2048), round(u * 2048); AT[y:y + a.shape[0], x:x + a.shape[1]] = a
+AT = np.zeros((512 * FIL, 2048, 4), np.float32)
+def put(a, u, v): y, x = round(v * 512 * FIL), round(u * 2048); AT[y:y + a.shape[0], x:x + a.shape[1]] = a
 for k in range(7): put(bleed(load(f'{TMP}/ramita{k}.png')), *card(k))
 # corteza: fibras verticales (opaca)
 r2 = np.random.default_rng(2); X = r2.random((8, 64)).repeat(4, 1).repeat(32, 0); X = (X + np.roll(X, 1, 1) + np.roll(X, 7, 0) + np.roll(X, 13, 0)) / 4; X = X * .7 + r2.random((256, 256)) * .3
 put(np.dstack([.42 + .45 * X] * 3 + [np.ones((256, 256))]).astype(np.float32), *card(7))
-img = bpy.data.images.new('world_arboles', 2048, 2048, alpha=True); img.alpha_mode = 'CHANNEL_PACKED'; img.pixels.foreach_set(AT.ravel()); img.update()
+img = bpy.data.images.new('world_arboles', 2048, 512 * FIL, alpha=True); img.alpha_mode = 'CHANNEL_PACKED'; img.pixels.foreach_set(AT.ravel()); img.update()
 
 mh = bpy.data.materials.new('hojas'); mh.use_nodes = True; nt = mh.node_tree; b = nt.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = 1; b.inputs['Specular IOR Level'].default_value = 0
 ti = nt.nodes.new('ShaderNodeTexImage'); ti.image = img; vc = nt.nodes.new('ShaderNodeVertexColor'); vc.layer_name = 'Col'; mx = nt.nodes.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = 'MULTIPLY'; mx.inputs[0].default_value = 1
@@ -117,7 +119,7 @@ def tree(sp, var):
         for j, p in enumerate(P):
             d = P[min(j + 1, len(P) - 1)] - P[max(j - 1, 0)]; d /= np.linalg.norm(d); a = np.cross(d, [0, .3, 1] if abs(d[2]) < .9 else [1, 0, 0]); a /= np.linalg.norm(a); c = np.cross(d, a)
             for q in range(sides + 1):
-                th = q / sides * 6.2832; n = a * math.cos(th) + c * math.sin(th); V.append(p + n * R[j]); N.append(n); C.append(np.array(col) * (.75 + .25 * min(1, p[2] / 2))); UV.append((bu + .004 + q / sides * .117, bv + .004 + (j / max(1, len(P) - 1)) * .117))
+                th = q / sides * 6.2832; n = a * math.cos(th) + c * math.sin(th); V.append(p + n * R[j]); N.append(n); C.append(np.array(col) * (.75 + .25 * min(1, p[2] / 2))); UV.append((bu + .004 + q / sides * .117, bv + .003 + (j / max(1, len(P) - 1)) * .117 * VS))
         for j in range(len(P) - 1):
             for q in range(sides): i = b + j * (sides + 1) + q; F.append((i, i + 1, i + sides + 2, i + sides + 1))
     def quad(p, d, up, wd, ht, cid, ctr, ao, tint=1.):
@@ -125,7 +127,7 @@ def tree(sp, var):
         d = d / np.linalg.norm(d); s = np.cross(d, up); s /= (np.linalg.norm(s) + 1e-6); u0, v0 = card(cid); b = len(V)
         for sx, t in ((-1, 0), (1, 0), (1, 1), (-1, 1)):
             q = p + s * sx * wd / 2 + d * ht * t; V.append(q); n = q - ctr; n = n / (np.linalg.norm(n) + 1e-6) + np.array([0, 0, .35]); N.append(n / np.linalg.norm(n)); a = ao * (.72 + .28 * t); C.append(np.array([a, a, a]) * tint)
-            UV.append((u0 + .003 + (sx + 1) / 2 * .119, v0 + .003 + t * .119))
+            UV.append((u0 + .003 + (sx + 1) / 2 * .119, v0 + .002 + t * .119 * VS))
         F.append((b, b + 1, b + 2, b + 3))
     def blob(c, r, n, size, cid, crown, topbias=0.):
         c = np.array(c, float); r = np.array(r, float)
@@ -168,22 +170,49 @@ def tree(sp, var):
             for j in range(ns + 1):
                 t = j / ns; n = hd * -math.sin(e) + np.array([0, 0, math.cos(e)]); drop = .32 * L * .16 * math.sin(math.pi * t); ao = (.55 + .45 * t) * (.62 if el < -.1 else .95)
                 for q in (-1, 0, 1):
-                    V.append(p + s * q * L * .13 * (1 - .8 * t ** 3) - n * abs(q) * drop); nn = n + s * q * .5 + np.array([0, 0, .3]); N.append(nn / np.linalg.norm(nn)); C.append(np.array([ao, ao, ao]) * (np.array([1.1, .92, .6]) if el < -.3 else 1)); UV.append((u0 + .0625 + q * .06, v0 + .003 + t * .119))
+                    V.append(p + s * q * L * .13 * (1 - .8 * t ** 3) - n * abs(q) * drop); nn = n + s * q * .5 + np.array([0, 0, .3]); N.append(nn / np.linalg.norm(nn)); C.append(np.array([ao, ao, ao]) * (np.array([1.1, .92, .6]) if el < -.3 else 1)); UV.append((u0 + .0625 + q * .06, v0 + .002 + t * .119 * VS))
                 p = p + (hd * math.cos(e) + np.array([0, 0, math.sin(e)])) * L / ns; e -= .34
             for j in range(ns):
                 for q in range(2): i0 = b + j * 3 + q; F.append((i0, i0 + 1, i0 + 4, i0 + 3))
+    elif sp == 7:  # abedul: tronco blanco y fino, copa aireada y colgante
+        H = (16, 12.5)[var]; b2 = rng.normal(0, .5, 2); top = np.array([b2[0], b2[1], H * .5]); tube([(0, 0, -.3), (b2[0] * .4, b2[1] * .4, H * .25), top, (b2[0] * 1.3, b2[1] * 1.3, H * .92)], [.2, .15, .11, .03], [1., .98, .92], 7); crown = (b2[0], b2[1], H * .62, H * .36)
+        for j in range(15):
+            f = j / 14; a = j * 2.4 + rng.uniform(-.4, .4); rad = H * (.2 * math.sin(math.pi * (.2 + .72 * f)) + .02) * rng.uniform(.75, 1.2); z = H * (.3 + .62 * f); c = np.array([b2[0] + math.cos(a) * rad, b2[1] + math.sin(a) * rad, z])
+            tube([(b2[0], b2[1], z - H * .03), (c + [b2[0], b2[1], z + H * .03]) / 2 * np.array([1, 1, 1]), c], [.05, .035, .015], [.62, .56, .5], 4); s = H * rng.uniform(.085, .12); blob(c, (s, s, s * 1.35), 30, H * .1, 5, crown); 
+        for i in range(len(C)): 
+            if UV[i][1] >= card(5)[1] and card(5)[0] <= UV[i][0] < card(5)[0] + .125 and abs(C[i][0] - C[i][1]) < 1e-9: C[i] = C[i] * np.array([1.35, 1.25, .8])
+    elif sp == 8:  # haya / roble: copa alta, cerrada y oscura, casi hasta el suelo
+        H = (21, 17)[var]; top = np.array([rng.normal(0, .3), rng.normal(0, .3), H * .3]); tube([(0, 0, -.3), top * .5, top, top + [0, 0, H * .4]], [H * .03, H * .023, H * .02, H * .008], [.5, .48, .44], 8); crown = (0, 0, H * .56, H * .42)
+        for j in range(17):
+            f = j / 16; a = j * 2.4 + rng.uniform(-.35, .35); rad = H * ((.25, .31)[var] * math.sin(math.pi * (.3 + .62 * f)) + .01) * rng.uniform(.8, 1.12); z = H * (.24 + .66 * f); c = np.array([math.cos(a) * rad, math.sin(a) * rad, z])
+            if j < 9: tube([top + [0, 0, H * .02 * j], (top + c) / 2 + [0, 0, H * .02], c], [H * .009, H * .006, H * .002], [.46, .44, .4], 4)
+            s = H * rng.uniform(.105, .15); blob(c, (s * 1.1, s * 1.1, s * .95), 46, H * .1, 1, crown, .25)
+        blob((0, 0, H * .58), (H * .17, H * .17, H * .3), 60, H * .12, 1, crown)
+        for i in range(len(C)):
+            if card(1)[0] <= UV[i][0] < card(1)[0] + .125 and card(1)[1] <= UV[i][1] < card(1)[1] + .125 * VS: C[i] = np.array(C[i]) * np.array([.72, .84, .74])
+    elif sp == 9:  # pino silvestre: fuste alto y anaranjado, copa irregular arriba
+        H = (22, 18)[var]; b2 = rng.normal(0, .6, 2); top = np.array([b2[0], b2[1], H * .93]); tube([(0, 0, -.3), (b2[0] * .2, b2[1] * .2, H * .3), (b2[0] * .7, b2[1] * .7, H * .62), top], [.33, .25, .17, .05], [.74, .46, .3], 8); crown = (b2[0], b2[1], H * .76, H * .22)
+        for j in range(13):
+            f = j / 12; a = j * 2.4 + rng.uniform(-.5, .5); rad = H * (.17 * (1 - f * .8) + .015) * rng.uniform(.6, 1.25); z = H * (.52 + .44 * f); c = np.array([b2[0] * .8 + math.cos(a) * rad, b2[1] * .8 + math.sin(a) * rad, z]); tube([(b2[0] * .8, b2[1] * .8, z - H * .015), c], [.08, .03], [.6, .38, .26], 4)
+            s = H * rng.uniform(.06, .092); blob(c, (s * 1.35, s * 1.35, s * .7), 38, H * .075, 0, crown, .5)
+    elif sp == 10:  # árbol de la lluvia: copa en sombrilla muy ancha (calles y parques tropicales)
+        H = (14.5, 12)[var]; top = np.array([0, 0, H * .3]); tube([(0, 0, -.3), (.1, .1, H * .16), top], [.62, .48, .42], [.4, .35, .3], 8); crown = (0, 0, H * .72, H * .2)
+        for j in range(19):
+            a = j * 2.4; q = math.sqrt((j + .4) / 19); rad = H * .66 * q; c = np.array([math.cos(a) * rad, math.sin(a) * rad, H * (.86 - .2 * q * q) + rng.normal(0, .25)]); m = np.array([c[0] * .5, c[1] * .5, H * .58])
+            if j > 2: tube([top - [0, 0, .3], m, c], [.2, .13, .04], [.38, .33, .28], 5)
+            s = H * rng.uniform(.13, .17); blob(c, (s * 1.35, s * 1.35, s * .5), 46, H * .125, 5, crown, .6)
     else:  # arbusto
         H = (2.6, 1.9)[var]; crown = (0, 0, H * .45, H * .5)
         for j in range(6): a = j * 2.4; blob((math.cos(a) * H * .38 * (j > 0), math.sin(a) * H * .38 * (j > 0), H * rng.uniform(.3, .5)), (H * .4, H * .4, H * .36), 34, H * .4, 5, crown, .5)
     o = obj(f'arbol_{sp}_{var}', V, F, np.clip(C, 0, 1), mh, UV, N); return o
 
-trees = [tree(s, v) for s in range(7) for v in range(2)]
+trees = [tree(s, v) for s in range(11) for v in range(2)]
 for o in trees:
     o.hide_render = True
 for k, o in enumerate(trees):
     o.hide_render = False; z = np.array([v.co[:] for v in o.data.vertices]); size = max(z[:, 2].max() + .1, 2 * np.abs(z[:, :2]).max()) * 1.02; o['lado'] = float(size)
     print('ARBOL', o.name, len(o.data.polygons), 'lado %.2f' % size); shoot(f'{TMP}/imp{k}.png', 512, size, (0, -100, size / 2 - .05), (math.pi / 2, 0, 0), 1.25); o.hide_render = True
-for k in range(14): put(bleed(load(f'{TMP}/imp{k}.png')), *cell512(k))
+for k in range(22): put(bleed(load(f'{TMP}/imp{k}.png')), *cell512(celda(k // 2, k % 2)))
 # atlas final → WebP
 img.pixels.foreach_set(AT.ravel()); img.update(); img.filepath_raw = f'{TMP}/atlas.png'; img.file_format = 'PNG'; img.save()
 S.render.image_settings.file_format = 'WEBP'; S.render.image_settings.quality = 86; S.view_settings.view_transform = 'Raw'
