@@ -263,6 +263,8 @@ export class AIDriver {
     if (this.defendTimer > 0 && !this.overtakeSide) this.laneTarget = this.defendSide * Math.min(2.6, half - 1.3 - Math.abs(t.line[iLook]));
     // bandera azul: se aparta de la trazada en zona recta y levanta un poco para que le doblen sin pelear
     if (blue && Math.abs(P.kap[iLook]) < .004) this.laneTarget = clamp((t.line[iLook] > 0 ? -1 : 1) * 3.4 , -half + 1.4 - t.line[iLook], half - 1.4 - t.line[iLook]);
+    // restos de un choque: pasa por el lado con más lugar
+    if (this.restos) for (const x of this.restos) { const m = ((x.i - c.index + N) % N) * ds; if (m > 4 && m < Math.max(45, v * 1.5)) { const l = t.line[x.i], d = x.lat - (l + this.laneTarget); if (Math.abs(d) < 1.7) this.laneTarget = x.lat + (x.lat > 0 ? -1.9 : 1.9) - l; } }
     // error de pilotaje: deriva lateral
     if (this.mistake && this.mistake.type === 'linea') this.laneTarget += this.mistake.off;
     // en curvas cerradas la trazada manda: no alejarse demasiado de ella (si no, no se puede girar y se sale)

@@ -9,7 +9,7 @@ import { NATS, rnd, carRank, player as worldPlayer, teamsOf, raceTeamId, effRole
 import { AJUSTES_F2 } from '../reglajeF2.js';
 import * as C from './career.js';
 import * as H from './historia.js';
-import { formaEquipo, autoDelDia, averiaSalida } from '../sucesos.js';
+import { formaEquipo, formaPiloto, autoDelDia, averiaSalida } from '../sucesos.js';
 import { createDialogo } from './dialogo.js';
 import { createChampionship, recordChampionshipSession, standaloneWorld, entriesFor, gridDrivers } from './standalone.js';
 import { saveSlot, loadSlot, clearSlot, loadRecords, saveRecord, savedAt } from './save.js';
@@ -198,6 +198,11 @@ function buildEvent({ world, season, ev, sess, difficulty, title, onDone, onExit
 // diferencia de puntos antes/después de registrar una sesión
 const snapshot = (s) => ({ ...s.points });
 const diffPts = (s, before) => { const o = {}; for (const [id, v] of Object.entries(s.points)) { const d = v - (before[id] || 0); if (d) o[id] = d; } return o; };
+// a cuánto quedaste del ganador (o cuánto le sacaste al segundo) y del que llegó justo delante
+function margenes(w, res, pid, pos) {
+  const T = res.times, y = T?.[pid], d = pos > 1 ? res.order[pos - 2] : null, t1 = T?.[res.order[pos === 1 ? 1 : 0]], bien = (v) => isFinite(v) && v > 0 && v < 120 ? +v.toFixed(2) : null; if (res.type !== 'race' || !pos || !y) return {};
+  const g = d && T[d] ? bien(y - T[d]) : null; return { gan: t1 ? bien(Math.abs(y - t1)) : null, del: g ? { n: w.drivers[d]?.apellido, g } : null };
+}
 function playerInfo(world, season, sess, res, grid, exp = 0) {
   const p = worldPlayer(world), pid = p.id, tid = lastTeamOf(season, pid);
   const rank = tid ? carRank(world, tid) : 5;
@@ -207,7 +212,7 @@ function playerInfo(world, season, sess, res, grid, exp = 0) {
   const matePos = mate ? res.order.indexOf(mate.driverId) + 1 : 0;
   return {
     type: sess.type, pos, expPos, grid: grid ? grid.indexOf(pid) + 1 : null, beatTeammate: matePos ? pos && pos < matePos : null,
-    warnings: res.player?.warnings || res.warnings?.[pid] || 0, dnf: (res.dnf || []).includes(pid), motivo: res.player?.motivo || null, tactica: res.tactica || null, dsq: (res.dsq || []).includes(pid), lapCv: res.player?.lapCv ?? null, wallHits: res.player?.wallHits || 0
+    warnings: res.player?.warnings || res.warnings?.[pid] || 0, dnf: (res.dnf || []).includes(pid), motivo: res.player?.motivo || null, tactica: res.tactica || null, dsq: (res.dsq || []).includes(pid), lapCv: res.player?.lapCv ?? null, wallHits: res.player?.wallHits || 0, pen: res.player?.penaltySec || 0, tele: res.tele || null, ...margenes(world, res, pid, pos)
   };
 }
 function resultStats(sess, res, ptsGain, pid, season) {
@@ -243,16 +248,17 @@ function caminoCard() {
   const falta = Math.max(0, H.SL_MIN - e.slFin);
   return `<div class="m-card hi-camino"><span class="m-k">CAMINO A LA F1</span>
     <div class="hi-sl"><b>${e.slFin}<small>/${H.SL_MIN}</small></b><div><span>Superlicencia ${cs.phase === 'mercado' ? 'final' : 'si la temporada terminara hoy'}</span><i class="hi-bar"><u style="width:${Math.min(100, e.slFin / H.SL_MIN * 100)}%"></u></i><small>${falta ? `Te faltan ${falta}: un ${H.SL_F2.reduce((a, v, i) => e.sl + v >= H.SL_MIN ? i + 1 : a, 0)}.º puesto final o mejor te da los puntos.` : 'Puntos suficientes para ser titular en F1.'}</small></div></div>
-    <div class="hi-puertas">${e.puertas.map(({ t, n }) => `<div>${crestSVG(t, { size: 30 })}<span>${esc(t.nombre)}</span><i class="hi-bar"><u style="width:${n}%"></u></i><b>${n >= 60 ? 'Quiere ficharte' : n >= 42 ? 'Te sigue de cerca' : n >= 25 ? 'Te observa' : 'Sin interés'}</b></div>`).join('')}</div>
+    ${puertasHtml(e.puertas)}
     <div class="hi-dos">${bar(e.confianza, 'Confianza del equipo')}${bar(e.presion, 'Presión', e.presion >= 65 ? 'mal' : '')}</div>
     ${e.pos ? `<p class="hi-riv">Tú <b>P${e.pos}</b> · ${esc(e.rivalD?.apellido || 'Tu rival')} <b>P${e.rivalPos}</b> en el campeonato</p>` : ''}</div>`;
 }
-const estadoF1 = (e) => `<div class="m-card hi-camino"><span class="m-k">TU SITUACIÓN</span><div class="hi-dos">${bar(e.confianza, 'Confianza del equipo')}${bar(e.presion, 'Presión', e.presion >= 65 ? 'mal' : '')}</div></div>`;
+const puertasHtml = (L) => `<div class="hi-puertas">${L.map(({ t, n }) => `<div>${crestSVG(t, { size: 30 })}<span>${esc(t.nombre)}</span><i class="hi-bar"><u style="width:${n}%"></u></i><b>${n >= 60 ? 'Quiere ficharte' : n >= 42 ? 'Te sigue de cerca' : n >= 25 ? 'Te observa' : 'Sin interés'}</b></div>`).join('')}</div>`;
+const estadoF1 = (e) => `<div class="m-card hi-camino"><span class="m-k">TU LUGAR EN LA F1</span>${e.f1 ? `<p class="hi-riv">Tu asiento: <b class="${e.f1.mal ? 'mal' : ''}">${esc(e.f1.asiento)}</b></p><span class="m-k">OTROS EQUIPOS</span>${puertasHtml(e.puertas)}` : ''}<div class="hi-dos">${bar(e.confianza, 'Confianza del equipo')}${bar(e.presion, 'Presión', e.presion >= 65 ? 'mal' : '')}</div></div>`;
 // el auto de este fin de semana: igual en la clasificación y en la carrera, y el equipo te juzga según lo que da hoy
 const finde = (s, ev) => `${cs.world.seed}|${s.id}|${ev.round}`;
 function hoy(s, ev) { const w = cs.world, id = raceTeamId(worldPlayer(w)) || worldPlayer(w).tempSeat, cat = w.teams[id]?.cat; return id ? autoDelDia(finde(s, ev), teamsOf(w, cat).map(t => ({ id: t.id, car: t.car })), id, cat === 'F2') : null; }
-function conForma(s, ev, L) { return L.map(e => { const t = e.team, d = formaEquipo(finde(s, ev), t.id, t.cat === 'F2'); if (t.cat === 'F2') return { ...e, team: { ...t, trabajo: +((t.trabajo ?? 85) + d).toFixed(1) } }; const k = 1 + d / 100; return { ...e, team: { ...t, potencia: +(t.potencia * k).toFixed(1), aero: +(t.aero * k).toFixed(1), manejo: +(t.manejo * k).toFixed(1) } }; }); }
-const ratingDia = (s, ev) => { const f = C.ratingFn(cs), k = finde(s, ev), E = Object.fromEntries(eventEntries(s, ev).map(e => [e.driverId, e.teamId])); return (id, t) => f(id, t) + (E[id] ? formaEquipo(k, E[id], cs.world.teams[E[id]]?.cat === 'F2') * .6 : 0); };
+function conForma(s, ev, L) { return L.map(e0 => { const e = e0.isPlayer || e0.skill == null ? e0 : { ...e0, skill: +Math.min(.995, e0.skill + formaPiloto(finde(s, ev), e0.driverId)).toFixed(4) }; const t = e.team, d = formaEquipo(finde(s, ev), t.id, t.cat === 'F2'); if (t.cat === 'F2') return { ...e, team: { ...t, trabajo: +((t.trabajo ?? 85) + d).toFixed(1) } }; const k = 1 + d / 100; return { ...e, team: { ...t, potencia: +(t.potencia * k).toFixed(1), aero: +(t.aero * k).toFixed(1), manejo: +(t.manejo * k).toFixed(1) } }; }); }
+const ratingDia = (s, ev) => { const f = C.ratingFn(cs), k = finde(s, ev), E = Object.fromEntries(eventEntries(s, ev).map(e => [e.driverId, e.teamId])); return (id, t) => f(id, t) + (id === cs.world.playerId && t === 'race' ? H.bonoF1(cs) : 0) + (E[id] ? formaEquipo(k, E[id], cs.world.teams[E[id]]?.cat === 'F2') * .6 : 0); };
 // averías de la clasificación o cambios de motor y caja: largan al fondo (solo en la carrera principal)
 function averias(s, ev, sess, ids) { if (sess?.type !== 'race' || sess.kind === 'sprint') return {}; const w = cs.world, yo = w.playerId, t = raceTeamId(worldPlayer(w)) || worldPlayer(w).tempSeat, r = t ? carRank(w, t) : 5; return averiaSalida(finde(s, ev), ids, yo, r <= 3 ? 0 : r <= 7 ? 1 : 2); }
 function parrilla(s, ev, sess, ids) { const g = sessionGrid(s, ev, sess, ids), a = averias(s, ev, sess, ids); return [...g.filter(id => !a[id]), ...g.filter(id => a[id])]; }

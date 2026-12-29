@@ -7,13 +7,14 @@ const PI = Math.PI, cl = (v, a, b) => Math.min(b, Math.max(a, v));
 // lugar: a = tú, b = quien te habla · plano general (p, l, f) · coche a la vista · quién del taller se queda
 export const LUGARES = {
   despacho: { a: [4.35, -3.15], b: [5.55, -3.75], g: { p: [6.5, 1.55, -.9], l: [4.75, 1.2, -3.9], f: 42 } },
-  muro: { a: [-5.15, .55], b: [-5.95, 1.75], g: { p: [-2.7, 1.62, 1.9], l: [-6.4, 1.3, .95], f: 44 } },
+  muro: { a: [-5.15, .55], b: [-5.95, 1.75], c: [-5.75, -.15], g: { p: [-2.7, 1.62, 1.9], l: [-6.4, 1.3, .95], f: 44 } },
   box: { a: [3.05, .95], b: [2.0, 1.75], coche: 1, taller: ['cockpit', 'rueda'], g: { p: [4.9, 1.5, 3.6], l: [1.7, 1.05, .5], f: 40 } },
   prensa: { a: [0, -.6], panel: 1, g: { p: [.75, 1.5, 2.5], l: [0, 1.42, -.7], f: 34 } },
   telefono: { a: [-3.7, 4.9], g: { p: [-1.5, 1.6, 2.6], l: [-4.1, 1.42, 5.6], f: 38 } },
   estreno: { a: [1.75, 2.3], b: [1.95, .95], coche: 1, taller: ['cockpit', 'rueda', 'tableta'], g: { p: [-.6, .85, 6.3], l: [.95, .95, .9], f: 42 } }
 };
-const ROPA = { tu: ['pelo', 'piloto'], rival: ['pelo', 'piloto'], ing: ['auricular', 'mecanico'], jefe: ['pelo', 'jefe'] };
+const ROPA = { tu: ['pelo', 'piloto'], rival: ['pelo', 'piloto'], ing: ['auricular', 'mecanico'], jefe: ['pelo', 'jefe'], director: ['pelo', 'jefe'], mate: ['pelo', 'piloto'] };
+const NEUTRO = { id: 'neutro', nombre: '', c1: '#23272f', c2: '#e9eaec', c3: '#23272f' };      // dirección de carrera: sin colores de ningún equipo
 
 export function createEscenario({ parent }) {
   const root = new THREE.Group(); root.name = 'escenario'; root.visible = false; parent.add(root);
@@ -32,9 +33,9 @@ export function createEscenario({ parent }) {
     quitar(); const id = seq, L = LUGARES[e.lugar] || LUGARES.box; if (!await preloadPeople() || id !== seq) return false;
     await Promise.all(e.quienes.map(k => preloadCara(e.cabezas[k] ?? 0, true))); if (id !== seq) return false;
     on = L; root.visible = true; parent.add(luz, luz.target, contra); t = 0; n = 0;
-    const otro = e.quienes.find(k => k !== 'tu');
-    for (const [k, q, w] of [['tu', L.a, L.b], [otro, L.b, L.a]]) {
-      if (!k || !q) continue; const [ropa, uniforme] = ROPA[k] || ROPA.ing, p = createPerson({ team: k === 'rival' ? e.rivalEquipo : e.equipo, cabeza: e.cabezas[k] ?? 0, ropa, uniforme, detalle: 'alta', altura: k === 'jefe' ? 1.02 : k === 'rival' ? 1.01 : 1 }); if (!p) continue; p.vivo = true;
+    const otro = e.quienes.find(k => k !== 'tu'), tercero = L.c && e.quienes[2];
+    for (const [k, q, w] of [['tu', L.a, L.b], [otro, L.b, L.a], [tercero, L.c, L.b]]) {
+      if (!k || !q) continue; const [ropa, uniforme] = ROPA[k] || ROPA.ing, p = createPerson({ team: k === 'rival' ? e.rivalEquipo : k === 'director' ? NEUTRO : e.equipo, cabeza: e.cabezas[k] ?? 0, ropa, uniforme, detalle: k === tercero ? 'media' : 'alta', altura: k === 'jefe' ? 1.02 : k === 'rival' ? 1.01 : 1 }); if (!p) continue; p.vivo = true;
       p.root.position.set(q[0], 0, q[1]); p.yaw = w ? Math.atan2(w[0] - q[0], w[1] - q[1]) : Math.atan2(L.g.p[0] - q[0], L.g.p[2] - q[1]) + (L.panel ? 0 : .25); p.root.rotation.y = p.yaw; root.add(p.root); gente[k] = p;
       if (e.lugar === 'telefono') p.setProp('tableta');
       p.base = e.lugar === 'telefono' ? 'tableta' : k === 'ing' ? 'tableta' : 'reposo'; if (k === 'ing') p.setProp('tableta'); p.play(p.base, { fade: 0, t: k === 'tu' ? .4 : 1.3 }); p.update(0);
@@ -57,6 +58,7 @@ export function createEscenario({ parent }) {
     if (!on) return; const p = gente[k]; habla = p ? seg : 0; const antes = quien; quien = p ? k : 'tu';
     if (p) { const fin = p.base === 'tableta' && (!gesto || gesto === 'reposo'); if (gesto !== 'tableta' && k === 'ing' && gesto) p.setProp(null); if (gesto === 'tableta' && k === 'ing') p.setProp('tableta'); if (p.base === 'tableta' && k === 'tu') p.setProp(fin ? 'tableta' : null); const g = fin && k !== 'ing' ? 'tableta' : gesto || p.base; p.play(g, { fade: .8 }); p.manos = g === 'reposo' ? 1 : 0; p.puntual = PUNTUAL.has(g); p.mood = animo; }
     asiente = seg * (.45 + Math.random() * .4);
+    if (Object.keys(gente).length > 2) return cortar(n % 2 === 1);      // reunión de tres: alterna el plano general, para que se vean todos
     if (n > 1 || antes !== quien) cortar(n === 1 ? false : !!Object.keys(gente)[1] && quien === antes && n % 3 === 2); else n++;
   }
   function update(dt) {

@@ -4,6 +4,8 @@
 // Al acabar la temporada, el interés y los puntos de superlicencia deciden qué ofertas de F1 llegan (concludeSeason → aplicarMercado).
 import { rnd, player, teamsOf, lineupOf, raceTeamId, effRole, carRank, release, sign, salaryFor, makeObjectives, evaluateObjectives, vacancies, createDriver, ability } from './world.js';
 import { driverStandings, currentEvent } from './season.js';
+import { enF1, trasSesionF1, trasRondaF1, comienzoF1, antesF1, quiereF1, mercadoF1, cierreF1, nuevaF1, estadoF1, escenasF1, ajustarF1 } from './historiaF1.js';
+export { bonoF1 } from './historiaF1.js';
 
 const cl = (v, a = 0, b = 100) => Math.min(b, Math.max(a, v)), R = Math.round;
 // Reparto de cada partida: nadie se repite en dos historias seguidas ni en dos equipos. cabeza = modelo de people.js
@@ -18,15 +20,17 @@ export const caraDe = (apellido) => RIVALES.find(r => r.apellido === apellido)?.
 const persona = ([nombre, cabeza], rol) => ({ nombre, cabeza, rol });
 // jefe: uno por equipo, con otra cara si vienes de otro sitio · ingeniero: te acompaña toda la carrera · rival: su propio piloto
 export function reparto(save) {
-  const h = save.historia, w = save.world, R = h.reparto ||= {}, t = raceTeamId(player(w)) || Object.keys(w.teams)[0], rd = w.drivers[h.rivalId]; R.jefes ||= {};
+  const h = save.historia, w = save.world, R = h.reparto ||= {}, t = raceTeamId(player(w)) || (w.teams[h.equipo] ? h.equipo : Object.keys(w.teams)[0]), rd = w.drivers[h.rivalId]; R.jefes ||= {};
   R.ing ||= h.v >= 2 ? persona(INGENIEROS[w.seed % INGENIEROS.length], CAST.ing.rol) : persona(INGENIEROS[0], CAST.ing.rol);
   if (!R.jefes[t]) { const ya = Object.values(R.jefes), k0 = h.v >= 2 || ya.length ? semilla(t + w.seed) : 0, L = JEFES.map((_, i) => JEFES[(k0 + i) % JEFES.length]); R.jefes[t] = persona(L.find(j => !ya.some(y => y.nombre === j[0]) && ya.at(-1)?.cabeza !== j[1]) || L[0], CAST.jefe.rol); }
-  return { ing: R.ing, jefe: R.jefes[t], rival: { nombre: rd ? nom(rd) : CAST.rival.nombre, cabeza: caraDe(rd?.apellido), rol: CAST.rival.rol } };
+  if (R.director == null || R.director === R.jefes[t].cabeza) R.director = [5, 6, 4].find(c => c !== R.jefes[t].cabeza);      // nunca la cara de tu jefe
+  return { ing: R.ing, jefe: R.jefes[t], director: { cabeza: R.director }, mate: { cabeza: caraDe(h.mateAp) }, rival: { nombre: rd ? nom(rd) : CAST.rival.nombre, cabeza: caraDe(rd?.apellido), rol: CAST.rival.rol } };
 }
 export const CAST = {
   tu: { cabeza: 0 }, ing: { nombre: 'Samuel Adeyemi', rol: 'Ingeniero de pista', cabeza: 1 }, jefe: { nombre: 'Kenji Arakawa', rol: 'Jefe de equipo', cabeza: 2 },
   rival: { nombre: 'Matteo Valmaggia', rol: 'Tu rival', cabeza: 3 }, agente: { nombre: 'Julia Ferrer', rol: 'Tu representante · videollamada', voz: true },
-  prensa: { nombre: 'Clara Dumont', rol: 'Periodista', voz: true }, ojeador: { nombre: 'Helena Brandt', rol: 'Observadora de F1 · videollamada', voz: true }
+  prensa: { nombre: 'Clara Dumont', rol: 'Periodista', voz: true }, ojeador: { nombre: 'Helena Brandt', rol: 'Observadora de F1 · videollamada', voz: true },
+  mate: { nombre: 'Tu compañero', rol: 'Piloto', cabeza: 2 }, director: { nombre: 'Anselm Brockhurst', rol: 'Director de carrera', cabeza: 5 }, emisario: { nombre: 'Número oculto', rol: 'Otro equipo de F1 · llamada', voz: true }
 };
 // superlicencia de la FIA: puntos por la posición final en F2 (hacen falta 40 para ser titular en F1)
 export const SL_F2 = [40, 40, 40, 30, 20, 10, 8, 6, 4, 3], SL_MIN = 40, SL_INICIO = 20;
@@ -50,24 +54,26 @@ export function iniciar(save) {
   encolar(save, 'firma'); encolar(save, 'ingeniero');
 }
 export const activa = (save) => !!save?.historia;
-function encolar(save, id, ctx = {}) { const h = save.historia, k = `${id}-${save.world.year}`; if (h.vistas[k] || h.cola.some(c => c.id === id)) return false; h.vistas[k] = 1; h.cola.push({ id, ctx }); return true; }
+function encolar(save, id, ctx = {}, clave = id) { const h = save.historia, k = `${clave}-${save.world.year}`; if (h.vistas[k] || h.cola.some(c => c.id === id)) return false; h.vistas[k] = 1; h.cola.push({ id, ctx }); return true; }
 export const pendiente = (save) => save?.historia?.cola[0] || null;
 
 // ---------- efectos ----------
-const NOM = { confianza: 'Confianza del equipo', presion: 'Presión', prensa: 'Prensa', rival: 'Relación con tu rival', mate: 'Relación con tu compañero', interes: 'Interés de F1', sl: 'Superlicencia', pieza: 'Puesta a punto' };
+const U = (save) => ({ encolar: (id, ctx, clave) => encolar(save, id, ctx, clave), aplicar: (e) => aplicar(save, e), anotar: (t) => anotar(save, t) });
+const NOM = { dinero: 'Ganancias',  confianza: 'Confianza del equipo', presion: 'Presión', prensa: 'Prensa', rival: 'Relación con tu rival', mate: 'Relación con tu compañero', interes: 'Interés de F1', sl: 'Superlicencia', pieza: 'Puesta a punto' };
 export function aplicar(save, e = {}) {
   const h = save.historia, out = [];
   for (const [k, v] of Object.entries(e)) {
     if (!v) continue;
     if (k === 'interes') for (const id of h.puertas) h.interes[id] = cl(h.interes[id] + v);
     else if (k === 'sl') h.sl[save.world.year] = (h.sl[save.world.year] || 0) + v;
+    else if (k === 'dinero') { const p = player(save.world); p.money = R((p.money || 0) + v); }
     else if (k === 'pieza') h.pieza = cl(h.pieza + v, -1, 4);
     else h[k] = cl(h[k] + v, k === 'rival' || k === 'mate' ? -100 : 0);
     out.push([NOM[k], v, k === 'presion' ? v < 0 : v > 0]);
   }
   return out;
 }
-const anotar = (save, t) => { const h = save.historia; h.diario.unshift({ year: save.world.year, r: (save.seasons.F2?.round ?? 0) + 1, t }); h.diario.length = Math.min(h.diario.length, 40); };
+const anotar = (save, t) => { const h = save.historia; h.diario.unshift({ year: save.world.year, r: (save.seasons[enF1(save) ? 'F1' : 'F2']?.round ?? 0) + 1, t }); h.diario.length = Math.min(h.diario.length, 40); };
 
 // ---------- plan de carrera: el ingeniero propone y tú eliges cuánto arriesgas ----------
 const RETOS = {
@@ -96,9 +102,9 @@ export const retoActual = (save) => { const P = save.historia?.planes; return P 
 // i: { type, kind, pos, grid, expPos, beatTeammate, warnings, dnf, wallHits, rivalPos, key, played }
 export function trasSesion(save, i) {
   if (!activa(save)) return null;
-  const h = save.historia, w = save.world, k = 6 / nRondas(save), peso = i.kind === 'sprint' ? .5 : 1, res = [];
+  const h = save.historia, w = save.world, k = 6 / nRondas(save), peso = i.kind === 'sprint' ? .5 : 1, res = []; trasSesionF1(save, i, U(save));
   if (i.type === 'quali' && i.pos) { if (i.pos === 1) aplicar(save, { confianza: 4, prensa: 4, interes: 3 * k }); else if (i.pos <= i.expPos - 3) aplicar(save, { confianza: 2, interes: 1.2 * k }); return null; }
-  if (i.type !== 'race') return null;
+  if (i.type !== 'race') return null; aprender(h, i);
   const mejor = cl((i.expPos - (i.pos || 22)) * .55, -5, 5), gana = i.pos === 1 ? 6 : i.pos <= 3 ? 3.5 : i.pos <= 8 ? 1 : 0;
   const e = { confianza: R((mejor * .9 + (i.dnf ? -4 : 0) + (i.beatTeammate ? 1.5 : -1)) * peso), presion: R((i.dnf ? 5 : -mejor * 1.1 - gana * .6 + 1) * peso), prensa: R((gana * 1.2 + (i.dnf ? -2 : 0)) * peso), interes: +((mejor * .9 + gana * 1.25 + (i.dnf ? -2 : 0)) * peso * k).toFixed(2) };
   if (i.rivalPos && i.pos) e.presion += i.pos < i.rivalPos ? -1 : 1;
@@ -119,7 +125,7 @@ export function trasSesion(save, i) {
 }
 // ronda completada (la llama career.js antes de cerrar la temporada)
 export function trasRonda(save, r) {
-  if (!activa(save)) return;
+  if (!activa(save)) return; trasRondaF1(save, r, U(save));
   const h = save.historia, w = save.world, p = player(w), n = nRondas(save), f2 = save.seasons.F2, u = h.res?.at(-1), cat = w.teams[raceTeamId(p)]?.cat;
   if (r === n - 1 || cat !== 'F2' || effRole(p) !== 'titular') return;
   const at = (f) => r === Math.max(0, Math.min(n - 2, R(n * f) - 1)), pos = driverStandings(f2).findIndex(x => x.id === p.id) + 1;
@@ -132,7 +138,7 @@ export function trasRonda(save, r) {
   if (at(.8)) encolar(save, 'orden', { pos });
   if (r === n - 2) encolar(save, 'final', { pos, sl: superlicencia(h, w.year) + slPorPuesto(pos), equipo: mejorPuerta(save) });
 }
-export function comienzoTemporada(save) { if (activa(save) && save.phase === 'temporada' && player(save.world).contract && w2(save) === 'F2') presentar(save); }
+export function comienzoTemporada(save) { if (!activa(save) || save.phase !== 'temporada' || !player(save.world).contract) return; if (w2(save) === 'F2') presentar(save); else comienzoF1(save, U(save)); }
 // al empezar cada temporada: si cambiaste de equipo te recibe su jefe; si tu rival ya no corre en F2 (subió, se retiró), el puesto lo toma el mejor de los que quedan
 function presentar(save) {
   const h = save.historia, w = save.world, p = player(w), t = raceTeamId(p); if (h.equipo && h.equipo !== t) encolar(save, 'firma', { nuevo: true }); h.equipo = t;
@@ -148,23 +154,35 @@ export const mejorPuerta = (save) => [...save.historia.puertas].sort((a, b) => s
 
 // en F2 el coche no se puede modificar: lo que consigues mejora la puesta a punto y los boxes; con mucha presión el rival huele sangre
 export function ajustarInscritos(save, list) {
-  if (!activa(save)) return list; const h = save.historia, k = 1 + h.pieza * .004;
-  return list.map(e => e.isPlayer && e.team.cat === 'F2' ? (h.pieza ? { ...e, team: { ...e.team, trabajo: +((e.team.trabajo ?? 85) + h.pieza * .75).toFixed(1) } } : e) : e.isPlayer && k !== 1 ? { ...e, team: { ...e.team, potencia: +(e.team.potencia * k).toFixed(1), aero: +(e.team.aero * k).toFixed(1), manejo: +(e.team.manejo * k).toFixed(1) } } : e.driverId === h.rivalId ? { ...e, skill: +Math.min(1, e.skill + .002 + (h.presion >= 65 ? .003 : 0)).toFixed(3) } : e);
+  if (!activa(save)) return list; const h = save.historia, k = 1 + h.pieza * .004, mio = list.find(e => e.isPlayer)?.teamId;
+  return list.map(e => {
+    if (e.isPlayer) { if (e.team.cat === 'F2') return h.pieza ? { ...e, team: { ...e.team, trabajo: +((e.team.trabajo ?? 85) + h.pieza * .75).toFixed(1) } } : e; const t = e.team; return ajustarF1(save, k === 1 ? e : { ...e, team: { ...t, potencia: +(t.potencia * k).toFixed(1), aero: +(t.aero * k).toFixed(1), manejo: +(t.manejo * k).toFixed(1) } }); }
+    const r = e.driverId === h.rivalId ? .002 + (h.presion >= 65 ? .003 : 0) : 0; return ajustarF1(save, { ...e, skill: +Math.min(.995, e.skill + r + (h.ritmo ?? RITMO0)).toFixed(4) }, true, mio);
+  });
+}
+// los rivales aprenden de una carrera a la otra (nunca durante la carrera): si ganas con mucha ventaja, la próxima vez aprietan más; si el año se
+// hace cuesta arriba, aflojan. Busca victorias por 2 a 4 segundos.
+const RITMO0 = .004;
+export function aprender(h, i) {
+  let d = 0; if (i.dnf || !i.pos) return; if (i.pos === 1 && i.gan != null) d = cl((i.gan - 3) * .0035, -.003, .009); else if (i.pos > i.expPos + 3) d = -.003; else if (i.pos > i.expPos + 1) d = -.001;
+  h.ritmo = +cl((h.ritmo ?? RITMO0) + d, -.01, .05).toFixed(4);
 }
 
 // ---------- fin de temporada: superlicencia, interés y ofertas de F1 ----------
 export function antesDeMercado(save, champPos, cat) { // prepara asientos: un equipo muy interesado hace sitio
   if (!activa(save)) return; const h = save.historia, w = save.world;
   if (cat === 'F2' && champPos) { aplicar(save, { sl: slPorPuesto(champPos), interes: champPos === 1 ? 18 : champPos <= 3 ? 11 : champPos <= 5 ? 5 : champPos > 12 ? -6 : 0 }); h.champPos = champPos; }
-  if (cat !== 'F2') return;
-  if (champPos === 1) h.interes[h.puertas[0]] = Math.max(h.interes[h.puertas[0]], 66); // al campeón siempre le queda una puerta abierta
-  for (const id of h.puertas) if (h.interes[id] >= 60 && superlicencia(h, w.year) >= SL_MIN && !vacancies(w, w.teams[id], w.year + 1).titular) {
-    const d = lineupOf(w, id).filter(x => !x.isPlayer && !x.contract?.loan).sort((a, b) => ability(a) - ability(b))[0]; if (d?.contract) { d.contract.to = w.year; d.salida = w.year; } // no se renueva: ese asiento queda para ti
+  if (cat === 'F1') antesF1(save, champPos); else if (champPos === 1) h.interes[h.puertas[0]] = Math.max(h.interes[h.puertas[0]], 66); // al campeón siempre le queda una puerta abierta
+  for (const id of h.puertas) if (id !== player(w).contract?.teamId && (cat === 'F1' ? quiereF1(save, id) : h.interes[id]) >= 60 && superlicencia(h, w.year) >= SL_MIN) {
+    const L = lineupOf(w, id).filter(x => !x.isPlayer && !x.contract?.loan).sort((a, b) => ability(a) - ability(b)), y = w.year + 1, vence = L.filter(x => x.contract?.to < y);
+    const vac = vacancies(w, w.teams[id], y).titular, pacto = cat === 'F1' && h.f1?.trato?.firme && h.f1.trato.equipo === id; if (pacto) (w.playerHolds ||= []).push({ teamId: id, role: 'titular' });      // lo prometido no se lo dan a otro
+    if (!vence.length && vac) continue;      // ya hay un asiento vacío de verdad
+    const d = vence[0] || L[0]; if (d?.contract) { d.contract.to = w.year; d.salida = w.year; } // no se renueva: ese asiento queda para ti
   }
 }
 export function aplicarMercado(save, market, nR) {
   if (!activa(save)) return market; const h = save.historia, w = save.world, p = player(w), y = w.year + 1, sl = superlicencia(h, w.year);
-  if (p.cat === 'F1' && w.teams[p.contract?.teamId]?.cat === 'F1' && effRole(p) === 'titular') return market;
+  if (save.history.at(-1)?.cat === 'F1') return mercadoF1(save, market, nR);
   // sin 40 puntos nadie puede ser titular en F1: esas ofertas pasan a ser de reserva
   let out = market.filter(o => { if (o.cat !== 'F1' || o.role !== 'titular' || sl >= SL_MIN) return true; return false; });
   for (const id of h.puertas) {
@@ -180,27 +198,27 @@ export function aplicarMercado(save, market, nR) {
 }
 export function cierre(save) {
   if (!activa(save)) return; const h = save.historia, w = save.world, op = save.offers.filter(o => o.status === 'abierta'), f1 = op.find(o => o.cat === 'F1' && o.role === 'titular') || op.find(o => w.teams[o.teamId].cat === 'F1');
-  if (w2(save) === 'F1' && effRole(player(w)) === 'titular') return;
+  if (save.history.at(-1)?.cat === 'F1') return cierreF1(save, U(save));
   const r = f1 ? (f1.role === 'titular' ? 'f1' : 'reserva') : op.length || player(w).contract?.to > w.year ? 'otra' : 'nada';
   encolar(save, 'cierre', { r, equipo: f1?.teamId || null, pos: h.champPos || 0, sl: superlicencia(h, w.year) });
 }
 export function trasFirma(save, o) { if (activa(save) && w3(save, o) === 'F1' && o.role === 'titular' && !o.loan) { const h = save.historia; if (!h.ascenso) { h.ascenso = save.world.year + 1; h.cola = h.cola.filter(c => c.id !== 'cierre'); encolar(save, 'ascenso', { equipo: o.teamId }); anotar(save, `Firmas como titular de F1 con ${save.world.teams[o.teamId].nombre}.`); } } }
 const w3 = (save, o) => save.world.teams[o.teamId]?.cat;
-export function nuevaTemporada(save) { if (!activa(save)) return; const h = save.historia; h.confianza = R(50 + (h.confianza - 50) * .4); h.presion = R(38 + (h.presion - 38) * .4 + 6); h.pieza = 0; h.res = []; h.planes = null; for (const id of h.puertas) h.interes[id] = R(h.interes[id] * .6); h.cola = h.cola.filter(c => c.id === 'ascenso'); }
+export function nuevaTemporada(save) { if (!activa(save)) return; const h = save.historia; nuevaF1(save); h.confianza = R(50 + (h.confianza - 50) * .4); h.presion = R(38 + (h.presion - 38) * .4 + 6); h.pieza = 0; h.res = []; h.planes = null; for (const id of h.puertas) h.interes[id] = R(h.interes[id] * .6); h.cola = h.cola.filter(c => c.id === 'ascenso'); }
 
 // ---------- resumen para la interfaz ----------
 export function estado(save) {
-  if (!activa(save)) return null; const h = save.historia, w = save.world, p = player(w), s = save.seasons.F2, st = s ? driverStandings(s) : [], pos = st.findIndex(x => x.id === p.id) + 1, rp = st.findIndex(x => x.id === h.rivalId) + 1;
+  if (!activa(save)) return null; const h = save.historia, w = save.world, p = player(w), f1 = enF1(save), s = save.seasons[f1 ? 'F1' : 'F2'], st = s ? driverStandings(s) : [], pos = st.findIndex(x => x.id === p.id) + 1, rp = st.findIndex(x => x.id === h.rivalId) + 1;
   const sl = superlicencia(h, w.year), corrida = s && s.results.length > 0;
-  return { ...h, pos: corrida ? pos : 0, rivalPos: corrida ? rp : 0, rivalD: w.drivers[h.rivalId], sl, slFin: save.phase === 'mercado' ? sl : sl + (corrida ? slPorPuesto(pos) : 0), puertas: h.puertas.map(id => ({ t: w.teams[id], n: R(h.interes[id]) })).sort((a, b) => b.n - a.n), enF2: w2(save) === 'F2' };
+  return { ...h, pos: corrida ? pos : 0, rivalPos: corrida ? rp : 0, rivalD: w.drivers[h.rivalId], sl, slFin: save.phase === 'mercado' ? sl : sl + (corrida ? slPorPuesto(pos) : 0), puertas: h.puertas.map(id => ({ t: w.teams[id], n: R(h.interes[id]) })).sort((a, b) => b.n - a.n), enF2: w2(save) === 'F2', f1: f1 ? estadoF1(save) : null };
 }
 
 // ---------- escenas ----------
 // lugar: 'despacho' | 'box' | 'muro' | 'prensa' | 'telefono' · líneas [quién, texto, gesto?, ánimo?] · opciones [texto, efectos, réplica]
 export function escena(save, c = pendiente(save)) {
-  if (!c) return null; const h = save.historia, w = save.world, p = player(w), t = w.teams[raceTeamId(p)] || Object.values(w.teams)[0], x = c.ctx || {}, E = x.equipo ? w.teams[x.equipo].nombre : 'un equipo de F1';
-  const s = save.seasons.F2, mate = s?.lineup.find(e => e.teamId === t.id && e.driverId !== p.id), M = mate ? w.drivers[mate.driverId].apellido : 'tu compañero', obj = p.contract?.objectives?.[0], TK = s ? w.teams[raceTeamId(w.drivers[h.rivalId])]?.nombre || 'otro equipo' : '';
-  const rep = reparto(save), rd = w.drivers[h.rivalId], RV = rd?.apellido || 'Tu rival', RN = rd?.nombre || '', ING = rep.ing.nombre.split(' ')[0];
+  if (!c) return null; const h = save.historia, w = save.world, p = player(w), t = w.teams[raceTeamId(p) || h.equipo] || Object.values(w.teams)[0], x = c.ctx || {}, E = x.equipo ? w.teams[x.equipo].nombre : 'un equipo de F1';
+  const s = save.seasons[enF1(save) ? 'F1' : 'F2'], mate = s?.lineup.find(e => e.teamId === t.id && e.driverId !== p.id), M = mate ? w.drivers[mate.driverId].apellido : 'tu compañero', obj = p.contract?.objectives?.[0], TK = s ? w.teams[raceTeamId(w.drivers[h.rivalId])]?.nombre || 'otro equipo' : '';
+  h.mateAp = M; const rep = reparto(save), rd = w.drivers[h.rivalId], RV = rd?.apellido || 'Tu rival', RN = rd?.nombre || '', ING = rep.ing.nombre.split(' ')[0];
   const G = {
     firma: () => ({ t: x.nuevo ? 'Un equipo nuevo' : 'La firma', lugar: 'despacho', l: x.nuevo ? [['jefe', `${rep.jefe.nombre}. Dirijo ${t.nombre}. Lo que hiciste en tu equipo anterior me sirvió para llamarte; desde hoy no cuenta.`, 'reposo', .4], ['jefe', `${ING} viene contigo: fue tu condición y me pareció sensata. El resto lo aprendes aquí.`, 'brazos_cruzados'], ['jefe', '¿Con qué idea llegas?', 'reposo']] : [['jefe', `Esto es ${t.nombre}, ${p.nombre}. Aquí tienes un coche, un ingeniero y una temporada.`, 'reposo', .5], ['jefe', 'Te lo digo claro: no fichamos a debutantes para que aprendan despacio. Hay una lista de espera para ese asiento.', 'brazos_cruzados'], ['jefe', 'Un buen año aquí y la Fórmula 1 te mira. Un mal año y no se acuerda nadie. ¿Qué has venido a hacer?', 'brazos_cruzados']],
       o: [['«A ganar. Un año aquí y a la F1.»', { presion: 9, prensa: 5, confianza: 3, interes: 2 }, 'Me gusta. Ahora demuéstralo, porque lo voy a repetir en cada reunión.'], ['«A trabajar carrera a carrera.»', { presion: -5, confianza: 4 }, 'Cabeza fría. Eso, en este campeonato, vale medio segundo.'], ['«A tener el coche mejor puesto a punto.»', { confianza: 1, pieza: .5, presion: 2 }, 'Entonces siéntate con ' + ING + '. Si le das buenos datos, él te da un buen coche.']] }),
@@ -232,10 +250,10 @@ export function escena(save, c = pendiente(save)) {
       o: x.r === 'f1' ? [['«Vamos a ver ese contrato.»', { presion: -10 }, 'Te lo has ganado. Todo.']] : [['Ver las ofertas', { presion: -6 }, 'Piénsalo con calma. Esta decisión marca tu carrera.']] }),
     ascenso: () => ({ t: 'Piloto de Fórmula 1', lugar: 'estreno', equipo: x.equipo, l: [['tu', 'Es más bajo de lo que imaginaba.', 'reposo', .6], ['ing', `¿Creías que te ibas a librar de mí? ${E} preguntó quién te hablaba por la radio.`, 'brazos_cruzados', .7], ['ing', `Desde aquí, los que tienes al lado son los que veías por la tele. Este es tu coche, ${p.nombre}.`, 'reposo', .5], ['tu', 'Entonces vamos a usarlo.', 'pulgar', 1]], o: [['Empezar la nueva etapa', { presion: 5, confianza: 5, prensa: 8 }, 'Ya eres piloto de Fórmula 1.']] })
   };
-  const g = G[c.id]?.(); return g ? { id: c.id, ...g, tu: nom(p), reparto: rep, equipo: g.equipo || t.id, rivalEquipo: raceTeamId(w.drivers[h.rivalId]) } : null;
+  const g = (c.id.startsWith('f1_') ? escenasF1(save, c, { p, t, E, ING, h, w, rep }) : G)[c.id]?.(); return g ? { id: c.id, ...g, tu: nom(p), reparto: rep, equipo: g.equipo || t.id, rivalEquipo: raceTeamId(w.drivers[h.rivalId]) } : null;
 }
 export function resolver(save, i) {
   const h = save.historia, c = pendiente(save); if (!c) return null; const g = escena(save, c), o = g?.o[i] || g?.o[0]; h.cola.shift(); if (!o) return null;
-  if (o[3]) { const A = player(save.world).attrs; for (const k in o[3]) A[k] = Math.min(99, A[k] + o[3][k]); }
-  anotar(save, `${g.t}: ${o[0].replace(/[«»]/g, '')}`); return { replica: o[2], efectos: aplicar(save, o[1]) };
+  if (o[3]) { const A = player(save.world).attrs; for (const k in o[3]) A[k] = Math.min(99, A[k] + o[3][k]); } const efectos = aplicar(save, o[1]); o[4]?.();
+  anotar(save, `${g.t}: ${o[0].replace(/[«»]/g, '')}`); return { replica: o[2], efectos };
 }

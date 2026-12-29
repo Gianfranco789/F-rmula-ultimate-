@@ -17,6 +17,14 @@ export class CarVisualState {
     }
     if (this.items.length) this.debris(dt);
   }
+  // restos que quedan en la pista tras un choque (los decide sucesos.js): una malla quieta por pieza, y se va cuando la retiran o alguien la pisa
+  restos(L, cars) {
+    const M = this.fijos ||= new Map(); if (!M.size && !L?.length) return; const v = new Set();
+    for (const x of L || []) { v.add(x.id); if (M.has(x.id)) continue; let m = null; try { m = Car.spawnDebris(['fwl', 'fwr', 'fwr', 'shard'][x.q], cars[x.k]?.model); } catch { /* sin malla */ } if (!m) continue;
+      const t = this.track, i = x.i; m.position.copy(t.pts[i]).addScaledVector(t.side[i], x.lat); m.position.y += (t.bank?.[i] || 0) * x.lat + .16; m.rotation.set(x.q > 2 ? .35 : .08, x.a, x.q > 2 ? .5 : .12); m.scale.multiplyScalar([1.9, 1.9, 1.5, 3.6][x.q]);      // algo más grandes que en la realidad: a 300 km/h hay que verlas a tiempo
+      this.scene.add(m); M.set(x.id, m); }
+    for (const [id, m] of M) if (!v.has(id)) { this.scene.remove(m); M.delete(id); }
+  }
   // piezas que saltan en un golpe: alerón, rueda o esquirlas de carbono
   spawn(c, e) {
     if (!Car.spawnDebris) return;
@@ -40,5 +48,5 @@ export class CarVisualState {
       if (m.position.y < d.g) { m.position.y = d.g; d.vy = Math.abs(d.vy) > 1 ? -d.vy * .32 : 0; const f = Math.exp(-dt * (d.roll ? .5 : 4) - (d.vy ? .15 : 0)); d.vx *= f; d.vz *= f; d.s *= d.vy ? .7 : Math.exp(-dt * 9); d.q *= d.vy ? .7 : Math.exp(-dt * 9); }
     }
   }
-  clear() { for (const d of this.items) this.scene.remove(d.m); this.items.length = 0; }
+  clear() { this.restos(null, []); for (const d of this.items) this.scene.remove(d.m); this.items.length = 0; }
 }

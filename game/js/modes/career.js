@@ -211,7 +211,7 @@ export function afterRound(save, roundIdx) {
   for (const d of Object.values(w.drivers)) if (d.injuredRounds > 0) { d.injuredRounds--; if (d.injuredRounds <= 0) { d.tempOut = false; for (const x of Object.values(w.drivers)) if (x.tempSeat === raceTeamId(d) && !x.isPlayer && x.tempFor === d.id) { x.tempSeat = null; x.tempFor = null; } } }
   const nRounds = save.seasons[pc].events.length;
   if (roundIdx < nRounds - 1) midSeasonMarket(save, roundIdx);
-  refreshLineups(save); H.trasRonda(save, roundIdx);
+  H.trasRonda(save, roundIdx); refreshLineups(save);      // la historia puede bajarte o subirte del auto
   if (save.seasons.F1.done && save.seasons.F2.done) concludeSeason(save);
 }
 

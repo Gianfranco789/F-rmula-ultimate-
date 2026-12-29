@@ -6,7 +6,7 @@
     const ch = new BroadcastChannel('room-' + name), P = new Map(), subs = new Set(), conn = new Set(); let me = {}, dirty = false, alive = true, snap = [];
     const S = (id, pr) => Object.freeze({ peer: id, by: null, isMe: id === peer, sameTab: id === peer, kind: 'viewer', guest: false, presence: Object.freeze(pr), updatedAt: Date.now() });
     const fire = (joined, updated, left) => { snap = Object.freeze([...P.values()]); for (const f of subs) f({ peers: snap, joined, updated, left }); };
-    P.set(peer, S(peer, {})); const send = m => setTimeout(() => alive && ch.postMessage({ ...m, from: peer }), (window.__lag ?? T0) * (.7 + Math.random() * .6));
+    P.set(peer, S(peer, {})); let ult = 0; const send = m => { const t = performance.now(); ult = Math.max(ult + 1, t + (window.__lag ?? T0) * (.7 + Math.random() * .6)); setTimeout(() => alive && ch.postMessage({ ...m, from: peer }), ult - t); };      // retardo variable, pero cada uno entrega en orden (si no, un estado viejo pisaba al último)
     ch.onmessage = ({ data: d }) => { if (d.k === 'bye') { const o = P.get(d.from); P.delete(d.from); if (o) fire([], [], [o]); return; } if (d.k === 'hi') send({ k: 'pr', pr: me, hello: 1 }); if (d.pr) { const nw = !P.has(d.from), s = S(d.from, d.pr); P.set(d.from, s); fire(nw ? [s] : [], nw ? [] : [s], []); } };
     send({ k: 'hi', pr: me }); const iv = setInterval(() => { if (dirty) { dirty = false; window.__tx = (window.__tx || 0) + 1; send({ k: 'pr', pr: structuredClone(me) }); } }, 33);
     addEventListener('pagehide', () => ch.postMessage({ k: 'bye', from: peer }));

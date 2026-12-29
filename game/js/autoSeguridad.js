@@ -22,16 +22,16 @@ export function createAutoSeguridad(scene, track) {
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128; const c2 = cv.getContext('2d'); c2.filter = 'blur(7px)'; c2.fillStyle = '#000'; c2.fillRect(13, 13, 38, 102); if (!('filter' in c2) || c2.getImageData(13, 13, 1, 1).data[3] > 250) { c2.clearRect(0, 0, 64, 128); for (let k = 0; k < 12; k++) { c2.fillStyle = 'rgba(0,0,0,.16)'; c2.fillRect(4 + k * 1.4, 4 + k * 1.4, 56 - k * 2.8, 120 - k * 2.8); } }
   const tx = new THREE.CanvasTexture(cv); M.sombra = new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, opacity: .72, polygonOffset: true, polygonOffsetFactor: -3 }); const gs = new THREE.PlaneGeometry(2.7, 5.4).rotateX(-Math.PI / 2), so = new THREE.Mesh(gs, M.sombra); so.position.y = .012; so.renderOrder = 1; G.add(so);
   scene.add(G);
-  const N = track.N, V = new THREE.Vector3(), Q = new THREE.Vector3(); let t = 0, y = null, ult = 0, sal = 0;
+  const N = track.N, V = new THREE.Vector3(), Q = new THREE.Vector3(); let t = 0, sal = 0; const Sd = new THREE.Vector3();
   return {
     group: G,
-    update(dt, E, quieto = false) {
+    update(dt, E, quieto = false, atras = 0) {      // atras: segundos hasta el último paso de física (igual que los demás coches)
       const ver = !!E && (E.fase !== 'fuera' || (sal += dt) < 1.2); if (!E || E.fase !== 'fuera') sal = 0;
-      if (G.visible !== ver) { G.visible = ver; y = null; } if (!ver) return; t += dt;
-      const i = Math.floor(E.s) % N, j = (i + 1) % N, f = E.s - Math.floor(E.s); V.lerpVectors(track.pts[i], track.pts[j], f); Q.copy(track.tan[i]).lerp(track.tan[j], f).normalize();
-      const sd = track.side[i], bk = track.bank?.[i] || 0; V.addScaledVector(sd, E.lat); V.y += bk * E.lat + .02;
-      const d = clampA(E.lat - ult) / Math.max(dt, .001); ult = E.lat; const k = E.v > 3 ? clampA(d / Math.max(8, E.v)) : 0, yaw = Math.atan2(Q.x + sd.x * k, Q.z + sd.z * k);
-      y = y === null ? yaw : y + Math.atan2(Math.sin(yaw - y), Math.cos(yaw - y)) * Math.min(1, dt * 9); G.position.copy(V); G.rotation.set(-Math.asin(Math.max(-.3, Math.min(.3, Q.y))), y, 0, 'YXZ');
+      if (G.visible !== ver) G.visible = ver; if (!ver) return; t += dt;
+      const v = E.v || 0, lv = E.latV || 0, e = (E.s - v * atras / track.ds + N) % N, lat = E.lat - lv * atras, i = Math.floor(e) % N, j = (i + 1) % N, f = e - Math.floor(e); V.lerpVectors(track.pts[i], track.pts[j], f); Q.copy(track.tan[i]).lerp(track.tan[j], f).normalize();
+      Sd.copy(track.side[i]).lerp(track.side[j], f); const bk = track.bank ? track.bank[i] * (1 - f) + track.bank[j] * f : 0; V.addScaledVector(Sd, lat); V.y += bk * lat + .02;
+      const k = Math.max(-.4, Math.min(.4, lv / Math.max(5, v)));      // la trompa apunta hacia donde va de verdad
+      G.position.copy(V); G.rotation.set(-Math.asin(Math.max(-.3, Math.min(.3, Q.y))), Math.atan2(Q.x + Sd.x * k, Q.z + Sd.z * k), 0, 'YXZ');
       if (!quieto) for (const w of ruedas) w.rotation.x += w.userData.s * E.v * dt / .352;
       // luces ámbar mientras manda; se apagan cuando avisa que entra en boxes, como el real
       const on = !E.entra; amb.forEach((m, k) => m.color.set(on && (t * 3.2 + k * .5) % 1 < .5 ? '#ffa012' : '#3a1c00').multiplyScalar(on ? 2.6 : 1)); blanca.color.set(on && (t * 3.2 + .25) % 1 < .5 ? '#ffe2b8' : '#3a2a18').multiplyScalar(on ? 2.2 : 1);
@@ -39,4 +39,3 @@ export function createAutoSeguridad(scene, track) {
     dispose() { for (const k in M) M[k].dispose(); gs.dispose(); tx.dispose(); G.removeFromParent(); }
   };
 }
-const clampA = (v) => Math.max(-1, Math.min(1, v));

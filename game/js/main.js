@@ -31,6 +31,7 @@ import { monosCarrera, soltarMonos } from './monosReales.js';
 import { createPitCrew } from './pitCrew.js';
 import { createAutoSeguridad, preloadAutoSC } from './autoSeguridad.js';
 import { FALLAS } from './sucesos.js';
+import { Telemetria } from './telemetria.js';
 import { createTaller } from './tallerDiferido.js';
 import { createFondo, EQUIPOS } from './fondo.js';
 import { createCameras } from './cameras.js';
@@ -1377,7 +1378,7 @@ async function startRace(opts = {}) {
     retire: (m) => { if (race !== nextRace || nextRace.phase !== 'race') return; nextRace.abandon = true; const f = FALLAS.find(x => x[0] === m); nextRace.motivo = f ? m : null; centerMsg('Abandono', f ? `Falla mecánica: ${m}` : 'Daños irreparables', 2600); finishPlayer(true); }
   });
   if (nextRace.suc?.hay && setup.pit) try { await preloadAutoSC(renderer); nextRace.autoSC = createAutoSeguridad(raceScene, track); } catch (e) { console.warn('Auto de seguridad', e); }
-  nextRace.visual = new CarVisualState(raceScene, track);
+  nextRace.visual = new CarVisualState(raceScene, track); nextRace.tele = ev && !ev.net ? new Telemetria(nextRace) : null;
   nextRace.reb = !ev?.net && !ev?.timed && !timeTrial ? new Rebobinador(nextRace) : null;
   // fantasma de la mejor vuelta (contrarreloj)
   if (timeTrial && setup.S.ghostLap) {
@@ -1999,13 +2000,13 @@ function raceUpdate(dt) {
     if (r.ghostLap && r.phase === 'race' && p.lap >= 1) r.ghostLap.sample(p, r.time - p.lapStart);
     if (r.timed && r.phase === 'race' && timedStep(r, FIXED)) physCars = r.cars.filter(c => !c.garage).map(c => c.phys);
   }
-  const renderAlpha = clamp(acc / FIXED, 0, 1);
+  r.tele?.tick(); const renderAlpha = clamp(acc / FIXED, 0, 1);
   for (const c of r.cars) c.phys.syncRenderState(renderAlpha);
   // eventos
   for (const c of r.cars) {
     const ev = c.phys.events; c.phys.events = [];
     for (const e0 of ev) {
-      const e = typeof e0 === 'string' ? { type: e0 } : e0;
+      const e = typeof e0 === 'string' ? { type: e0 } : e0; if (e.type === 'mejorVuelta') r.tele?.vuelta(c, e.time);
       if (r.rc && r.rc.event(c, e)) continue;
       if (e.type === 'dano') { r.visual?.spawn(c, e); continue; }
       if (e.type === 'limites') {
@@ -2091,11 +2092,11 @@ function raceUpdate(dt) {
     // coches sin contacto (protegidos tras reaparecer, o cercanos en modo fantasma): translúcidos
     if (c.phys.ghost || c.phys.ghostT > 0 || c.ghosted) { c.ghosted = c.phys.ghostT > 0 || (c.phys.ghost && !c.isPlayer && c.phys.pos.distanceTo(p.pos) < 13); setGhostLook(c.model, c.ghosted); }
   }
-  r.visual?.update(r.cars, dt);
+  r.visual?.update(r.cars, dt); r.visual?.restos(r.suc?.E.restos, r.cars);
   if (r.ghostLap) updateGhostCar(r, p, dt, t);
   r.fx.smoke.update(dt); r.fx.sparks.update(dt); r.fx.dust.update(dt);
   for (const f of r.track.animated) f(t);
-  updateCamera(dt); r.pitCrew?.update(dt, r, camera); r.autoSC?.update(dt, r.suc?.E.sc); r.drivers?.update(dt, camera, r.cam === 3 && r.phase !== 'intro' && r.phase !== 'finish' && r.phase !== 'done');
+  updateCamera(dt); r.pitCrew?.update(dt, r, camera); r.autoSC?.update(dt, r.suc?.E.sc, false, (1 - clamp(acc / FIXED, 0, 1)) * FIXED); r.drivers?.update(dt, camera, r.cam === 3 && r.phase !== 'intro' && r.phase !== 'finish' && r.phase !== 'done');
   r.env.setMomento?.(r.timed || r.timeTrial ? 0 : (r.track.N ? p.progress / (r.track.N * r.laps) : 0));   // ficha: anochecer real (Yas Marina, Sakhir)
   r.env.setWeather?.(r.weather, dt); r.weatherFx?.update(dt, r.weather, camera, { cockpit: r.cam === 3 && r.phase === 'race', techo: !!r.podium && !r.podium.over });
   r.env.follow(p.renderPos || p.pos, camera);
@@ -2378,7 +2379,7 @@ function finishTimedSession(r) {
     stages: tm.stageResults.map(s => ({ label: s.label, order: s.order, times: s.times, simulated: !!s.simulated })),
     player: { pos: final.indexOf(pid) + 1, best: times[pid], laps: laps[pid], validLaps: valid[pid], lapTimes: p.phys.lapTimes.slice(), lapValid: p.phys.lapValid.slice(), lapCv: lapCv(p.phys.lapTimes.filter((_, i) => p.phys.lapValid[i])), wallHits: r.stats.hits }
   };
-  r.phase = 'done'; r.phaseT = 0;
+  result.tele = r.tele?.resumen() || null; r.phase = 'done'; r.phaseT = 0;
   for (const c of r.cars) if (!c.isPlayer) toGarage(c);
   if (!p.ai) p.ai = new AIDriver(p.phys, .8, 0);
   const out = r.event.onDone ? r.event.onDone(result) : null;
@@ -2445,7 +2446,7 @@ function showEventRaceResults(r, sorted, fastest) {
     penalties: pen, warnings: warn, times,
     player: { pos: sorted.indexOf(p) + 1, grid: p.grid + 1, dnf: !!p.dnf, dsq: !!p.dsq && !p.dnf, warnings: warn[p.driverId] || 0, penaltySec: pen[p.driverId] || 0, best: p.phys.bestLap, lapCv: lapCv(p.phys.lapTimes.filter((_, i) => p.phys.lapValid[i])), wallHits: r.stats.hits, overtakes: r.stats.overtakes }
   };
-  result.player.motivo = p.dnf ? r.motivo || null : null; const bal = result.tactica = r.suc?.balance() || null;
+  result.player.motivo = p.dnf ? r.motivo || null : null; const bal = result.tactica = r.suc?.balance() || null; result.tele = r.tele?.resumen() || null;
   const out = r.event.onDone ? r.event.onDone(result) : null;
   r.eventOut = out;
   const myPos = result.player.pos;
