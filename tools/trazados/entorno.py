@@ -26,7 +26,7 @@ from shapely.strtree import STRtree
 AQUI = os.path.dirname(os.path.abspath(__file__)); RAIZ = os.path.dirname(os.path.dirname(AQUI)); SAL = os.path.join(RAIZ, 'game/assets/geo')
 U = 4            # unidades por metro (0,25 m)
 CERCA, LEJOS = 350, 950
-ORDEN = 'monza montecarlo silverstone spa suzuka interlagos marinabay sakhir albertpark montreal zandvoort yasmarina'.split()
+ORDEN = 'monza montecarlo silverstone spa suzuka interlagos marinabay sakhir albertpark montreal zandvoort yasmarina imola'.split()
 
 # ------------------------------------------------------------------ pasillo del juego (muros, boxes)
 JS = r'''
@@ -72,6 +72,7 @@ LUGAR = {
   'sakhir':      dict(base='desierto'),
   'albertpark':  dict(base='prado', orilla=1, alt=(1, 2, 3, 4), maxe=1500),
   'montreal':    dict(base='prado', orilla=2, alt=(2, 2, 3, 4)),
+  'imola':       dict(base='prado', alt=(1, 2, 3, 3), maxe=1500),
   'zandvoort':   dict(base='dunas', orilla=3, alt=(2, 2, 3, 4)),
   'yasmarina':   dict(base='desierto', orilla=0, alt=(1, 2, 3, 5)),
 }
@@ -242,6 +243,7 @@ def hacer(t, P, osm, osm2):
         if h > 22: return 1 if k in ('office', 'commercial', 'hotel') or (t in ('albertpark', 'yasmarina') and rng.random() < .5) else 2
         if k in ('apartments', 'residential', 'dormitory', 'hotel'): return 3 if h < 8 and ar < 260 else 2
         if t == 'interlagos': return 3 if ar < 350 else 4 if ar > 900 else 2
+        if t == 'imola' and ar < 480: return 3
         if t in ('zandvoort', 'monza', 'spa', 'albertpark', 'montreal') and ar < 300: return 7 if t == 'zandvoort' else 3
         return 4 if ar > 1200 and t in ('suzuka', 'silverstone', 'sakhir') else 5
     # edificio de boxes real: si el jugable ya ocupa buena parte de su planta, se omite entero (con sus partes); si sólo lo roza, queda como prolongación
@@ -468,7 +470,7 @@ def hacer(t, P, osm, osm2):
                 if n <= 0: break
                 x, z = rng.uniform(x0, x1), rng.uniform(z0, z1)
                 if shapely.contains_xy(w, x, z) and planta(x, z, 0, .7 + rng.random() * .5, 70 + rng.random() * 120): n -= 1
-    arbs.sort(key=lambda a: a[4]); mx = {'spa': 8200, 'monza': 7800, 'suzuka': 6500, 'albertpark': 5200, 'montreal': 5500, 'zandvoort': 4200}.get(t, 3800); arbs = arbs[:mx]; ar = []; cor_ = [0, .45, 1]
+    arbs.sort(key=lambda a: a[4]); mx = {'spa': 8200, 'monza': 7800, 'suzuka': 6500, 'albertpark': 5200, 'montreal': 5500, 'zandvoort': 4200, 'imola': 7000}.get(t, 3800); arbs = arbs[:mx]; ar = []; cor_ = [0, .45, 1]
     for a0, a1 in zip(cor_, cor_[1:]):
         T_ = Tira(); G = sorted(arbs[int(len(arbs) * a0):int(len(arbs) * a1)], key=lambda a: morton(a[0], a[1]))
         for x, z, k, sz, _ in G: T_.p(round(x * 2) / 2, round(z * 2) / 2).n(k + 8 * min(15, max(0, round((sz - .3) * 10))))

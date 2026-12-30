@@ -62,8 +62,8 @@ const CASOS = {
   },
   async salir() { // recargar a mitad de carga, salir en las luces y volver a correr
     const { p, cx, err } = await abrir(CARRERA); await p.waitForTimeout(1500); await p.reload({ waitUntil: 'domcontentloaded' }); await carrera(p); ok('Recargar a mitad de carga', true);
-    await p.evaluate(() => { for (let i = 0; i < 20 && __game.race.phase === 'intro'; i++) __game.sim(1, 1 / 60); }); await p.keyboard.press('Escape'); await p.evaluate(() => document.querySelector('#restart').click());
-    await p.waitForFunction(() => __game.race?.phase && !document.querySelector('#pause.show'), null, { timeout: 90000 }); await enPista(p); ok('Reiniciar antes de largar y correr', await sano(p));
+    await p.evaluate(() => { for (let i = 0; i < 20 && __game.race.phase === 'intro'; i++) __game.sim(1, 1 / 60); }); await p.keyboard.press('Escape'); await p.evaluate(() => { window.__vieja = __game.race; document.querySelector('#restart').click(); });
+    await p.waitForFunction(() => __game.race?.phase && __game.race !== window.__vieja && !document.querySelector('#pause.show'), null, { timeout: 90000 }); await enPista(p); ok('Reiniciar antes de largar y correr', await sano(p));
     await p.keyboard.press('Escape'); await p.evaluate(() => { const q = document.querySelector('#quit'); q.click(); q.click(); }); await p.waitForTimeout(1500);
     ok('Doble toque en salir no rompe', await p.evaluate(() => !!document.querySelector('.screen.show')) && !err.length, err.slice(0, 2).join(' | ')); await cx.close();
   },

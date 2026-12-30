@@ -8,7 +8,7 @@ import { refreshDamage } from './damage.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, n1 = (v) => Math.abs(v).toFixed(1).replace('.', ',');
 const mulberry = (a) => () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 // [grandes premios con auto de seguridad, grandes premios contados]
-export const SC_REAL = { monza: [5, 13], montecarlo: [7, 12], silverstone: [11, 14], spa: [8, 13], suzuka: [6, 11], interlagos: [8, 12], marinabay: [7, 11], sakhir: [8, 13], albertpark: [7, 11], montreal: [7, 11], zandvoort: [3, 6], yasmarina: [3, 13] };
+export const SC_REAL = { monza: [5, 13], montecarlo: [7, 12], silverstone: [11, 14], spa: [8, 13], suzuka: [6, 11], interlagos: [8, 12], marinabay: [7, 11], sakhir: [8, 13], albertpark: [7, 11], montreal: [7, 11], zandvoort: [3, 6], yasmarina: [3, 13], imola: [4, 5] };
 export const P_FALLA = [.037, .061, .086], P_CHOQUE = .055;
 // causa: [nombre, peso real, parte afectada, aviso del ingeniero]
 export const FALLAS = [

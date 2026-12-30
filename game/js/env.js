@@ -92,6 +92,7 @@ const VENUE = {
   // fin de mayo en Quebec: tarde clara, sol que empieza a caer
   montreal: { zenith: '#3a74b6', horizon: '#c8d8e2', cloudCover: .53, sun: '#ffe6c4' },
   // agosto en la costa holandesa: velo marino y nubes bajas
+  imola: { zenith: '#3f78b8', horizon: '#d8e2e6', cloudCover: .3, cloudAmt: .85, fogD: .00024, sunI: 5.1 },
   zandvoort: { zenith: '#5587b8', horizon: '#d6e0e4', cloudCover: .45, cloudAmt: .92, fogD: .00026, sunI: 4.8 },
   // el color de la niebla nocturna acompaña al resplandor de la ciudad (Marina Bay) o al desierto (Sakhir)
   // largada a las 17:00, con el sol a pocos grados: azul arriba y dorado sólo cerca del horizonte
@@ -326,6 +327,8 @@ export function setupEnvironment(scene, renderer, def) {
       if (!envWet || !envOn) { const e = envNoche && n > .6 ? envNoche : envRT; if (curEnv !== e.texture) applyEnv(e); scene.environmentIntensity = e === envNoche ? .8 : B.envI * (1 - .55 * n); }
     },
     // clima: tapa el cielo, reduce el sol y funde la distancia. Rehornea el reflejo ambiente una sola vez.
+    // reflejos de cielo cubierto, horneados en la carga si puede llover: hacerlo al empezar la lluvia era un tirón en plena vuelta
+    preLluvia() { if (envWet || q === 'baja') return; const a = renderer.getRenderTarget(); envWet = bakeEnv(1); renderer.setRenderTarget(a); envOn = 0; },
     setWeather(w, dt = 0) {
       const k = w ? Math.min(1, Math.max(w.mode === 'nublado' ? .55 : 0, w.rain * 2.2, w.wet > .25 ? .55 + .3 * w.wet : w.wet * 1.4)) : 0, u = overU;
       if (this.over === undefined) this.over = k; else this.over += (k - this.over) * Math.min(1, dt * .35);

@@ -1,5 +1,6 @@
 // FORMULA ULTIMATE — Modos sueltos: Campeonato (temporada completa sin carrera profesional),
 // Clasificación y Carrera. Comparten el mundo de pilotos (semilla fija → mismas parrillas) y el reglamento.
+import { sortearCalendario, sorpresaHistorica } from './calendario.js';
 import { buildCalendar, SEASON_YEAR0 } from './rules.js';
 import { createSeason, currentEvent, applySession, driverStandings, teamStandings } from './season.js';
 import { createWorld, lineupOf, teamsOf, teamValue, release, sign, salaryFor, player } from './world.js';
@@ -30,9 +31,10 @@ export function entriesFor(w, cat) {
   return out;
 }
 
-export function createChampionship(cfg, { f1Teams, nTracks }) {
+export function createChampionship(cfg, { f1Teams, nTracks, nTodos = nTracks }) {
   const w = standaloneWorld({ f1Teams, cat: cfg.cat, teamId: cfg.teamId, driver: cfg.driver });
-  const cal = buildCalendar(nTracks, cfg.calendar, cfg.custom);
+  const seed = cfg.seed ?? (Date.now() & 0x7fffffff), previo = cfg.previo || [], historicos = Array.from({ length: nTodos - nTracks }, (_, i) => nTracks + i);
+  const cal = cfg.calendar === 'personalizado' ? buildCalendar(nTodos, cfg.calendar, cfg.custom) : sorpresaHistorica(sortearCalendario(nTracks, cfg.calendar, { seed, previo }), cfg.calendar, { seed, previo, historicos });
   const season = createSeason({ id: `CH-${cfg.cat}-${Date.now()}`, cat: cfg.cat, year: SEASON_YEAR0, calendar: cal, lengthKey: cfg.length, sprints: cfg.sprints, practice: cfg.practice ?? 1, lineup: entriesFor(w, cfg.cat) });
   if (cfg.noPractice) for (const ev of season.events) ev.sessions = ev.sessions.filter(s => s.type !== 'practice');
   if (cfg.noQuali) for (const ev of season.events) ev.sessions = ev.sessions.filter(s => s.type === 'race');

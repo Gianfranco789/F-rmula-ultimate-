@@ -5,7 +5,7 @@
 // su historia (desde 1952). Límite: ese recuento deja fuera lloviznas sin efecto y Spa 2021 (sin vueltas de carrera).
 export const LLUVIA = {
   interlagos: [10, 35], spa: [9, 34], silverstone: [8, 37], suzuka: [6, 32], montecarlo: [6, 35], zandvoort: [6, 35],
-  marinabay: [2, 16], montreal: [4, 33], albertpark: [2, 28], monza: [2, 36], sakhir: [0, 22], yasmarina: [0, 17]
+  marinabay: [2, 16], montreal: [4, 33], albertpark: [2, 28], monza: [2, 36], sakhir: [0, 22], yasmarina: [0, 17], imola: [3, 22]
 };
 export const probLluvia = (id) => { const x = LLUVIA[id]; return x ? x[0] / x[1] : .15; };
 export const nivelLluvia = (id) => { const p = probLluvia(id); return p === 0 ? 'Nunca llovió' : p < .1 ? 'Llueve muy poco' : p < .2 ? 'Llueve a veces' : 'Llueve seguido'; };

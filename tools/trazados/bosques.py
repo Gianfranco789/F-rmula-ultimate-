@@ -3,7 +3,7 @@
 # Datos: © colaboradores de OpenStreetMap, ODbL 1.0.   Uso: python3 bosques.py <carpeta osm>
 import json, sys, os, base64, numpy as np
 AQUI = os.path.dirname(os.path.abspath(__file__)); G = json.load(open(AQUI + '/geo/georef.json')); N, PX = 128, 40; sal = {}
-for t in ('monza', 'montecarlo', 'silverstone', 'spa', 'suzuka', 'interlagos', 'albertpark', 'montreal', 'zandvoort'):
+for t in ('monza', 'montecarlo', 'silverstone', 'spa', 'suzuka', 'interlagos', 'albertpark', 'montreal', 'zandvoort', 'imola'):
     f = f'{sys.argv[1]}/{t}.json'
     if not os.path.exists(f) or os.path.getsize(f) < 1200: print(t, 'sin datos'); continue
     g = G[t]; R, T = np.array(g['R']), np.array(g['T']); X = lambda q: (np.array([[(p['lon'] - g['lon0']) * g['mx'], -(p['lat'] - g['lat0']) * g['my']] for p in q]) - T) @ R.T / g['k']

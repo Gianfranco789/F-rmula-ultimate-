@@ -1,12 +1,12 @@
 // Historia F2 → F1 (Node): recorre muchas temporadas con pilotos de distinto nivel y decisiones al azar.
 // Comprueba que todas las escenas son válidas, que los finales varían según lo hecho y que la superlicencia se respeta.
-import { TEAMS, TRACKS } from '../game/js/tracks.js';
+import { TEAMS, TRACKS, N_ACTUALES } from '../game/js/tracks.js';
 import * as C from '../game/js/modes/career.js'; import * as H from '../game/js/modes/historia.js'; import * as W from '../game/js/modes/world.js';
 import { simulateSession, sessionGrid, eventEntries } from '../game/js/modes/season.js';
 let bad = 0; const ok = (n, c, i = '') => { if (!c) bad++; console.log(`${c ? 'PASS' : 'FAIL'} ${n}  ${i}`); };
 const vistas = new Set(), errs = [], tabla = {}, campeones = [0, 0];
 function temporada(seed, nivel, calendar) {
-  const cs = C.newCareer({ nombre: 'Lía', apellido: 'Prueba', nat: 'Argentina', num: 27, calendar, seed }, { f1Teams: TEAMS, nTracks: TRACKS.length }); let z = seed; const rr = () => (z = (z * 16807) % 2147483647) / 2147483647;
+  const cs = C.newCareer({ nombre: 'Lía', apellido: 'Prueba', nat: 'Argentina', num: 27, calendar, seed }, { f1Teams: TEAMS, nTracks: N_ACTUALES }); let z = seed; const rr = () => (z = (z * 16807) % 2147483647) / 2147483647;
   const esc = () => { let n = 0; while (H.pendiente(cs) && n++ < 9) { const g = H.escena(cs); if (!g) { errs.push('sin escena ' + H.pendiente(cs).id); cs.historia.cola.shift(); continue; } vistas.add(g.id + (H.pendiente(cs).ctx.r || '')); for (const l of g.l) if (!l[1] || /undefined|NaN|null/.test(l[1])) errs.push(g.id + ': ' + l[1]); H.resolver(cs, Math.floor(rr() * g.o.length)); } };
   C.signOffer(cs, cs.offers[seed % 3].id); esc(); C.beginCompetition(cs); esc();
   while (cs.phase === 'temporada') {
@@ -30,7 +30,7 @@ for (const cal of ['reducido', 'completo']) { const g = (l) => tabla[l + ' ' + c
 ok('El campeón de F2 siempre tiene un asiento de titular en F1', campeones[0] > 50 && campeones[0] === campeones[1], campeones.join(' campeones, titulares: '));
 // reparto: el rival cambia entre historias, cada equipo tiene su jefe y el ingeniero te acompaña
 {
-  const nueva = (seed, evitar = [], k = 0) => { const cs = C.newCareer({ nombre: 'Lía', apellido: 'Prueba', nat: 'Argentina', num: 27, calendar: 'reducido', seed }, { f1Teams: TEAMS, nTracks: TRACKS.length }); cs.evitar = evitar; C.signOffer(cs, cs.offers[k].id); return cs; };
+  const nueva = (seed, evitar = [], k = 0) => { const cs = C.newCareer({ nombre: 'Lía', apellido: 'Prueba', nat: 'Argentina', num: 27, calendar: 'reducido', seed }, { f1Teams: TEAMS, nTracks: N_ACTUALES }); cs.evitar = evitar; C.signOffer(cs, cs.offers[k].id); return cs; };
   let ev = []; const L = []; for (let i = 0; i < 12; i++) { const cs = nueva(20260101 + i * 97, ev), a = cs.world.drivers[cs.historia.rivalId].apellido; L.push(a); ev = [a, ...ev].slice(0, 4); }
   ok('El rival no se repite en 5 historias seguidas', L.every((a, i) => !L.slice(Math.max(0, i - 4), i).includes(a)), L.join(' '));
   const cs = nueva(77), w = cs.world, p = W.player(w), r1 = H.reparto(cs), t1 = W.raceTeamId(p); ok('Cuatro caras distintas en la historia', new Set([0, r1.ing.cabeza, r1.jefe.cabeza, r1.rival.cabeza]).size === 4, JSON.stringify(r1));

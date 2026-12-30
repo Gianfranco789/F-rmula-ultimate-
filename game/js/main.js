@@ -5,7 +5,7 @@ import { buildTrack } from './trackBuilder.js';
 import { preloadWorld } from './worldKit.js';
 import { preloadSocios } from './socios.js';
 import { createWeatherFx } from './weatherFx.js';
-import { buildCar, animateCar, preloadCars } from './car.js';
+import { buildCar, animateCar, preloadCars, spawnDebris } from './car.js';
 import { CarPhysics, resolveCarCollisions } from './physics.js';
 import { condensacion } from './aeroCircuito.js';
 import { AIDriver, speedProfile } from './ai.js';
@@ -272,11 +272,11 @@ async function precargarGrupo(g, sc) {
     for (const t of tx) { renderer.initTexture(t); if (performance.now() - t0 > 10) { await nextFrame(); t0 = performance.now(); } } await listo;
   } catch (e) { console.warn('Precarga del podio', e); } finally { rt?.dispose(); }
 }
-async function warmUp(sc, cam = camera) {
+async function warmUp(sc, cam = camera, sigue = () => true) {
   const hid = [], direct = settings.quality === 'baja', rt = direct ? null : new THREE.WebGLRenderTarget(32, 18, { type: THREE.HalfFloatType }), prev = renderer.getRenderTarget();
   try {
     renderer.setRenderTarget(rt); const listo = renderer.compileAsync(sc, cam); renderer.setRenderTarget(prev);
-    await Promise.race([listo, new Promise(r => setTimeout(r, 20000))]);
+    await Promise.race([listo, new Promise(r => setTimeout(r, 20000))]); if (!sigue()) return;
     const seen = new Set(), tx = []; sc.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.image && !seen.has(t)) { seen.add(t); tx.push(t); } } });
     // texturas de a tandas: la barra de carga sigue viva y el teléfono no acumula todo en un solo cuadro
     let t0 = performance.now(); for (const t of tx) { renderer.initTexture(t); if (performance.now() - t0 > 24) { await nextFrame(); t0 = performance.now(); } }
@@ -287,6 +287,41 @@ async function warmUp(sc, cam = camera) {
     const mats = new Set(); sc.traverse(o => { for (const m of [].concat(o.material || [])) mats.add(m); });
     for (const m of mats) { const us = [pr.get(m)?.uniforms, m.uniforms]; for (const U of us) for (const k in U || {}) { if (/shadow/i.test(k)) continue; for (const t of [].concat(U[k]?.value)) if (t?.isTexture && !t.isRenderTargetTexture && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); if (performance.now() - t0 > 24) { await nextFrame(); t0 = performance.now(); } } } }
   } catch (e) { console.warn('Precarga', e); } finally { renderer.setRenderTarget(prev); for (const o of hid) o.frustumCulled = true; rt?.dispose(); }
+}
+// Escenas de la historia: el box, la gente y la luz se arman y se suben a la placa de a poco, detrás de una foto; recién listas se muestran
+let escLista = false, escN = 0;
+async function ponerEscena(e, coche) {
+  const n = ++escN; escLista = false; await nextFrame(); if (n !== escN) return false; showroom.setMode('menu'); if (coche) showroom.setTeam(e.equipo, null, null);
+  if (!await showroom.ponerEscena(e) || n !== escN) return false;
+  for (let k = 0; coche && !showroom.listo && k < 60; k++) await new Promise(r => setTimeout(r, 50));
+  showroom.update(.016, clock.elapsedTime); await dePoco(showroom.scene, showroom.camera, () => n === escN); if (n !== escN || state.mode !== 'menu') return false;
+  if (post) { post.setScene(showroom.scene, showroom.camera); post.render(); await nextFrame(); if (n !== escN) return false; }
+  return escLista = true;
+}
+// caras de la próxima charla: se bajan y decodifican antes (en los resultados o durante la charla anterior), sin ocupar la placa
+async function adelantarCaras(caras) { for (const k of new Set(caras)) { await new Promise(r => setTimeout(r, 120)); await preloadCara(k, true).catch(() => {}); } }
+// Lo que puede aparecer con la carrera ya en marcha: rivales que en clasificación salen de a uno, todos los niveles de detalle, piezas que saltan
+// en un toque y auto de seguridad. Se deja visible delante de la cámara mientras se precalienta; la función devuelta lo deja como estaba.
+function ensayo(r) {
+  const vis = [], lods = [], cull = [], g = new THREE.Group(), ver = o => { if (o && !o.visible) { vis.push(o); o.visible = true; } }, todo = o => o.traverse(x => { if (x.isLOD) { lods.push([x, x.autoUpdate, x.levels.map(l => l.object.visible)]); x.autoUpdate = false; for (const l of x.levels) l.object.visible = true; } if (x.isMesh && x.frustumCulled) { x.frustumCulled = false; cull.push(x); } });
+  const otros = r.cars.filter(c => !c.isPlayer), L = [r.player, ...otros.slice(0, 2)]; for (const c of L) { ver(c.model.root); todo(c.model.root); } if (r.autoSC?.group) { ver(r.autoSC.group); todo(r.autoSC.group); }
+  try { ['shard', 'fw', 'shard', 'wheel', 'shard', 'fwl', 'shard', 'fwr', 'shard'].forEach((k, i) => { const m = spawnDebris(k, (otros[0] || r.player).model); if (m) { m.position.set(i * .5 - 2, .3, 0); g.add(m); } }); } catch (e) { console.warn('Ensayo', e); }
+  g.position.copy(r.player.phys.pos); g.position.y += 1; todo(g); r.scene.add(g);
+  return () => { r.scene.remove(g); for (const o of vis) o.visible = false; for (const [x, a, v] of lods) { x.autoUpdate = a; x.levels.forEach((l, i) => { l.object.visible = v[i]; }); } for (const m of cull) m.frustumCulled = true; };
+}
+// Igual que warmUp pero en trozos cortos y solo con lo que se ve: mientras tanto el texto de la charla sigue corriendo sin tirones
+async function dePoco(sc, cam, sigue) {
+  const pausa = async (lim) => { if (performance.now() - t0 > lim) { await nextFrame(); t0 = performance.now(); } }, L = [], mats = new Set(), tx = new Set(), apag = [], prev = renderer.getRenderTarget(), rt = settings.quality === 'baja' ? null : new THREE.WebGLRenderTarget(32, 18, { type: THREE.HalfFloatType }); let t0 = performance.now();
+  sc.traverseVisible(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.material) L.push(o); });
+  try {
+    for (const o of L) { const N = [].concat(o.material).filter(m => !mats.has(m)); if (!N.length) continue; N.forEach(m => mats.add(m)); renderer.setRenderTarget(rt); renderer.compile(o, cam, sc); renderer.setRenderTarget(prev); await pausa(8); if (!sigue()) return; }
+    // compileAsync falla si la charla se cierra en medio (el material ya no existe): se pregunta programa por programa
+    for (const fin = performance.now() + 12000; performance.now() < fin && !renderer.info.programs.every(p => p.isReady?.() !== false);) { await nextFrame(); if (!sigue()) return; } t0 = performance.now();
+    for (const m of mats) { const U = [m, renderer.properties.get(m)?.uniforms, m.uniforms]; for (const u of U) for (const k in u || {}) { if (/shadow/i.test(k)) continue; for (const t of [].concat(u === m ? m[k] : u[k]?.value)) if (t?.isTexture && !t.isRenderTargetTexture && t.image && !tx.has(t)) { tx.add(t); renderer.initTexture(t); await pausa(8); if (!sigue()) return; } } }
+    // mallas a la placa por tandas: cada pasada dibuja unas pocas en un lienzo mínimo
+    const sombra = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+    try { for (let i = 0; i < L.length; i += 10) { const T = new Set(L.slice(i, i + 10)), c = []; for (const o of L) { apag.push([o, o.layers.mask]); if (!T.has(o)) o.layers.mask = 0; else if (o.frustumCulled) { o.frustumCulled = false; c.push(o); } } renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(prev); for (const [o, m] of apag) o.layers.mask = m; apag.length = 0; for (const o of c) o.frustumCulled = true; await pausa(8); if (!sigue()) return; } } finally { renderer.shadowMap.autoUpdate = sombra; }
+  } catch (e) { console.warn('Precarga de la escena', e); } finally { renderer.setRenderTarget(prev); for (const [o, m] of apag) o.layers.mask = m; rt?.dispose(); }
 }
 // logotipos de la torre: se piden y decodifican durante la carga, no con la carrera ya en marcha
 const _logos = new Map();
@@ -879,7 +914,7 @@ modes = initModes({
   activeTeamId: () => activeTeam().id,
   curves: (def) => trackInfo(def).curves,
   // escenas 3D de la historia: el coche solo se arma si sale en el plano
-  escena: { poner: (e, coche) => { showroom.setMode('menu'); if (coche) showroom.setTeam(e.equipo, null, null); return showroom.ponerEscena(e); }, linea: (...a) => showroom.escena.linea(...a), quitar: () => { showroom.quitarEscena(); if (TX.getLight()) showroom.dropCar(); } },
+  escena: { poner: ponerEscena, adelantar: adelantarCaras, linea: (...a) => { if (escLista) showroom.escena.linea(...a); }, quitar: () => { escN++; escLista = false; showroom.quitarEscena(); if (TX.getLight()) showroom.dropCar(); } },
   autoEscenas: !params.has('nointro') || params.has('escenas'),
   getSetting: (k) => settings[k], setSetting: (k, v) => { settings[k] = v; store.set('settings', settings); },
   presets: (t) => { const T = allTeams().find(x => x.id === t.id); return T ? garageStore.getPresets(T) : null; }, livery: (t) => garageStore.getLivery(t), setLivery: (t, l) => garageStore.setLivery(t, l),
@@ -1393,9 +1428,10 @@ async function startRace(opts = {}) {
   { const p0 = player.phys; camera.position.copy(p0.pos).add(new THREE.Vector3(-Math.sin(p0.heading) * 7, 2.6, -Math.cos(p0.heading) * 7)); camera.lookAt(p0.pos); camera.updateMatrixWorld(); }
   try { for (const f of track.animated || []) f(0); track.updateWorld?.(camera, 0); drivers?.update(0, camera, false); } catch (e) { console.warn('Entorno', e); }
   try { env.setWeather?.(nextRace.weather, 0); nextRace.weatherFx?.update(0, nextRace.weather, camera, { cockpit: false }); } catch (e) { console.warn('Clima', e); }
+  if (nextRace.weather && nextRace.weather.mode !== 'seco') try { env.preLluvia?.(); } catch (e) { console.warn('Clima', e); }
   afinarEscena(raceScene);
-  await Promise.all([warmUp(raceScene), logosTorre(cars)]);
-  if (post) try { post.setScene(raceScene, camera); post.render(); } catch (e) { console.warn('Postproceso', e); }   // primer cuadro completo, detrás de la pantalla de carga
+  const finEnsayo = ensayo(nextRace); await Promise.all([warmUp(raceScene), logosTorre(cars)]);
+  if (post) try { post.setScene(raceScene, camera); raceScene.traverse(o => { if (o.isLight && o.shadow) o.shadow.needsUpdate = true; }); post.render(); finEnsayo(); post.render(); } catch (e) { console.warn('Postproceso', e); } finEnsayo();   // primer cuadro completo, detrás de la pantalla de carga
   penBannerT = 0;
   $('#penBanner').classList.remove('show');
   $('#hudSlip').classList.remove('show', 'strong');
@@ -2546,6 +2582,7 @@ function frame(now = performance.now()) {
     const rd = post ? shell.shouldRender(dt) : 0;
     if (rd) {
       const live = cineActive(), foto = cineOn && !(bg.k === 'taller' || bg.k === 'escena') ? fotoDe(bg) : null, fija = foto && conFotos(); cineSwitch(live);
+      if (bg.k === 'escena' && !escLista) { fondo.ver(EQUIPOS.has(bg.eq) ? 'auto-' + bg.eq : 'menu'); return finFrame(rawDt); }
       if (fija) { if (bg.k !== 'accion') fondo.ver(foto); return finFrame(rawDt); }
       const de3D = bg.k === 'taller' || bg.k === 'escena' || bg.k === 'mesa' || cineFail || !cineOn; if (de3D) showroom.crear();
       if (cineOn && !live && !(de3D && showroom.listo)) { fondo.ver(foto || (fondo.activo ? fondo.foto.replace(/^menu-.*/, 'menu') || 'menu' : 'menu'), de3D); if (!de3D) return finFrame(rawDt); } else fondo.quitar();

@@ -57,7 +57,7 @@ try {
     ok('Carga del menú sin errores', own(errors).length === 0, own(errors).join(' | '));
     ok('Recursos locales sin fallos', own(failed).length === 0, own(failed).join(', '));
     ok('Three.js r170 desde vendor/', info.three === '170', 'REVISION ' + info.three);
-    ok('12 circuitos', info.tracks.length === 12, info.tracks.join('; '));
+    ok('13 circuitos (12 actuales y 1 histórico)', info.tracks.length === 13, info.tracks.join('; '));
     ok('11 equipos (parrilla real de F1 2026)', info.teams.length === 11, info.teams.join(', '));
     ok('9 pantallas (carga, menú, garaje, circuitos, ajustes, controles, HUD, pausa, resultados)', info.sections.length === 9, info.sections.join(', '));
     ok('Gancho de pruebas window.__game', info.hook.includes('sim') && info.hook.includes('startRace'), info.hook.join(', '));

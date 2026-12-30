@@ -29,7 +29,8 @@ const W = {
   albertpark: { boxes: [1, -420, 300], sp: [6, 8, 6, 3, 1, 5], gr: 'tta', bar: 'muro', torres: 40, velas: 14, casas: 8, casa: ['#b8765a', '#d8d2c6'] },
   montreal: { boxes: [-1, -200, 300], sp: [1, 8, 7, 4, 1, 5], gr: 'tat', bar: 'muro', torres: 22, velas: 5 },
   zandvoort: { boxes: [1, -280, 360], sp: [5, 5, 5, 9, 7], gr: 'tca', bar: 'armco', molinos: 9, casas: 16, casa: ['#a4553a', '#b86b4a', '#e2ddd2'] },
-  yasmarina: { boxes: [1, -230, 210], sp: [3, 3, 5], gr: 'cac', bar: 'muro', hotel: 1, barcos: 26, torres: 12, naves: 2 }
+  yasmarina: { boxes: [1, -230, 210], sp: [3, 3, 5], gr: 'cac', bar: 'muro', hotel: 1, barcos: 26, torres: 12, naves: 2 },
+  imola: { boxes: [1, -560, 0], sp: [1, 8, 1, 5, 8], gr: 'tat', bar: 'armco', casas: 26, casa: ['#d9a878', '#e3c79c', '#c98d68', '#e8dcc4'] }
 };
 export const worldDef = (id) => W[id] || { boxes: null, sp: [1, 5], gr: 'cat', bar: 'armco' };
 
@@ -374,7 +375,7 @@ export function buildWorld(c) {
   const km = kitMaterial(quality), bm = K.build(km); if (bm) group.add(bm);
   const ge = K.buildGente(quality); if (ge) { ge.material.emissiveIntensity = night ? .05 : dusk ? .12 : .2; group.add(ge); }
   { // banderas del país anfitrión y de los equipos con más hinchada
-    const E = [['#C8102E', '#F2C400'], ['#FF8000', '#111418'], ['#00A19B', '#0B0D10'], ['#0B1D51', '#E10A1E'], ['#00594F', '#C8E000']], PAIS = { monza: [['#008C45', '#F4F5F0', '#CD212A'], ['#C8102E', '#C8102E'], ['#C8102E', '#F2C400']], montecarlo: [['#CE1126', '#FFFFFF']], silverstone: [['#0A2A6B', '#C8102E'], ['#FFFFFF', '#C8102E']], spa: [['#111111', '#F3D02F', '#D21034'], ['#FF7A00', '#FF7A00']], suzuka: [['#FFFFFF', '#C8102E'], ['#FFFFFF', '#FFFFFF']], interlagos: [['#009739', '#FEDD00'], ['#FEDD00', '#012169']], marinabay: [['#EF3340', '#FFFFFF']], sakhir: [['#FFFFFF', '#CE1126']], albertpark: [['#012169', '#FFCD00'], ['#00843D', '#FFCD00']], montreal: [['#D80621', '#FFFFFF', '#D80621']], zandvoort: [['#FF7A00', '#FF7A00'], ['#AE1C28', '#21468B'], ['#FF7A00', '#111418']], yasmarina: [['#00732F', '#FFFFFF'], ['#EF3340', '#111111']] }[def.id] || [];
+    const E = [['#C8102E', '#F2C400'], ['#FF8000', '#111418'], ['#00A19B', '#0B0D10'], ['#0B1D51', '#E10A1E'], ['#00594F', '#C8E000']], PAIS = { imola: [['#008C45', '#F4F5F0', '#CD212A'], ['#C8102E', '#C8102E'], ['#C8102E', '#F2C400']], monza: [['#008C45', '#F4F5F0', '#CD212A'], ['#C8102E', '#C8102E'], ['#C8102E', '#F2C400']], montecarlo: [['#CE1126', '#FFFFFF']], silverstone: [['#0A2A6B', '#C8102E'], ['#FFFFFF', '#C8102E']], spa: [['#111111', '#F3D02F', '#D21034'], ['#FF7A00', '#FF7A00']], suzuka: [['#FFFFFF', '#C8102E'], ['#FFFFFF', '#FFFFFF']], interlagos: [['#009739', '#FEDD00'], ['#FEDD00', '#012169']], marinabay: [['#EF3340', '#FFFFFF']], sakhir: [['#FFFFFF', '#CE1126']], albertpark: [['#012169', '#FFCD00'], ['#00843D', '#FFCD00']], montreal: [['#D80621', '#FFFFFF', '#D80621']], zandvoort: [['#FF7A00', '#FF7A00'], ['#AE1C28', '#21468B'], ['#FF7A00', '#111418']], yasmarina: [['#00732F', '#FFFFFF'], ['#EF3340', '#111111']] }[def.id] || [];
     const bz = K.buildBanderas(quality, [...PAIS, ...PAIS, ...PAIS, ...E], R); if (bz) { bz.material.userData.luz.value = night ? .3 : dusk ? .5 : .68; group.add(bz); }
   }
   if (SG.i.length) {

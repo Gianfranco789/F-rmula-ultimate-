@@ -217,7 +217,8 @@
 /* ---------- escenas de la historia ---------- */
 #dialogo{position:fixed;inset:0;z-index:60;display:none;color:#f4f4f2;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #dialogo.on{display:block}
-#dialogo.carga,#dialogo.plano{background:#090b0e}
+#dialogo.on{background:rgba(6,8,10,0);transition:background .5s}
+#dialogo.carga,#dialogo.plano{background:rgba(6,8,10,.42)}
 #dialogo::after{content:"";position:absolute;inset:auto 0 0;height:58%;background:linear-gradient(transparent,rgba(6,8,10,.62) 45%,rgba(6,8,10,.94));z-index:-1}
 body.en-escena #modes,body.en-escena .sh-prompts{visibility:hidden}
 .dg-t{position:absolute;left:max(28px,env(safe-area-inset-left));top:max(18px,env(safe-area-inset-top));font:italic 700 20px/1 "Barlow Condensed","Arial Narrow",sans-serif;text-shadow:0 1px 8px rgba(0,0,0,.7)}

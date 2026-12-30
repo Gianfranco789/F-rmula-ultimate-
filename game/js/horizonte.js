@@ -19,6 +19,7 @@ const H = {
   albertpark: { bosque: .7, ciudad: [[60, 170, 40, .2, .7]] },
   montreal: { bosque: .9, ciudad: [[150, 260, 40, .2, .6]] },
   zandvoort: { bosque: .45 },
+  imola: { bosque: .55 },
   yasmarina: { bosque: 0, luces: 130, ciudad: [[215, 275, 34, .3, 1.3]] }
 };
 const r01 = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };

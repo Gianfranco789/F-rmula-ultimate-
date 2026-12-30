@@ -28,7 +28,7 @@ const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b
 const DRS_RECTAS = {
   monza: [[5126], [2600]], montecarlo: [[3075, 215]], silverstone: [[1056], [3996]], spa: [[1413], [6699]], suzuka: [[5478]], interlagos: [[737], [4053]],
   marinabay: [[930, 1690], [3597], [4537]], sakhir: [[4865], [799], [2607]], albertpark: [[4827], [513], [2477], [3703]],
-  montreal: [[2325], [3057], [4169]], zandvoort: [[3958], [2656]], yasmarina: [[1375], [2795]]
+  montreal: [[2325], [3057], [4169]], zandvoort: [[3958], [2656]], yasmarina: [[1375], [2795]], imola: [[4420, 440]]
 };
 /** Zonas de DRS: { det, ini, fin } en índices. La detección va antes de la curva que da a la recta; se abre ~60 m después de salir de ella. */
 export function zonasDRS(id, ks, N, ds) {
@@ -395,7 +395,8 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
     albertpark: { body: '#cfd3d6', canopy: '#e9ebec', seats: ['#1d5a8a', '#2d5a3c', '#d8b52a'], look: { macroA: [1.14, 1.05, .8], macroB: [.84, .9, .76], far: [1.07, 1.0, .82] } },
     montreal: { body: '#c4c8cd', canopy: '#e4e6e9', seats: ['#a31f2c', '#e8e8ea', '#3a3d44'] },
     zandvoort: { body: '#d0d3d6', canopy: '#f0f0ee', seats: ['#e06a10', '#e06a10', '#3a3d44'] },
-    yasmarina: { body: '#c8d0d8', canopy: '#e6ebf0', seats: ['#2c4a7a', '#e8e8ea', '#3a3d44'] }
+    yasmarina: { body: '#c8d0d8', canopy: '#e6ebf0', seats: ['#2c4a7a', '#e8e8ea', '#3a3d44'] },
+    imola: { body: '#d9d5cb', canopy: '#eceae4', seats: ['#2f7a55', '#a31f2c', '#3a3d44'], look: { macroA: [1.12, 1.03, .78], macroB: [.8, .9, .72], far: [1.04, .98, .82] } }
   }[def.id] || {};
   if (ID.look) Object.assign(terrainLook, ID.look);
   const idC = (hex, fb) => C(hex || fb);
@@ -717,7 +718,7 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
     if (out.length > 1 && out[0][0] === 0 && out[out.length - 1][1] === N - 1) { const l = out.pop(); out[0][0] = l[0] - N; }
     return out;
   };
-  const KW = 1.55, PAINTC = (() => { const c = C(tema.franja || { spa: '#8d1b22', monza: '#1f6b3f', suzuka: '#b9b9b4', interlagos: '#c9a81c', sakhir: '#8d1b22', yasmarina: '#1d5f9c', zandvoort: '#c85a10', silverstone: '#1f3f7a' }[def.id] || '#2a6b45'); return [c.r, c.g, c.b]; })();
+  const KW = 1.55, PAINTC = (() => { const c = C(tema.franja || { spa: '#8d1b22', monza: '#1f6b3f', suzuka: '#b9b9b4', interlagos: '#c9a81c', sakhir: '#8d1b22', yasmarina: '#1d5f9c', zandvoort: '#c85a10', silverstone: '#1f3f7a', imola: '#138060' }[def.id] || '#2a6b45'); return [c.r, c.g, c.b]; })();
   for (const s of [-1, 1]) {
     for (const [i0, i1] of runs(s > 0 ? track.kerbR : track.kerbL)) {
       if (KIT) { // piano 3D: rampa, corona y caída trasera; se hunde en los extremos
@@ -736,7 +737,7 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
     }
   }
   // ---- arcenes: franja de asfalto (o acera en ciudad), zona exterior (hierba / grava / escapatoria)
-  const escStyle = tema.escapatoria || (['monza', 'suzuka', 'zandvoort', 'interlagos', 'spa'].includes(def.id) ? 'grava' : 'asfalto');
+  const escStyle = tema.escapatoria || (['monza', 'suzuka', 'zandvoort', 'interlagos', 'spa', 'imola'].includes(def.id) ? 'grava' : 'asfalto');
   const esc = LAB ? null : escapatorias(track); track.esc = esc; track.dark = dark; if (esc && !urbano) track.apronG = 3.2;
   if (esc) for (const k of ['L', 'R']) { track['esc' + k + 'a'] = esc[k].a; track['esc' + k + 'b'] = esc[k].b; for (let q = 0; q < 3; q++) track['esc' + k + q] = esc[k].t[q]; }   // la física las lee sueltas   // ficha: perfil real de escapatorias por estación
   const apron = urbano && !esc ? 0 : esc ? 2.1 : 3.2;

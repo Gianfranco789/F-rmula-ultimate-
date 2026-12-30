@@ -204,6 +204,7 @@ const PAL = {
   interlagos: { 2: ['#d9d2c2', '#c9b79c', '#c8c9c6', '#d4a883'], 3: ['#d8b08a', '#c98d68', '#ddd3bf', '#a9bcc0', '#d6c08c', '#b5654a', '#c9c9c4'], 4: ['#b9bcbc', '#a7abab'], tejado: ['#a4583c', '#8d8780', '#9a5a42'], azotea: ['#9d978d', '#8b8780'] },
   albertpark: { 1: ['#7f9299', '#6b8089', '#97a3a4'], 2: ['#d4cfc3', '#b9a48c', '#c6c8c6', '#a57f66'], 3: ['#c9b49a', '#b5795c', '#ded6c6', '#a8a39a'], 7: ['#a35f46', '#b0705a', '#c2a68a'], tejado: ['#7d4c3c', '#6f7072', '#8c8f90', '#a05a42'], azotea: ['#a5a5a0', '#b7b4ac'] },
   montreal: { 2: ['#b48a70', '#c9c4b8', '#9c8272'], 3: ['#a8684e', '#c4b8a4', '#d8d4ca'], 5: ['#cfd2d2', '#b9bfc2', '#dad6cc'], tejado: ['#5c5a58', '#6e6259'], azotea: ['#9b9c9a', '#b2b2ae'] },
+  imola: { 2: ['#e0b98a', '#d39a6c', '#e8d6b0', '#c9805a', '#e6dcc8'], 3: ['#e0b98a', '#d9a878', '#ddd0b4'], 4: ['#b9bcbc', '#a7abab'], tejado: ['#a8583a', '#96503a', '#b56a48'], azotea: ['#a9a297', '#8f8b84'] },
   zandvoort: { 2: ['#c9bfae', '#a9785c', '#d9d6cd'], 7: ['#9a5a42', '#a9684c', '#8a5240', '#b98a6c', '#dcd8ce'], 5: ['#d2d4d4', '#c4bca8'], tejado: ['#a4553a', '#6b4a40', '#8a4a34', '#55585c'], azotea: ['#8f8f8c', '#a4a4a0'] },
   suzuka: { 3: ['#d6d4cc', '#c4b8a4', '#e0ddd4'], 4: ['#c3c9cc', '#aab6bd', '#d6d8d6', '#9fb0a8'], 5: ['#dcdedc', '#c9d0d3', '#e4dccc'], tejado: ['#5a6068', '#4f6a7c', '#7d5548'], azotea: ['#a6a8a6', '#95a59c'] },
   sakhir: { 4: ['#d8cba8', '#c9bd9e'], 5: ['#e4d8b8', '#dccba0', '#ece4cc'], 8: ['#ead9b0'], tejado: ['#d8c9a0'], azotea: ['#d2c5a2', '#c4b792'] },

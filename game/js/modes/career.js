@@ -10,6 +10,8 @@ import {
   runMarket, vacancies, newRookie, validateWorld, teamValue
   , negoProfile } from './world.js';
 import * as H from './historia.js';
+import { sortearCalendario, semillaTemporada, sorpresaHistorica } from './calendario.js';
+import { HISTORICOS } from '../tracks.js';
 
 export const CAREER_VERSION = 1;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -43,7 +45,7 @@ function initialOffers(save) {
 }
 
 export function racesPerSeason(save, cat) {
-  const n = buildCalendar(save.config.nTracks, save.config.calendar).length;
+  const n = save.seasons[cat]?.events?.length || buildCalendar(save.config.nTracks, save.config.calendar).length;
   return cat === 'F2' ? n * 2 : n; // F2: sprint + principal en cada ronda
 }
 
@@ -133,7 +135,7 @@ export function startSeason(save) {
   const key = 'inicio-' + w.year;
   if (save.processed[key]) return false;
   save.processed[key] = true;
-  const cal = buildCalendar(save.config.nTracks, save.config.calendar);
+  const seed = semillaTemporada(w, w.year), previo = save.seasons.F2?.calendar || [], cal = sorpresaHistorica(sortearCalendario(save.config.nTracks, save.config.calendar, { seed, previo }), save.config.calendar, { year: w.year, seed, previo, historicos: HISTORICOS });
   for (const cat of ['F2', 'F1']) save.seasons[cat] = createSeason({ id: `${cat}-${w.year}`, cat, year: w.year, calendar: cal, lengthKey: save.config.length, sprints: save.config.sprints, lineup: lineupFor(w, cat) });
   save.pdata = newPData();
   save.phase = 'pretemporada';

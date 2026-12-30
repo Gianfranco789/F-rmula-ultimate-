@@ -28,7 +28,8 @@ export const REGLAJES = {
   albertpark: { carga: .05, refri: 0, altura: 1.02, rigidez: .97, ondula: 1.15, hum: .4 },
   montreal: { carga: -.45, refri: .1, altura: 1.05, rigidez: .9, ondula: 1.25, hum: .5 },
   zandvoort: { carga: .85, refri: -.2, altura: 1.02, rigidez: 1.02, ondula: 1.2, hum: .7 },
-  yasmarina: { carga: .2, refri: .5, altura: .98, rigidez: 1, ondula: .85, hum: .4 }
+  yasmarina: { carga: .2, refri: .5, altura: .98, rigidez: 1, ondula: .85, hum: .4 },
+  imola: { carga: .35, refri: 0, altura: 1.05, rigidez: .92, ondula: 1.15, hum: .55 }
 };
 const NEUTRO = { carga: 0, refri: 0, altura: 1, rigidez: 1, ondula: 1, hum: .3 };
 export const reglajeDe = id => REGLAJES[id] || NEUTRO;

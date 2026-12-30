@@ -453,7 +453,7 @@ export const NOMBRES = {
   p14: 'decimocuarto', p15: 'decimoquinto', p16: 'decimosexto', p17: 'decimoséptimo', p18: 'decimoctavo', p19: 'decimonoveno', p20: 'vigésimo', p21: 'vigésimo primero', p22: 'vigésimo segundo',
   // circuitos
   c_monza: 'Monza', c_montecarlo: 'Montecarlo', c_silverstone: 'Sílverston', c_spa: 'Espá Francorchamps', c_suzuka: 'Suzuka', c_interlagos: 'Interlagos', c_marinabay: 'Marina Bei', c_sakhir: 'Sajir',
-  c_albertpark: 'Álbert Park', c_montreal: 'Montreal', c_zandvoort: 'Zándfort', c_yasmarina: 'Yas Marina'
+  c_albertpark: 'Álbert Park', c_montreal: 'Montreal', c_zandvoort: 'Zándfort', c_yasmarina: 'Yas Marina', c_imola: 'Ímola'
 };
 // clave de nombre a partir de un apellido o de «G. Russell»: sin tildes, sin inicial, solo letras
 export const claveNombre = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^\S\.\s*/, '').toLowerCase().replace(/[^a-z0-9]/g, '');

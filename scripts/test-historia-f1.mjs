@@ -1,13 +1,13 @@
 // Historia en F1 (Node): muchas temporadas con pilotos de distinto nivel. Escenas en cada fin de semana, reglajes con efecto real,
 // advertencias, banco de reserva y regreso, ofertas secretas que se cumplen y partidas guardadas válidas.
-import { TEAMS, TRACKS } from '../game/js/tracks.js';
+import { TEAMS, TRACKS, N_ACTUALES } from '../game/js/tracks.js';
 import * as C from '../game/js/modes/career.js'; import * as H from '../game/js/modes/historia.js'; import * as W from '../game/js/modes/world.js';
 import { simulateSession, sessionGrid, eventEntries } from '../game/js/modes/season.js';
 import { CURVAS } from '../game/js/telemetria.js'; import { AJUSTES } from '../game/js/modes/historiaF1.js';
 let bad = 0; const ok = (n, c, i = '') => { if (!c) bad++; console.log(`${c ? 'PASS' : 'FAIL'} ${n}  ${typeof i === 'string' ? i : JSON.stringify(i)}`); };
 const vistas = {}, errs = [], textos = new Set(), SOLO = process.argv.includes('--texto');
 function nueva(seed, k, calendar = 'reducido') {      // carrera que ya está en F1, en el k-ésimo mejor equipo
-  const cs = C.newCareer({ nombre: 'Lía', apellido: 'Prueba', nat: 'Argentina', num: 27, calendar, seed }, { f1Teams: TEAMS, nTracks: TRACKS.length }), w = cs.world; C.signOffer(cs, cs.offers[0].id); cs.historia.cola = [];
+  const cs = C.newCareer({ nombre: 'Lía', apellido: 'Prueba', nat: 'Argentina', num: 27, calendar, seed }, { f1Teams: TEAMS, nTracks: N_ACTUALES }), w = cs.world; C.signOffer(cs, cs.offers[0].id); cs.historia.cola = [];
   const p = W.player(w), t = W.teamsOf(w, 'F1').sort((a, b) => b.car - a.car)[k], fuera = W.lineupOf(w, t.id)[1]; W.release(w, fuera, 'x'); W.release(w, p, 'x'); W.sign(w, p, t, { role: 'titular', years: 2, salary: 3000, from: w.year, objectives: W.makeObjectives(w, t.id, 'titular', 6) }); for (const c of ['F1', 'F2']) cs.seasons[c].lineup = cs.seasons[c].lineup.map(e => e.driverId === fuera.id ? { ...e, driverId: p.id } : e).filter(e => !(c === 'F2' && e.driverId === p.id)); return cs;
 }
 function anio(cs, nivel, rr, st, reservaVa = 1) {

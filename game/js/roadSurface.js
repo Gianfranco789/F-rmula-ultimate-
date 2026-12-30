@@ -23,6 +23,7 @@ const SUP = {
   sakhir: { tono: [1.1, 1.05, .97], goma: [1.05, 2.2], grano: 1.25, parche: .25, tira: 4.8, linea: .22, tramo: .6 },
   albertpark: { tono: [.66, .68, .74], goma: [.6, 1.8], grano: 1.1, parche: .3, tira: 3.6, linea: .15, tramo: .8 },
   montreal: { tono: [.78, .81, .88], goma: [.55, 1.7], grano: .7, parche: .08, tira: 4, linea: .16, tramo: .6 },
+  imola: { tono: [.94, .92, .9], goma: [.75, 1.9], grano: 1.05, parche: .4, tira: 3.6, linea: .25, tramo: 1.2 },
   zandvoort: { tono: [1.05, 1.06, 1.1], goma: [.8, 1.8], grano: 1.1, parche: .6, tira: 3.3, linea: .18, tramo: 1.5 },
   yasmarina: { tono: [.74, .73, .74], goma: [.8, 2.2], grano: .85, parche: .1, tira: 4.6, linea: .18, tramo: .5 }
 };

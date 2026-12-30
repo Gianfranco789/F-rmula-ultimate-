@@ -32,11 +32,10 @@ export const CATEGORY = {
   F1: { id: 'F1', name: 'Fórmula 1', short: 'F1', practice: 1, sprintEvery: 'selected' }
 };
 
-// calendario: completo = todos los circuitos; reducido = 6 rondas repartidas por el calendario (mezcla de tipos y horarios)
+// calendario: completo = todos los circuitos; reducido = 8 rondas. Qué circuitos tocan y en qué orden lo sortea calendario.js cada temporada
 export function buildCalendar(nTracks, kind = 'completo', custom = null) {
   if (kind === 'personalizado' && Array.isArray(custom) && custom.length) return [...new Set(custom)].filter(i => i >= 0 && i < nTracks);
-  if (kind === 'reducido') { const out = []; for (let i = 0; i < nTracks && out.length < 6; i += 2) out.push(i); return out; }
-  return Array.from({ length: nTracks }, (_, i) => i);
+  return Array.from({ length: kind === 'reducido' ? Math.min(8, nTracks) : nTracks }, (_, i) => i);
 }
 
 // fines de semana sprint de F1: ~1 de cada 3 rondas, nunca la primera ni la última

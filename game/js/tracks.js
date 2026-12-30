@@ -10,7 +10,7 @@ export const ESCALA_BASE = 0.6;
 export const ESCALA = 1;
 export const REAL_LEN = {
   'it-1922': 5793, 'mc-1929': 3337, 'gb-1948': 5891, 'be-1925': 7004, 'jp-1962': 5807, 'br-1940': 4309,
-  'sg-2008': 4927, 'bh-2002': 5412, 'au-1953': 5278, 'ca-1978': 4361, 'nl-1948': 4259, 'ae-2009': 5281
+  'sg-2008': 4927, 'bh-2002': 5412, 'au-1953': 5278, 'ca-1978': 4361, 'nl-1948': 4259, 'ae-2009': 5281, 'it-1953': 4909
 };
 
 // Puntos del circuito: [x, z, cota] con el ancho real y el peralte de cada punto en .w y .b (trackData.js, medido)
@@ -94,8 +94,18 @@ export const TRACKS = [
     descripcion: 'Del día a la noche junto al puerto deportivo: horquilla, dos rectas largas y el hotel sobre la pista.',
     tema: { suelo: 'desierto', arboles: .25, bosque: 'palmera', gradas: 3, hotel: 1, barcos: 1, agua: [{ poli: [[557, -101], [795, -203], [947, -68], [1014, 338], [1099, 845], [946, 1268], [641, 1182], [502, 786], [639, 503], [506, 252]] }], kerb: ['#c8102e', '#f2f2ee'] },
     points: build('ae-2009')
+  },
+  // Circuitos históricos: van siempre al final de la lista y no cuentan en el calendario habitual (ver N_ACTUALES).
+  {
+    id: 'imola', nombre: 'Imola', pais: 'Italia', tipo: 'circuito', hora: 'dia', width: 11, laps: 3, color: '#b01e2e', historico: 1,
+    descripcion: 'Circuito histórico, antihorario y entre colinas: Tamburello, Tosa, Piratella, Acque Minerali y las Rivazze.',
+    tema: { suelo: 'prado', arboles: 1.1, bosque: 'caduco', gradas: 3, colina: 1, kerb: ['#c8102e', '#f2f2ee'] },
+    points: build('it-1953')
   }
 ];
+
+export const N_ACTUALES = TRACKS.filter(t => !t.historico).length;                       // calendario de hoy
+export const HISTORICOS = TRACKS.map((t, i) => t.historico ? i : -1).filter(i => i >= 0);   // pistas donde la F1 corrió antes
 
 for (const t of TRACKS) {
   let L = 0; const p = t.points;

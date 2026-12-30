@@ -2,7 +2,7 @@
 // Pantalla única #modes (cabecera, pestañas y cuerpo) renderizada desde los datos puros; las sesiones se
 // disputan con el motor real (startRace({ event })) y sus resultados vuelven a la temporada y se guardan.
 import { LLUVIA, nivelLluvia } from '../lluvia.js';
-import { TRACKS, TEAMS, lapsForDistance } from '../tracks.js';
+import { TRACKS, TEAMS, N_ACTUALES, lapsForDistance } from '../tracks.js';
 import { LENGTHS, CATEGORY, pointsFor, buildCalendar } from './rules.js';
 import { sessionGrid, simulateSession, driverStandings, teamStandings, currentEvent, nextSession, eventEntries } from './season.js';
 import { NATS, rnd, carRank, player as worldPlayer, teamsOf, raceTeamId, effRole, evaluateObjectives, ability, negoProfile, F2_TEAMS } from './world.js';
@@ -122,7 +122,7 @@ function render() {
   const s0 = view.mode === 'story' && cs?.seasons?.[C.playerCat(cs)];
   api.onRender?.(view, view.mode === 'story' ? s0 && currentEvent(s0)?.track : view.mode === 'champ' && ch ? currentEvent(ch.season)?.track : view.form?.track);
   view.keepScroll = false;
-  if (api.autoEscenas && view.mode === 'story' && (view.tab || 'resumen') === 'resumen') lanzarEscena(600);
+  if (api.autoEscenas && view.mode === 'story' && (view.tab || 'resumen') === 'resumen') lanzarEscena(350);
 }
 const say = (html, kind = '') => { flash = { html, kind }; };
 
@@ -133,7 +133,7 @@ const bar = (v, label, cls = '') => `<div class="m-bar ${cls}"><span>${label}</s
 const stat = (v, l, hl) => `<div class="m-stat ${hl ? 'hl' : ''}"><b>${v}</b><span>${l}</span></div>`;
 const swatch = (t) => crestSVG(t, { size: 20, cls: 'crest m-swc' });
 export function trackPicker(cur) {
-  return `<div class="m-tracks">${TRACKS.map((t, i) => `<button type="button" data-act="track" data-v="${i}" class="m-track ${i === cur ? 'on' : ''}"><canvas data-map="${i}" width="120" height="70"></canvas><b>${esc(t.nombre)}</b><small>${esc(t.pais || '')}</small></button>`).join('')}</div>`;
+  return `<div class="m-tracks">${TRACKS.map((t, i) => `<button type="button" data-act="track" data-v="${i}" class="m-track ${i === cur ? 'on' : ''}"><canvas data-map="${i}" width="120" height="70"></canvas><b>${esc(t.nombre)}</b><small>${esc(t.pais || '')}${t.historico ? ' · histórico' : ''}</small></button>`).join('')}</div>`;
 }
 function drawMaps() { for (const cv of document.querySelectorAll('#modeBody canvas[data-map]')) { const d = TRACKS[+cv.dataset.map]; if (d && api.drawTrackMap) api.drawTrackMap(cv, d, 120, 70); } }
 const afterRender = () => requestAnimationFrame(() => { drawMaps(); document.querySelector('#modeBody .m-track.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); });
@@ -238,7 +238,7 @@ function lanzarEscena(ms = 0) {
     espera = 0; if (!cs || view?.mode !== 'story' || !document.querySelector('#modes.show') || dialogo.abierto) return;
     if (document.querySelector('.m-signing')) return lanzarEscena(400);
     const g = H.escena(cs); if (!g) { cs.historia.cola.shift(); persistCareer(); return; }
-    const w = cs.world; dialogo.abrir(g, { equipo: w.teams[g.equipo], rival: w.teams[g.rivalEquipo] }, (i) => { const r = H.resolver(cs, i); persistCareer(); return r; }, () => { if (view?.mode === 'story' && document.querySelector('#modes.show')) { view.tab = 'resumen'; render(); if (H.pendiente(cs)) lanzarEscena(250); } });
+    const w = cs.world; dialogo.abrir(g, { equipo: w.teams[g.equipo], rival: w.teams[g.rivalEquipo] }, (i) => { const r = H.resolver(cs, i); persistCareer(); if (H.pendiente(cs)) dialogo.adelantar(H.escena(cs)); return r; }, () => { if (view?.mode === 'story' && document.querySelector('#modes.show')) { view.tab = 'resumen'; render(); if (H.pendiente(cs)) lanzarEscena(250); } });
   }, ms);
 }
 const chipsFx = (l) => (l || []).filter(x => Math.abs(x[1]) >= .2).map(([n, v, ok]) => `<i class="${ok ? 'si' : 'no'}">${n} ${v > 0 ? '▲' : '▼'}</i>`).join('');
@@ -314,7 +314,7 @@ function renderNewCareer() {
     <label class="m-field"><span>Nacionalidad</span><select data-f="nat">${NATS.map(n => `<option ${n === f.nat ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <label class="m-field"><span>Dorsal (2–99)</span><input data-f="num" type="number" min="2" max="99" value="${f.num}"></label>
   </div><div class="m-card"><span class="m-k">TEMPORADA</span><h3>Formato</h3>
-    ${row('Calendario', seg('calendar', [['completo', `Completo · ${TRACKS.length}`], ['reducido', `Reducido · ${buildCalendar(TRACKS.length, 'reducido').length}`]], f.calendar))}
+    ${row('Calendario', seg('calendar', [['completo', `Completo · ${N_ACTUALES}`], ['reducido', `Reducido · ${buildCalendar(N_ACTUALES, 'reducido').length}`]], f.calendar))}
     ${row('Duración', seg('length', Object.entries(LENGTHS).map(([k, v]) => [k, v.label]), f.length))}
     ${row('Rivales', seg('difficulty', DIFF.map((l, i) => [i, l]), f.difficulty))}
     ${row('Sprints F1', seg('sprints', [[1, 'Sí'], [0, 'No']], f.sprints))}
@@ -598,6 +598,7 @@ function runCareerSession() {
       const pinfo = { ...playerInfo(cs.world, s, sess, res, grid, hoy(s, ev)?.exp), averia };
       const { ok, h } = registrar(key, sess, res, pinfo);
       persistCareer();
+      if (H.pendiente(cs)) setTimeout(() => { if (cs && H.pendiente(cs)) dialogo.adelantar(H.escena(cs)); }, 1200);      // la gente de la próxima charla se carga mientras miras los resultados
       const gain = diffPts(s, before);
       const pos = res.order.indexOf(cs.world.playerId) + 1;
       return {
@@ -693,7 +694,7 @@ function renderChampSetup() {
     <label class="m-field"><span>Tu nombre</span><input data-f="nombre" maxlength="16" value="${esc(f.nombre)}" placeholder="Nombre"></label>
     <label class="m-field"><span>Apellido</span><input data-f="apellido" maxlength="18" value="${esc(f.apellido)}" placeholder="Apellido"></label></div>
   <div class="m-card"><span class="m-k">CALENDARIO Y REGLAS</span>
-    ${row('Calendario', seg('calendar', [['completo', `Completo · ${TRACKS.length}`], ['reducido', 'Reducido · 6'], ['personalizado', 'Personalizado']], f.calendar))}
+    ${row('Calendario', seg('calendar', [['completo', `Completo · ${N_ACTUALES}`], ['reducido', `Reducido · ${buildCalendar(N_ACTUALES, 'reducido').length}`], ['personalizado', 'Personalizado']], f.calendar))}
     ${f.calendar === 'personalizado' ? `<div class="m-chips">${TRACKS.map((t, i) => `<button type="button" data-act="toggleTrack" data-v="${i}" class="${f.custom.includes(i) ? 'on' : ''}">${esc(t.nombre)}</button>`).join('')}</div>` : ''}
     ${row('Duración', seg('length', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.label} · ${f.cat === 'F1' ? v.F1.race : v.F2.feature} v.`]), f.length))}
     ${row('Libres', seg('practice', [[1, 'Sí'], [0, 'No']], f.practice))}
@@ -886,7 +887,7 @@ function onAction(e) {
     // ---- Modo historia ----
     case 'newCareer': {
       const nombre = (F.nombre || '').trim() || 'Alex', apellido = (F.apellido || '').trim() || 'Rivera';
-      cs = C.newCareer({ nombre, apellido, nat: F.nat, num: Math.max(2, Math.min(99, F.num | 0 || 27)), calendar: F.calendar, length: F.length, difficulty: F.difficulty, sprints: !!F.sprints }, { f1Teams: TEAMS, nTracks: TRACKS.length });
+      cs = C.newCareer({ nombre, apellido, nat: F.nat, num: Math.max(2, Math.min(99, F.num | 0 || 27)), calendar: F.calendar, length: F.length, difficulty: F.difficulty, sprints: !!F.sprints }, { f1Teams: TEAMS, nTracks: N_ACTUALES, nTodos: TRACKS.length });
       // el rival cambia en cada historia: se recuerdan los últimos para no repetirlos
       try { cs.evitar = JSON.parse(localStorage.getItem('fu.rivales') || '[]'); } catch { cs.evitar = []; }
       persistCareer(); view.form = null; break;
@@ -930,9 +931,9 @@ function onAction(e) {
       const custom = teams.find(t => t.id === F.teamId && t.isCustom);
       if (F.calendar === 'personalizado' && F.custom.length < 2) { say('Elige al menos 2 circuitos para el calendario personalizado.', 'warn'); break; }
       const [cn, ...cap] = custom ? custom.piloto.split(' ') : [];
-      ch = createChampionship({ cat: F.cat, teamId: F.teamId, calendar: F.calendar, custom: F.custom, length: F.length, sprints: !!F.sprints, noPractice: !F.practice, noQuali: !F.quali, difficulty: F.difficulty,
+      ch = createChampionship({ previo: (ch || loadSlot('championship'))?.season?.calendar, cat: F.cat, teamId: F.teamId, calendar: F.calendar, custom: F.custom, length: F.length, sprints: !!F.sprints, noPractice: !F.practice, noQuali: !F.quali, difficulty: F.difficulty,
         driver: { nombre: (F.nombre || '').trim() || cn || 'Piloto', apellido: (F.apellido || '').trim() || cap.join(' ') || 'Jugador', abrev: custom?.abrev, num: custom?.num } },
-        { f1Teams: teams, nTracks: TRACKS.length });
+        { f1Teams: teams, nTracks: N_ACTUALES, nTodos: TRACKS.length });
       ch.config.difficulty = F.difficulty;
       persistChamp(); view.form = null; view.tab = 'resumen'; break;
     }

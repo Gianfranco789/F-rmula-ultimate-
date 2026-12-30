@@ -13,7 +13,8 @@ export const CURVAS = {
   albertpark: [[1, '', 332], [3, '', 1068], [6, '', 1858], [11, '', 4112], [12, '', 4354], [13, '', 4626]],
   montreal: [[2, 'S de Senna', 536], [3, '', 938], [6, '', 1462], [8, '', 2220], [10, 'horquilla', 2906], [13, 'última chicana', 4125]],
   zandvoort: [[1, 'Tarzan', 430], [3, 'Hugenholtz', 912], [8, '', 2328], [10, '', 2549], [11, '', 3167], [13, '', 3585]],
-  yasmarina: [[1, '', 270], [5, 'horquilla', 1326], [6, '', 2520], [9, '', 3572], [12, '', 4231], [14, '', 4457], [16, '', 4979]]
+  yasmarina: [[1, '', 270], [5, 'horquilla', 1326], [6, '', 2520], [9, '', 3572], [12, '', 4231], [14, '', 4457], [16, '', 4979]],
+  imola: [[2, 'Tamburello', 472], [5, 'variante Villeneuve', 1113], [7, 'Tosa', 1517], [9, 'Piratella', 2103], [11, 'Acque Minerali', 2629], [14, 'Variante Alta', 3139], [17, 'primera Rivazza', 3912], [18, 'segunda Rivazza', 4032]]
 };
 export const nombreCurva = ([n, nombre]) => `la curva ${n}${nombre ? ` (${nombre})` : ''}`;
 

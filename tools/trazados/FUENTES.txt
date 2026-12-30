@@ -22,3 +22,11 @@ COTAS:
 PERALTE: pendiente transversal medida en el modelo del terreno en Zandvoort (curva 3 hasta 19 %, curva 14 hasta 30 %), Spa, Montreal
   y Montecarlo (limitada a 5 %). En los demás, 0 = sin dato. Contraste: Zandvoort curva 3, 19 grados progresivos; curva 14, 18 grados / 32 %.
 DESNIVELES PUBLICADOS usados como contraste: formula1.com, "Highs and lows - which F1 track has the most elevation changes?"
+
+IMOLA (circuito histórico, agregado el 30-12-2026)
+  Eje: OpenStreetMap, relación 9291096 (4912,6 m; oficial 4909 m), ODbL. Ancho: ortofoto Esri World Imagery (sólo medida).
+  Cotas: TINITALY 1.1, 10 m (INGV). Desnivel medido: 30 m. Peralte: sin dato (0).
+  Árboles a menos de 130 m de la pista: copas contadas en la ortofoto (arboles_imola.py), aproximado. Alturas de casas: estimadas.
+  Sol: 18-5-2025 15:00, última edición. Auto de seguridad 4 de 5 (2020, 2021, 2022 y 2025 sí; 2024 no: lightsoutblog.com, the-race.com).
+  Lluvia: 3 de 22 carreras desde 1990 (1991, 2021 y 2022), recuento propio sin fuente única verificada.
+  Edificio de boxes, torre y tribunas: plantas de OpenStreetMap; fachadas de diseño propio, APROXIMADAS.

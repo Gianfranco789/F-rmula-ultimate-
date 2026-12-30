@@ -340,7 +340,7 @@ const LOOKS = {
 const GRADE = {
   monza: { th: [1.03, 1.0, .95] }, montecarlo: { sat: 1.08, th: [1.03, 1.0, .96] }, silverstone: { sat: .98, ts: [.97, 1.0, 1.05], th: [1.0, 1.0, 1.0] },
   spa: { sat: .99, ts: [.97, 1.01, 1.03], th: [1.03, 1.0, .95] }, suzuka: { sat: 1.03 }, interlagos: { sat: 1.09, th: [1.05, 1.0, .93] },
-  marinabay: { sat: 1.09, ts: [.95, .99, 1.07] }, sakhir: { th: [1.05, 1.0, .94], ts: [.98, .99, 1.03] }, albertpark: { sat: 1.07 }, montreal: { sat: 1.03 }, zandvoort: { sat: 1.0, ts: [.98, 1.0, 1.04] }, yasmarina: { sat: 1.09 }
+  marinabay: { sat: 1.09, ts: [.95, .99, 1.07] }, sakhir: { th: [1.05, 1.0, .94], ts: [.98, .99, 1.03] }, albertpark: { sat: 1.07 }, montreal: { sat: 1.03 }, zandvoort: { sat: 1.0, ts: [.98, 1.0, 1.04] }, yasmarina: { sat: 1.09 }, imola: { sat: 1.05, th: [1.04, 1.0, .94] }
 };
 
 // partículas limitadas por calidad

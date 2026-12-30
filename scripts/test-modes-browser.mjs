@@ -169,7 +169,7 @@ await tap('[data-act=seg][data-name=practice][data-v="0"]');
 ok('Campeonato: sin equipo elegido no arranca', await page.locator('[data-act=champCreate]').isDisabled());
 await page.locator('.m-teamopt').first().click();
 await tap('[data-act=champCreate]');
-ok('Campeonato: creado (F1, reducido, sin libres)', /RONDA 1\/6/.test(await body()));
+ok('Campeonato: creado (F1, reducido, sin libres)', /RONDA 1\/8/.test(await body()));
 await tap('[data-act=champRun]');
 const cq = await drive('Clasificación F1 (Q1/Q2/Q3)');
 ok('Campeonato: clasificación eliminatoria con 3 tandas', cq.info.stages === 3 && cq.res.rows === cq.info.cars, cq.res);

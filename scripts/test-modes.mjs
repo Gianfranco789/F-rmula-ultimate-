@@ -2,7 +2,7 @@
 // Modo historia (varias temporadas con mercado, contratos, cesiones, reserva) y guardado/migración.
 // Uso: node scripts/test-modes.mjs [--seasons N] [--seed S] [--verbose]
 import { readFileSync, existsSync } from 'node:fs';
-import { TEAMS, TRACKS } from '../game/js/tracks.js';
+import { TEAMS, TRACKS, N_ACTUALES } from '../game/js/tracks.js';
 import { createTLState, tlStep, TL_RULES } from '../game/js/modes/trackLimits.js';
 import { pointsFor, buildCalendar, sprintRounds, weekendSessions, knockoutCuts, gridFrom } from '../game/js/modes/rules.js';
 import { createSeason, applySession, simulateSession, sessionGrid, eventEntries, driverStandings, teamStandings, currentEvent, nextSession } from '../game/js/modes/season.js';
@@ -79,7 +79,7 @@ const ok = (name, cond, info = '') => { (cond ? pass++ : fail++); console.log(`$
   ok('Puntos F1 sprint: P1 8, P8 1', pointsFor('F1', 'sprint', 1) === 8 && pointsFor('F1', 'sprint', 8) === 1);
   ok('Puntos F2 principal + vuelta rápida en el top 10', pointsFor('F2', 'feature', 1, { fastest: true }) === 26 && pointsFor('F2', 'feature', 12, { fastest: true }) === 0);
   ok('Puntos F2 sprint: P1 10, P8 1', pointsFor('F2', 'sprint', 1) === 10 && pointsFor('F2', 'sprint', 8) === 1);
-  ok('Calendario completo 12 / reducido 6', buildCalendar(12, 'completo').length === 12 && buildCalendar(12, 'reducido').length === 6);
+  ok('Calendario completo 12 / reducido 8', buildCalendar(12, 'completo').length === 12 && buildCalendar(12, 'reducido').length === 8);
   ok('Fines de semana sprint F1 en rondas intermedias', sprintRounds(12).every(r => r > 0 && r < 11) && sprintRounds(12).length >= 3, sprintRounds(12));
   ok('F2: libres, clasificación, sprint y principal', weekendSessions('F2', true).map(s => s.key).join() === 'fp1,q,sprint,feature');
   ok('F1 sprint: libres, clasif. sprint, sprint, clasificación, GP', weekendSessions('F1', true).map(s => s.key).join() === 'fp1,sq,sprint,q,race');
@@ -110,7 +110,7 @@ const ok = (name, cond, info = '') => { (cond ? pass++ : fail++); console.log(`$
 
 // ================= 3. Campeonato suelto =================
 {
-  const ch = createChampionship({ cat: 'F1', teamId: 'williams', calendar: 'reducido', length: 'corta', sprints: true, driver: { nombre: 'Ana', apellido: 'Prueba' } }, { f1Teams: TEAMS, nTracks: TRACKS.length });
+  const ch = createChampionship({ cat: 'F1', teamId: 'williams', calendar: 'reducido', length: 'corta', sprints: true, driver: { nombre: 'Ana', apellido: 'Prueba' } }, { f1Teams: TEAMS, nTracks: N_ACTUALES });
   const w = ch.world, s = ch.season, pid = w.playerId;
   const rating = C.ratingFn({ world: w });
   let r = 0, dup = 0;
@@ -125,7 +125,7 @@ const ok = (name, cond, info = '') => { (cond ? pass++ : fail++); console.log(`$
     if (recordChampionshipSession(ch, sess.key, res, ev.round)) dup++;
   }
   const st = driverStandings(s), sumPts = Object.values(s.points).reduce((a, b) => a + b, 0), sumTeam = Object.values(s.teamPoints).reduce((a, b) => a + b, 0);
-  ok('Campeonato F1 reducido: 6 rondas completas y campeón', s.done && s.events.every(e => e.done) && s.champion === st[0].id, { champ: w.drivers[s.champion].apellido, pts: st[0].pts });
+  ok('Campeonato F1 reducido: 8 rondas completas y campeón', s.done && s.events.length === 8 && s.events.every(e => e.done) && s.champion === st[0].id, { champ: w.drivers[s.champion].apellido, pts: st[0].pts });
   ok('Campeonato: puntos de pilotos = puntos de equipos', sumPts === sumTeam, { sumPts, sumTeam });
   ok('Campeonato: una sesión repetida no se cuenta dos veces', dup === 0);
   ok('Campeonato: el jugador ocupa un asiento de Williams y suma estadísticas', ch.season.lineup.some(e => e.driverId === pid && e.teamId === 'williams') && s.stats[pid].starts > 0);
@@ -134,7 +134,7 @@ const ok = (name, cond, info = '') => { (cond ? pass++ : fail++); console.log(`$
 // ================= 4. Modo historia: varias temporadas =================
 const SEASONS = +arg('--seasons', 4);
 function driveCareer(seed, strategy, label) {
-  const save = C.newCareer({ nombre: 'Leo', apellido: 'Arenas', nat: 'Argentina', num: 77, calendar: 'reducido', length: 'corta', seed }, { f1Teams: TEAMS, nTracks: TRACKS.length });
+  const save = C.newCareer({ nombre: 'Leo', apellido: 'Arenas', nat: 'Argentina', num: 77, calendar: 'reducido', length: 'corta', seed }, { f1Teams: TEAMS, nTracks: N_ACTUALES });
   const w = save.world, pid = w.playerId;
   const errors = [];
   const trace = [];
@@ -213,7 +213,7 @@ ok('Historia: la reserva realiza tests con datos y recibe informes', reserve.sav
 
 // negociación: no todas salen bien
 {
-  const save = C.newCareer({ nombre: 'Neg', apellido: 'Test', nat: 'Chile', num: 55, calendar: 'reducido', seed: 31337 }, { f1Teams: TEAMS, nTracks: TRACKS.length });
+  const save = C.newCareer({ nombre: 'Neg', apellido: 'Test', nat: 'Chile', num: 55, calendar: 'reducido', seed: 31337 }, { f1Teams: TEAMS, nTracks: N_ACTUALES });
   const o = save.offers[0];
   const r1 = C.negotiateOffer(save, o.id, { salary: o.salary * 5, years: o.years });
   const r2 = C.negotiateOffer(save, o.id, { salary: o.salary * 5, years: o.years });
