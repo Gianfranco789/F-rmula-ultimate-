@@ -1,6 +1,6 @@
 # Formula Ultimate (APEX GP)
 
-Juego de carreras de monoplazas en 3D para el navegador, en español. Está hecho con Three.js r170 y JavaScript con módulos ES. Para jugar en local no hace falta compilar ni instalar paquetes.
+Juego de carreras de monoplazas en 3D para el navegador, en español. Está hecho con Three.js r188 y JavaScript con módulos ES. Para jugar en local no hace falta compilar ni instalar paquetes.
 
 > Proyecto no oficial, sin relación con la Fórmula 1, la FIA, los equipos, los pilotos ni los patrocinadores. Los nombres y las marcas pertenecen a sus titulares. Ver [`LICENSES/LOGOS.md`](LICENSES/LOGOS.md).
 
@@ -110,7 +110,7 @@ Hay pruebas específicas en `scripts/test-*-browser.mjs`, `scripts/test-online.m
 
 ```bash
 npm install
-npm run check:vendor            # compara game/vendor/ con three 0.170.0
+npm run check:vendor            # compara game/vendor/ con three 0.188.0
 ```
 
 
