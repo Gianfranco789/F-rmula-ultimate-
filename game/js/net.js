@@ -14,8 +14,8 @@ const roomName = c => 'sala-' + c.toLowerCase();
 let roomP = null;
 export function getRoom() {
   return roomP || (roomP = (async () => {
-    if (!window.claude?.use) return null;
-    const r = await Promise.race([window.claude.use('room').catch(() => null), new Promise(r => setTimeout(r, 15000, null))]);
+    if (!window.claude?.use) { await null; roomP = null; return null; }      // sin recordar el «no»: «Volver a probar» tiene que volver a mirar
+    const r = await Promise.race([(async () => { try { return await window.claude.use('room'); } catch { return null; } })(), new Promise(r => setTimeout(r, 15000, null))]);
     if (!r) roomP = null; return r;
   })());
 }
@@ -26,7 +26,7 @@ export function cleanCfg(c, nTracks) {
   const pick = (v, l, d) => l.includes(v) ? v : d;
   return {
     track: clamp(fin(c.track) | 0, 0, nTracks - 1), laps: clamp(fin(c.laps, 3) | 0, 1, 80), bots: clamp(fin(c.bots, 5) | 0, 0, 19), dif: clamp(fin(c.dif, 1) | 0, 0, 2),
-    wx: pick(c.wx, ['seco', 'nublado', 'lluvia', 'variable'], 'seco'), col: pick(c.col, ['libre', 'realista', 'fantasma'], 'libre'), dmg: pick(c.dmg, ['off', 'reducido', 'completo'], 'reducido'),
+    wx: pick(c.wx, ['auto', 'seco', 'nublado', 'lluvia', 'variable'], 'seco'), col: pick(c.col, ['libre', 'realista', 'fantasma'], 'libre'), dmg: pick(c.dmg, ['off', 'reducido', 'completo'], 'reducido'),
     rid: String(c.rid || '').slice(0, 12), go: String(c.go || '').slice(0, 12), seed: fin(c.seed, 1) | 0,
     grid: Array.isArray(c.grid) ? c.grid.slice(0, 22).filter(g => Array.isArray(g)).map(g => [String(g[0] || '').slice(0, 40), g[1] ? String(g[1]).slice(0, 64) : '', cleanNick(g[2])]) : []
   };
@@ -39,7 +39,7 @@ export class Session {
     const room = await lobby.join(roomName(code)); const s = new Session(room, lobby, code, me, nTracks);
     if (cfg) s.hostCfg = cfg;
     await room.presence({ v: 1, n: me.nick, d: me.pilot, ok: false, in: '', h: cfg ? 1 : 0, ...(cfg ? { cfg } : {}) });
-    s.off = room.onPeers(c => s.onPeers(c), () => { s.alive = false; s.emit('fin'); });
+    s.off = room.onPeers(c => s.onPeers(c), () => { s.alive = false; clearInterval(s.tick); s.people = s.people.filter(p => p.me); s.emit('fin'); });      // sin conexión la carrera sigue: los rivales de la máquina pasan a este aparato
     s.offC = room.onConnection(k => { s.on = k; s.emit('red'); }, () => {});
     s.tick = setInterval(() => s.keep(), 700); return s;
   }
@@ -64,7 +64,7 @@ export class Session {
   keep() {
     if (!this.alive || !this.meId) return; if (this.host) { if (this.isHost) this.hostTick(); return; }
     this.noHost = (this.noHost || 0) + 1; if (this.noHost < 4 || this.people[0]?.peer !== this.meId) return;
-    this.hostCfg = this.cfg || cleanCfg({ track: 0 }, this.nT); this.room.presence({ h: 1, cfg: this.hostCfg }).catch(() => {});
+    this.calledAt = performance.now(); this.hostCfg = this.cfg || cleanCfg({ track: 0 }, this.nT); this.room.presence({ h: 1, cfg: this.hostCfg }).catch(() => {});
   }
   hostTick() {      // luz verde cuando han cargado todos (o a los 60 s, con los que estén)
     const c = this.hostCfg; if (!c?.rid || c.go === c.rid) return; const need = c.grid.filter(g => g[1]).map(g => this.people.find(p => p.peer === g[1])).filter(Boolean);
@@ -84,7 +84,7 @@ export class Session {
     this.room.presence({ ld: this.rid }).catch(() => {});
   }
   leaveRace() { this.race = null; this.rid = ''; this.room.presence({ in: '', ld: '', s: null, ok: false }).catch(() => {}); }
-  get go() { return !!this.cfg && this.cfg.go === this.rid; }
+  get go() { return !this.alive || !!this.cfg && this.cfg.go === this.rid; }
   botOwner() { for (const id of this.gridPeers) if (id && this.people.some(p => p.peer === id && p.in === this.rid)) return id; return this.meId; }
   packet(peer, s) {
     if (!Array.isArray(s.c) || s.r !== this.rid) return; let o = this.pk.get(peer); if (!o) this.pk.set(peer, o = { off: null, t: -1 });

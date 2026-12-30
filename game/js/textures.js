@@ -1,6 +1,6 @@
 // Texturas procedurales (canvas) — asfalto, pianos, césped, gradas, publicidad, fachadas, agua, vegetación,
 // fibra de carbono, neumáticos y partículas. Todo se genera en código (sin assets externos).
-import { setTexNivel } from './assets.js';
+import { setTexNivel, setTexCelular } from './assets.js';
 import { pintarSocio } from './socios.js';
 import * as THREE from 'three';
 
@@ -30,7 +30,9 @@ export function getQuality() { return QUALITY_LEVEL; }
 // Teléfonos: la memoria del navegador es escasa y, si se pasa, el sistema cierra la página. Una textura dibujada en un lienzo vive
 // dos veces (lienzo y placa); soltar() vacía el lienzo en cuanto la placa la recibe. Solo para texturas que no se redibujan ni se clonan.
 let LIGHT = false;
-export function setLight(v) { LIGHT = !!v; }
+// suavizado por muestras (MSAA) sólo en computadora: en el teléfono el búfer ×4 ocupaba 64 MB y el borde lo resuelve el pase final
+export const conMuestras = () => !LIGHT && (getQuality() === 'alta' || getQuality() === 'ultra');
+export function setLight(v) { LIGHT = !!v; setTexCelular(LIGHT); }
 export function getLight() { return LIGHT; }
 export function soltar(t) {
   if (!LIGHT || !t) return t;

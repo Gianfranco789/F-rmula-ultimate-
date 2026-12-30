@@ -63,9 +63,23 @@ ok('Atenuación del sonido de carrera mientras habla el narrador', duck.ducked <
 const lim = await page.evaluate(async () => { const a = window.__fuAudio.audio; for (let k = 0; k < 8; k++) a.impact(40, { isWall: true, side: 1, barrier: 'metal' }); await new Promise(r => setTimeout(r, 120)); return { red: a.limiter.reduction, master: a.mainOut.gain.value }; });
 ok('Limitador maestro activo ante golpes fuertes (sin saturación digital)', typeof lim.red === 'number' && lim.red <= 0, lim);
 await page.evaluate(() => window.__game.sim(10, 1 / 30));
+// cambiar de pestaña o de app: el juego se congela y no puede quedar el motor sonando; tampoco lo que ya estaba programado (fanfarria)
+const oculto = await page.evaluate(async () => {
+  const a = window.__fuAudio.audio, an = a.ctx.createAnalyser(), D = new Float32Array(an.fftSize = 8192), zz = ms => new Promise(r => setTimeout(r, ms)); a.master.connect(an);
+  const pico = async ms => { let m = 0; for (const t = performance.now(); performance.now() - t < ms;) { an.getFloatTimeDomainData(D); for (const v of D) m = Math.max(m, Math.abs(v)); await zz(60); } return +m.toFixed(4); };
+  await a.ctx.resume(); let antes = 0; for (let k = 0; k < 20 && antes < .005; k++) antes = await pico(700); window.__freeze = true; a.fanfare(); await zz(150);
+  Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); await zz(1500); const callado = await pico(1500);
+  delete document.hidden; await a.ctx.suspend(); document.dispatchEvent(new Event('visibilitychange')); await zz(300); const estado = a.ctx.state;
+  // un cuadro lento puede tapar un sonido tan corto: se repite
+  let interfaz = 0; for (let k = 0; k < 12 && interfaz < .003; k++) { a.ui_.last = {}; a.uiSfx('confirm'); interfaz = await pico(500); }
+  window.__freeze = false; await zz(900); let vuelve = 0; for (let k = 0; k < 20 && vuelve < .005; k++) vuelve = await pico(700); an.disconnect(); return { antes, callado, estado, interfaz, vuelve };
+});
+ok('Pestaña oculta: motor y fanfarria callan; al volver se reanuda y la interfaz suena', oculto.antes > .005 && oculto.callado < oculto.antes * .05 && oculto.estado === 'running' && oculto.interfaz > .003 && oculto.vuelve > .005, oculto);
+await page.evaluate(() => { const n = window.__fuAudio.narr; n.enabled = true; n.say('Frase larga de prueba que no puede seguir en la pausa.', 2); n.say('Otra más.'); });
 await page.keyboard.press('Escape');
 const paused = await page.waitForSelector('#pause.show', { timeout: 15000 }).then(() => true).catch(() => false);
 const ip = await info();
+const np = await page.evaluate(() => window.__fuAudio.narr.queue.length + (window.__fuAudio.narr.busy ? 1 : 0)); ok('Pausa: el relator se calla', np === 0, np);
 ok('Pausa: sin música', paused && !ip.on && ip.sources === 0, { paused, on: ip.on });
 await page.evaluate(() => document.getElementById('quit').click());
 await page.waitForFunction(() => document.querySelector('#menu.show'), null, { timeout: 30000 });

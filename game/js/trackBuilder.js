@@ -1586,7 +1586,7 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
       for (let k = 0; k < 2; k++) { const g = new THREE.PlaneGeometry(1, 1); g.translate(0, .5, 0); g.rotateY(k * Math.PI / 2 + .4); parts.push(g); }
       const geo = mergeGeometries(parts);
       const nr = geo.attributes.normal; for (let k = 0; k < nr.count; k++) nr.setXYZ(k, 0, 1, 0);
-      const mat = new THREE.MeshLambertMaterial({ map: T.grassTuftTexture(), alphaTest: .5, side: THREE.DoubleSide, alphaToCoverage: (quality === 'alta' || quality === 'ultra') });
+      const mat = new THREE.MeshLambertMaterial({ map: T.grassTuftTexture(), alphaTest: .5, side: THREE.DoubleSide, alphaToCoverage: T.conMuestras() });
       mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
       mat.customProgramCacheKey = () => 'matas';
       const im = new THREE.InstancedMesh(geo, mat, list.length);
@@ -1655,7 +1655,7 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
           prev = [ids[0], ids[1], x, z];
         }
       }
-      const bm = new THREE.MeshLambertMaterial({ map: A.forestBandTexture(kindB), vertexColors: true, alphaTest: .45, side: THREE.DoubleSide, alphaToCoverage: quality === 'alta' || quality === 'ultra' });
+      const bm = new THREE.MeshLambertMaterial({ map: A.forestBandTexture(kindB), vertexColors: true, alphaTest: .45, side: THREE.DoubleSide, alphaToCoverage: T.conMuestras() });
       const bmesh = new THREE.Mesh(BG.build(false), bm);
       { const nr = new Float32Array(BG.count * 3); for (let k = 0; k < BG.count; k++) nr[k * 3 + 1] = 1; bmesh.geometry.setAttribute('normal', new THREE.BufferAttribute(nr, 3)); }
       bmesh.name = 'pista_bosque_lejano';
@@ -1733,7 +1733,7 @@ function treeMaterialPatch(mat) {
 function treeMesh(kind, placed, R, quality, tint = 1, shadows = false) {
   const set = TREE_SETS[kind] || TREE_SETS.caduco;
   const atlas = T.simTreeAtlas();
-  const mat = treeMaterialPatch(new THREE.MeshLambertMaterial({ map: atlas, side: THREE.DoubleSide, alphaTest: (quality === 'alta' || quality === 'ultra') ? .4 : .45, alphaToCoverage: (quality === 'alta' || quality === 'ultra') }));
+  const mat = treeMaterialPatch(new THREE.MeshLambertMaterial({ map: atlas, side: THREE.DoubleSide, alphaTest: (quality === 'alta' || quality === 'ultra') ? .4 : .45, alphaToCoverage: T.conMuestras() }));
   const geo = treeCardGeo().clone();
   const cells = new Float32Array(placed.length * 2);
   const im = new THREE.InstancedMesh(geo, mat, placed.length);

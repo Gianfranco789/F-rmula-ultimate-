@@ -5,6 +5,7 @@
 //  · gotas en la lente / visera (pase final) · sombra de contacto y sombras de foco bajo los coches · conos y halos de los focos
 import * as THREE from 'three';
 import { WU } from './worldKit.js';
+import { getLight } from './textures.js';
 import { createEnvProbe } from './envProbe.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -12,7 +13,7 @@ const MAXC = 24;
 
 export function createWeatherFx({ scene, camera, track, env, quality, cars = [], final = null, def = track.def }) {
   const night = def.hora === 'noche', dusk = def.hora === 'crepusculo', baja = quality === 'baja', group = new THREE.Group(); group.name = 'clima'; scene.add(group);
-  const nR = { baja: 420, media: 1100, alta: 2600, ultra: 4200 }[quality] || 1100, nS = { baja: 9, media: 18, alta: 30, ultra: 42 }[quality] || 18, res = { baja: 0, media: 256, alta: 384, ultra: 640 }[quality] || 0;
+  const nR = { baja: 420, media: 1100, alta: 2600, ultra: 4200 }[quality] || 1100, cel = getLight(), nS = { baja: 9, media: 18, alta: cel ? 18 : 30, ultra: cel ? 30 : 42 }[quality] || 18, res = { baja: 0, media: 256, alta: cel ? 256 : 384, ultra: cel ? 384 : 640 }[quality] || 0;
   const light = new THREE.Color(night ? '#cfd6e4' : dusk ? '#cdb4a8' : '#cfd5da').multiplyScalar(night ? .55 : dusk ? .5 : .62), T = { value: 0 };
   WU.uWet.value = WU.uDry.value = WU.uRain.value = WU.uReflOn.value = 0;
 
@@ -89,14 +90,14 @@ export function createWeatherFx({ scene, camera, track, env, quality, cars = [],
     const N = track.N, i = nn.i, k = Math.round(26 / track.ds), a = track.pts[i], b = track.pts[(i + k) % N], c = track.pts[(i - k + N) % N]; cam.getWorldDirection(v1); const f = v1.x * track.tan[i].x + v1.z * track.tan[i].z >= 0 ? b : c; v2.subVectors(f, a).normalize(); v3.crossVectors(v2, track.side[i]); n.copy(v3).multiplyScalar(v3.y < 0 ? -1 : 1).normalize(); o.copy(a); o.y += .06;
     // cámara simétrica respecto al plano del asfalto (imagen volteada en x: el sombreador la deshace)
     const refl = (p, dir) => { const d = (dir ? p.dot(n) : p.dot(n) - o.dot(n)) * 2; return p.addScaledVector(n, -d); };
-    vc.position.copy(cam.position); refl(vc.position); v2.set(0, 0, -1).applyQuaternion(cam.quaternion); refl(v2, true); v3.set(0, 1, 0).applyQuaternion(cam.quaternion); refl(v3, true); vc.up.copy(v3).negate(); vc.up.copy(v3); v2.add(vc.position); vc.lookAt(v2); vc.projectionMatrix.copy(cam.projectionMatrix); vc.projectionMatrixInverse.copy(cam.projectionMatrixInverse); vc.layers.set(LAY); vc.updateMatrixWorld(); vc.fov = cam.fov;
+    vc.position.copy(cam.position); refl(vc.position); v2.set(0, 0, -1).applyQuaternion(cam.quaternion); refl(v2, true); v3.set(0, 1, 0).applyQuaternion(cam.quaternion); refl(v3, true); vc.up.copy(v3); v2.add(vc.position); vc.lookAt(v2); vc.projectionMatrix.copy(cam.projectionMatrix); vc.projectionMatrixInverse.copy(cam.projectionMatrixInverse); vc.layers.set(LAY); vc.updateMatrixWorld(); vc.fov = cam.fov;
     const old = renderer.getRenderTarget(), au = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; group.visible = !!halo; const hid = [rain, spray, im, glow, cone].filter(x => x && x.visible); hid.forEach(x => x.visible = false); WU.uReflOn.value = 0; WU.tRefl.value = null;
     renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, vc); renderer.setRenderTarget(old); renderer.shadowMap.autoUpdate = au; group.visible = true; hid.forEach(x => x.visible = true); WU.uReflOn.value = 1; WU.tRefl.value = rt.texture;
   };
 
   // ---------------------------------------------------------------- por fotograma
   let alto = innerHeight; const medir = () => { alto = innerHeight; }; addEventListener('resize', medir);
-  const camP = new THREE.Vector3(), camV = new THREE.Vector3(), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), q5 = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), near = []; let first = true, lens = 0; const setU = (k, v) => { const u = final?.()?.uniforms?.[k]; if (u) u.value = v; };
+  const camP = new THREE.Vector3(), camV = new THREE.Vector3(), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), q5 = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), cD = new Float64Array(3), cI = new Int32Array(3); let first = true, lens = 0; const setU = (k, v) => { const u = final?.()?.uniforms?.[k]; if (u) u.value = v; };
   return {
     group,
     update(dt, w, cam = camera, opt = {}) {
@@ -109,8 +110,9 @@ export function createWeatherFx({ scene, camera, track, env, quality, cars = [],
         const car = cars[c], r = car.model.root, p = car.phys, vis = r.visible, h = p.renderHeading ?? p.heading, dc = r.position.distanceTo(cam.position); A[c].set(r.position.x, vis ? r.position.y : -999, r.position.z, vis ? Math.abs(p.v) : 0); D[c].set(Math.sin(h), Math.cos(h), p.yawRate || 0, car.isPlayer ? 1 : 0);
         const show = vis && dc < 160; q4.copy(r.quaternion); m4.compose(p3.copy(r.position).addScaledVector(UP, .045), q4, s3.set(2.35, 1, 5.9)); im.setMatrixAt(j, m4); aK.array[j++] = show ? (night ? .7 : baja ? .75 : .62) : 0;
         if (perCar > 1) {
-          near.length = 0; if (show) for (const l of lamps) { const dx = r.position.x - l.x, dz = r.position.z - l.z, d = dx * dx + dz * dz; if (d < 3600) near.push([d, dx, dz, l]); } near.sort((x, y) => x[0] - y[0]);
-          for (let q = 0; q < 3; q++) { const e = near[q]; if (!e) { aK.array[j] = 0; im.setMatrixAt(j++, m4); continue; } const d = Math.sqrt(e[0]), H = e[3].big ? 24 : 10.8, len = clamp(1.0 * d / H, 0, 2.6), ux = e[1] / (d || 1), uz = e[2] / (d || 1), al = Math.abs(ux * D[c].x + uz * D[c].y), W2 = 2 + 3.4 * (1 - al), L2 = 5.4 - 3.2 * (1 - al) + len; q5.setFromAxisAngle(UP, Math.atan2(ux, uz)); m4.compose(p3.set(r.position.x + ux * len * .55, r.position.y + .04 + q * .004, r.position.z + uz * len * .55), q5, s3.set(W2, 1, L2)); im.setMatrixAt(j, m4); aK.array[j++] = .34 * Math.max(0, 1 - d / 60); }
+          // los tres focos más próximos, sin crear una lista por auto y cuadro
+          cD.fill(1e9); if (show) for (let i = 0; i < lamps.length; i++) { const dx = r.position.x - lamps[i].x, dz = r.position.z - lamps[i].z, d = dx * dx + dz * dz; if (d >= 3600 || d >= cD[2]) continue; let q = 2; while (q && d < cD[q - 1]) { cD[q] = cD[q - 1]; cI[q] = cI[q - 1]; q--; } cD[q] = d; cI[q] = i; }
+          for (let q = 0; q < 3; q++) { if (cD[q] > 3600) { aK.array[j] = 0; im.setMatrixAt(j++, m4); continue; } const l = lamps[cI[q]], d = Math.sqrt(cD[q]), H = l.big ? 24 : 10.8, len = clamp(1.0 * d / H, 0, 2.6), ux = (r.position.x - l.x) / (d || 1), uz = (r.position.z - l.z) / (d || 1), al = Math.abs(ux * D[c].x + uz * D[c].y), W2 = 2 + 3.4 * (1 - al), L2 = 5.4 - 3.2 * (1 - al) + len; q5.setFromAxisAngle(UP, Math.atan2(ux, uz)); m4.compose(p3.set(r.position.x + ux * len * .55, r.position.y + .04 + q * .004, r.position.z + uz * len * .55), q5, s3.set(W2, 1, L2)); im.setMatrixAt(j, m4); aK.array[j++] = .34 * Math.max(0, 1 - d / 60); }
         }
       }
       if (me && pl.length) focos(me.model.root.position);
@@ -119,7 +121,7 @@ export function createWeatherFx({ scene, camera, track, env, quality, cars = [],
       reflOn = wet > .1 && !!res; if (!reflOn) WU.uReflOn.value = 0;
       // gotas: crecen con la lluvia y con el agua que levantan los coches de delante
       let ahead = 0; if (wet > .1) for (let c = 0; c < nc; c++) if (!cars[c].isPlayer && A[c].y > -900) { const dx = A[c].x - cam.position.x, dz = A[c].z - cam.position.z, d = Math.hypot(dx, dz); if (d < 45) { cam.getWorldDirection(v1); if ((dx * v1.x + dz * v1.z) / d > .85) ahead = Math.max(ahead, (1 - d / 45) * wet); } }
-      const want = clamp(rn * .9 + ahead * .6, 0, 1); if (opt.techo) lens = 0; else lens += (want - lens) * Math.min(1, dt * (want > lens ? 1.2 : .35)); setU('lens', lens < .02 ? 0 : lens); setU('visor', opt.cockpit ? 1 : 0); setU('lensT', T.value); setU('lensV', clamp(camV.length() / 80, 0, 1));
+      const want = clamp(rn * .9 + ahead * .6, 0, 1); if (opt.techo) lens = 0; else lens += (want - lens) * Math.min(1, dt * (want > lens ? 1.2 : .35)); setU('lens', lens < .02 ? 0 : lens); setU('visor', opt.cockpit ? 1 : 0); setU('mojado', clamp(wet * 1.4, 0, 1)); setU('lensT', T.value); setU('lensV', clamp(camV.length() / 80, 0, 1));
     },
     probe,
     dispose() {

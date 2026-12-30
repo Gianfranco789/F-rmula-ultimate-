@@ -1,7 +1,7 @@
 {
   "name": "apex-gp",
   "version": "2.0.0",
-  "description": "APEX GP — Leyendas de la Fórmula. Juego de carreras de monoplazas en 3D (Three.js r170), en español. Exportado desde Claude Artifacts sin cambios en el código del juego.",
+  "description": "APEX GP — Leyendas de la Fórmula. Juego de carreras de monoplazas en 3D (Three.js r188), en español. Exportado desde Claude Artifacts sin cambios en el código del juego.",
   "private": true,
   "type": "module",
   "engines": {
@@ -20,7 +20,7 @@
     "build": "node tools/empaquetar.mjs"
   },
   "dependencies": {
-    "three": "0.170.0"
+    "three": "0.188.0"
   },
   "devDependencies": {
     "esbuild": "^0.25.12",

@@ -131,6 +131,8 @@ export async function loadMenuSet({ renderer, refl }) {
   });
   floor.roughness = .3; floor.envMapIntensity = .5;
   { const base = floor.onBeforeCompile; floor.onBeforeCompile = (sh) => { base(sh); sh.uniforms.tRefl = refl.tex; sh.uniforms.uReflVP = refl.vp; sh.uniforms.uReflK = refl.k;
+    // apoyo de los objetos: la sombra horneada es muy fina y la luz del piso se la comía; se ensancha comparando el mapa con su propia versión borrosa
+    sh.fragmentShader = sh.fragmentShader.replace('bk = bk * bk * 4.0 * uBk;', 'float aoC = dot(textureLod(tLM, vLm, 4.).rgb, vec3(.333)) / max(.02, dot(textureLod(tLM, vLm, 6.2).rgb, vec3(.333))); bk = bk * bk * 4.0 * uBk * clamp(pow(aoC, 2.2), .3, 1.);');
     sh.vertexShader = sh.vertexShader.replace('varying float vWz;', 'varying float vWz; varying vec3 vWp;').replace('vWz = (', 'vWp = (modelMatrix * vec4(transformed, 1.)).xyz; vWz = (');
     // pulido desigual, reflejo plano con desenfoque creciente y Fresnel
     sh.fragmentShader = sh.fragmentShader.replace('varying float vWz;', `varying float vWz; varying vec3 vWp; uniform sampler2D tRefl; uniform mat4 uReflVP; uniform float uReflK;

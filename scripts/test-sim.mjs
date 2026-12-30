@@ -133,6 +133,28 @@ void ensurePit; void PitControl; void enterPit; void encodeLap; void velX;
 // ---------- determinismo: misma semilla, misma carrera ----------
 { const sig = async () => { const r = await makeRace(await headlessTrack(0), { laps: 2, n: 10, pit: false, seed: 9 }); while (r.time < 60) stepRace(r); return r.cars.map(c => (c.phys.progress + c.phys.frac).toFixed(6) + c.phys.lat.toFixed(6)).join(); };
   ok('Determinismo: dos carreras con la misma semilla son idénticas', await sig() === await sig()); }
+// ---------- la IA no se sale sola, no se queda trabada y no roza el muro en cada vuelta ----------
+{ const S = [];
+  for (const [id, cat, wet, sk] of [[7, 'F1', .25, .965], [8, 'F2', 0, .965], [10, 'F1', .5, .965], [5, 'F2', .75, .965]]) {
+    const t = await headlessTrack(id), k = bestCompound(wet, 'medio'), wx = { wet, rain: wet, dryLine: 0, trackT: wet ? 26 : 40, step() {} };
+    const p = solo(t, cat, { compound: k, tyreTemp: COMPOUNDS[k].opt - 16, tyreScale: 3, fuel: 15, weather: wx, damageLevel: 'off' }), ai = new AIDriver(p, sk, 7); let T = 0, sale = 0;
+    while (p.lapTimes.length < 2 && T < 400) { T += DT; ai.mistakeTimer = 1e9; p.step(DT, ai.control(DT, [p], T), T, [p]); p.events.length = 0; sale = Math.max(sale, Math.abs(p.lat) - t.halfAt[p.index]); }
+    S.push({ t: t.def.id, cat, agua: wet, sale_m: r1(sale) });
+  }
+  ok('IA sola en pista: dos vueltas sin irse a la grava donde antes se iba siempre', S.every(x => x.sale_m < .6), S);
+  const t = await headlessTrack(3), g = [];
+  for (const cat of ['F1', 'F2']) { const wx = { wet: .75, rain: .75, dryLine: 0, trackT: 26, step() {} }, k = bestCompound(.75, 'medio'), p = solo(t, cat, { compound: k, tyreTemp: COMPOUNDS[k].opt - 16, weather: wx, damageLevel: 'off' }), i = Math.round(2229 / t.ds), d = t.tan[i], q = t.pts[i];
+    p.heading = Math.atan2(d.x, d.z); p.index = p.lastIndex = i; p.lat = 15.8; p.pos.set(q.x - d.z * 15.8, q.y, q.z + d.x * 15.8); let v = 0; for (let T = DT; T < 12; T += DT) { p.step(DT, { throttle: 1, brake: 0, steer: 0, tc: true, abs: true }, T, [p]); p.events.length = 0; v = Math.max(v, p.v); } g.push(r1(v * 3.6)); }
+  ok('Parado en la grava mojada y a fondo, el coche sale (antes no se movía nunca)', g.every(v => v > 9), { km_h: g });
+  const C = [];
+  for (const [id, cat, w, seed] of [[3, 'F1', 'lluvia', 11], [0, 'F1', 'lluvia', 11], [8, 'F2', 'seco', 3]]) {
+    const t = await headlessTrack(id), r = await makeRace(t, { laps: 2, n: 22, category: cat, seed, settings: { weather: w, imprevistos: true, damage: 'reducido' }, skill: k => .935 - k / 22 * .015 }), q = new Map(), f = new Map(); let quieto = 0, fuera = 0, muro = 0;
+    r.on = (c, e) => { if (e.type === 'muro') muro++; };
+    while (r.time < 230) { stepRace(r); if (r.time > 20) for (const c of r.cars) { const p = c.phys; if (c.dnf || c.garage || p.inPit || p.finished) continue; const a = Math.abs(p.v) < 1 ? (q.get(c) || 0) + DT : 0, b = Math.abs(p.lat) > t.halfAt[p.index] + 1.5 ? (f.get(c) || 0) + DT : 0; q.set(c, a); f.set(c, b); quieto = Math.max(quieto, a); fuera = Math.max(fuera, b); } }
+    C.push({ t: t.def.id, cat, w, quieto: r1(quieto), fuera: r1(fuera), muro });
+  }
+  ok('Carrera de 22 con abandonos: nadie queda trabado ni en la grava más de 9 s, y sin fila de roces contra el muro', C.every(x => x.quieto < 9 && x.fuera < 9 && x.muro < 9), C);
+}
 // ---------- la técnica paga ----------
 { const fs = [], es = [], names = []; for (const id of process.argv.includes('--todo') ? [0, 1, 4, 7] : [1, 7]) {
   const t = await headlessTrack(id), lap = (kind) => { const p = new CarPhysics(t, TEAMS[0], { category: 'F1', compound: 'medio', tyreTemp: 100, tyreScale: 1, tyreLive: true, fuel: 6, seed: 5, damage: 'off' }); p.placeOnGrid(t.grid[0]); const d = new ModelDriver(p, kind, 7); d.sinBoost = true;   /* mide solo la técnica: sin batería */ let T = 0; while (p.lapTimes.length < 4 && T < 480) { T += DT; p.step(DT, d.control(DT, [p], T), T, [p]); p.events.length = 0; } return p.lapTimes.slice(1).reduce((a, b) => a + b, 0) / 3; };

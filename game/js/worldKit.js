@@ -5,7 +5,7 @@
 import { preloadSocios, pintarSocio } from './socios.js';
 import * as THREE from 'three';
 import { loadModel, loadTexture, getModel } from './assets.js';
-import { makeCanvas, tex, getMaxAniso } from './textures.js';
+import { makeCanvas, tex, getMaxAniso, getLight, conMuestras } from './textures.js';
 import { loadGeo } from './geoWorld.js';
 import { recortar, esferaDe } from './recorte.js';
 import { LZ, cargaLuz, conLuz } from './luzHorneada.js';
@@ -16,12 +16,12 @@ const texMap = {};
 export const DESK = typeof matchMedia === 'function' && !matchMedia('(pointer:coarse)').matches && !/iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) && !/[?&]touch\b/.test(location.search);
 // def (opcional): copia de la definición del circuito; se le añade el entorno real (def.geo) si su archivo carga
 export async function preloadWorld(quality = 'alta', def = null) {
-  const jobs = [def && cargaLuz(def.id, quality), loadGeo(def), preloadSocios(), loadModel('world_kit'), loadModel('world_trees'), loadTexture('world_arboles.webp').then(t => { texMap.arboles = t; }), loadTexture('world_gente.webp').then(t => { texMap.gente = t; })];
+  const jobs = [loadGeo(def), preloadSocios(), loadModel('world_kit'), loadModel('world_trees'), loadTexture('world_arboles.webp').then(t => { texMap.arboles = t; }), loadTexture('world_gente.webp').then(t => { texMap.gente = t; })];
   for (const n of TEX) {
     jobs.push(loadTexture(`world_${n}_c.webp`).then(t => { texMap[n + '_c'] = t; }));
     if (quality !== 'baja' && n !== 'asfalto') jobs.push(loadTexture(`world_${n}_n.webp`, { srgb: false }).then(t => { texMap[n + '_n'] = t; }));
   }
-  await Promise.all(jobs);
+  const todo = Promise.all(jobs); if (def) await cargaLuz(def.id, quality, todo); await todo;
   for (const k in texMap) { const t = texMap[k]; if (!t) continue; if (k !== 'arboles') t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = getMaxAniso(); }
 }
 export const wtex = (k) => texMap[k] || null;
@@ -44,17 +44,18 @@ export function kitMaterial(quality) {
   m.userData.ownEnv = 1;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uNight: WU.uNight, uGlow: WU.uGlow, uWet: WU.uWet });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nflat varying vec2 vKit; varying float vLit;')
-      .replace('#include <color_vertex>', `vKit = uv; vColor = color; vLit = 1.;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nflat varying vec2 vKit; varying float vLit, vPie;')
+      .replace('#include <color_vertex>', `vPie = position.y; vKit = uv; vColor = vec4(color.rgb, 1.); vLit = 1.;
         #ifdef USE_BATCHING_COLOR
         { int kj = int(getIndirectIndex(gl_DrawID)), ks = textureSize(batchingColorTexture, 0).x; vec4 kc = texelFetch(batchingColorTexture, ivec2(kj % ks, kj / ks), 0); vColor.rgb *= mix(vec3(1.), kc.rgb, step(1., uv.x)); vLit = kc.a; }
         #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec2 vKit; varying float vLit; uniform float uNight, uGlow, uWet; float kE;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec2 vKit; varying float vLit, vPie; uniform float uNight, uGlow, uWet; float kE;')
       .replace('#include <color_fragment>', `float kK = floor(vKit.y * .5 + 1e-3), kN = step(64., kK); vec3 kC = vColor.rgb;
         kE = (kK - 64. * kN) / 8. * mix(1., uNight, kN);
         // ventanas encendidas: de día son cristal oscuro
         kC = mix(kC, vec3(.018, .026, .034), kN * (1. - uNight) * step(min(kC.r, kC.b), .97));
-        diffuseColor.rgb *= kC * (1. - .25 * uWet) * vLit;`)
+        diffuseColor.rgb *= kC * (1. - .25 * uWet) * vLit;
+        diffuseColor.rgb *= 1. - vec3(.34, .37, .42) * (1. - smoothstep(.0, .3, vPie)) * step(-.01, vPie) * (1. - kN);      // mugre y salpicaduras al pie de muros y vallas`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(fract(vKit.x), fract(vKit.x) * .45, uWet);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vKit.y - 2. * floor(vKit.y * .5 + 1e-3), 0., 1.);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * kE * uGlow;'); if (quality !== 'baja') conLuz(sh, { a: .5, f: .6, fuera: 1.4 });
@@ -137,7 +138,7 @@ export class KitBatch {
   update(cam, all = false) {
     const bm = this.mesh; if (!bm) return; if (all) this.recorte.sucio(); const L = this.items, n = all ? L.length : Math.min(L.length, Math.ceil(L.length / 6));
     for (let k = 0; k < n; k++) {
-      const it = L[this.cur = (this.cur + 1) % L.length], d = Math.hypot(it.x - cam.x, it.z - cam.z), st = d > it.cull ? 2 : d > it.lod * (it.st === 0 ? 1.08 : 1) ? 1 : 0;
+      const it = L[this.cur = (this.cur + 1) % L.length], dx = it.x - cam.x, dz = it.z - cam.z, d = Math.sqrt(dx * dx + dz * dz), st = d > it.cull ? 2 : d > it.lod * (it.st === 0 ? 1.08 : 1) ? 1 : 0;
       if (st === it.st) continue; this.recorte.cambio();
       if (st === 2) bm.setVisibleAt(it.id, false); else { if (it.st === 2) bm.setVisibleAt(it.id, true); bm.setGeometryIdAt(it.id, st ? it.b : it.a); }
       it.st = st;
@@ -172,7 +173,7 @@ export class KitBatch {
     // público sentado en laderas: una tira por fila [extremo a, extremo b, hacia la pista, azar]
     this.filas.forEach(([a, b, f, q], j) => { const s = P.length / 3, l = Math.hypot(b[0] - a[0], b[2] - a[2]) / 16, v0 = Math.floor(q * 8) / 8 + .003, u0 = q * 7.3; const der = (b[0] - a[0]) * f[1] - (b[2] - a[2]) * f[0] < 0; for (const [p, h, u] of [[a, 0, 0], [b, 0, l], [b, 1.02, l], [a, 1.02, 0]]) { P.push(p[0], p[1] + h, p[2]); N.push(f[0] * .5, .85, f[1] * .5); U.push(u0 + u, v0 + (h ? .119 : 0)); C.push((j * .37) % 1); } der ? I.push(s, s + 2, s + 1, s, s + 3, s + 2) : I.push(s, s + 1, s + 2, s, s + 2, s + 3); });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('aFase', new THREE.Float32BufferAttribute(C, 1)); g.setIndex(I); g.computeBoundingSphere();
-    const hq = quality === 'alta' || quality === 'ultra';
+    const hq = conMuestras();
     const m = new THREE.MeshLambertMaterial({ map: texMap.gente, alphaTest: hq ? .35 : .45, alphaToCoverage: hq, color: '#c9c9cc', emissive: '#c4d0e4', emissiveMap: texMap.gente, emissiveIntensity: .2 });   // luz de cielo y rebote: el público a contraluz no queda negro
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = WU.uTime;
@@ -204,7 +205,9 @@ export function signAtlas(teams = []) {
     [a, b] = sq(15, 3); x.fillStyle = '#050607'; x.fillRect(a, b, 128, 128); x.fillStyle = '#1b3a1f'; for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) x.fillRect(a + 6 + i * 10, b + 6 + j * 10, 6, 6); }
   teams.slice(0, 11).forEach((t, k) => { const [a, b] = cell(16 + k); x.fillStyle = t.c1 || '#222'; x.fillRect(a, b, cw, ch); x.fillStyle = t.c2 || '#fff'; x.fillRect(a, b + ch - 12, cw, 12); const col = new THREE.Color(t.c1 || '#222'); x.fillStyle = col.r * .3 + col.g * .6 + col.b * .1 > .32 ? '#101114' : '#ffffff'; fit([t.codigo, ...new Set([t.num, ...(t.pilotos || []).map(p => p.num)])].filter(Boolean).slice(0, 3).join('  '), a + cw / 2, b + 58, 74, 450); });
   { const [a, b] = cell(28); x.fillStyle = '#04070b'; x.fillRect(a, b, cw, ch); x.font = F(17, 700); x.textAlign = 'left'; x.textBaseline = 'middle'; for (let q = 0; q < 18; q++) { const cx = a + 12 + (q / 6 | 0) * 170, cy = b + 14 + (q % 6) * 20; x.fillStyle = q % 7 === 0 ? '#b98cff' : q % 3 ? '#e9eef2' : '#59e07a'; x.fillText(`${q + 1}  1:${20 + q % 9}.${(q * 137 % 1000 + 1000 + '').slice(1)}`, cx, cy); } }
-  const t = tex(c, { wrap: false }); (t.userData ||= {}).shared = true; _sig = t; return t;
+  // en el teléfono el atlas se guarda a la mitad de ancho (11 → 6 MB): los carteles se ven casi siempre de costado, así que lo que se nota es el alto de la letra
+  let fin = c; if (getLight()) { const [d, y] = makeCanvas(W / 2, H); y.imageSmoothingQuality = 'high'; y.drawImage(c, 0, 0, W / 2, H); c.width = c.height = 1; fin = d; }
+  const t = tex(fin, { wrap: false }); (t.userData ||= {}).shared = true; _sig = t; return t;
 }
 export const SIGN = { marca: (k) => sr(((k % 12) + 12) % 12), gp: sr(12), fu: sr(13), dist: (j) => sr(14, j), lim: sr(15, 0), box: sr(15, 1), sal: sr(15, 2), panel: sr(15, 3), equipo: (k) => sr(16 + k), tiempos: sr(28) };
 function sr(k, j) { const e = .0012, u0 = (k % 4) / 4 + (j === undefined ? 0 : j / 16), v1 = 1 - (k >> 2) / 8; return [u0 + e, v1 - .125 + e * 2, u0 + (j === undefined ? .25 : .0625) - e, v1 - e * 2]; }

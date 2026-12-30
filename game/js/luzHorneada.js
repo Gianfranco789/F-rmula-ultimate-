@@ -2,20 +2,26 @@
 // suelo (tribunas, muros, puentes y árboles lo tapan) y cuánta luz de los focos le llega. Los materiales del mundo y de los coches lo leen
 // por su posición: una muestra de textura, sin luces nuevas. Sin mapa (Baja, menús, garaje) vale 1 y no cambia nada.
 import * as THREE from 'three';
-import { loadTexture } from './assets.js';
 import { LUZ_MAPAS } from './luzMapas.js';
 
 const blanco = new THREE.DataTexture(new Uint8Array([255, Math.round(255 * Math.sqrt(1 / 2.2))]), 1, 1, THREE.RGFormat); blanco.needsUpdate = true;
 // uDirecta: cuánto manda el canal de luz directa (focos de noche, sombra de nubes de día) · uFoco: 0 sol … 1 pista iluminada con focos (env.js)
 export const LZ = { tLuz: { value: blanco }, uLuz: { value: new THREE.Vector4(0, 0, 0, 0) }, uFoco: { value: 0 }, uDirecta: { value: 0 } };
-const cache = new Map();
-export async function cargaLuz(id, quality) {
-  const q = LUZ_MAPAS[id]; if (!q || quality === 'baja' || cache.has(id)) return; const t = await loadTexture(`luz/${id}.webp`, { srgb: false }), im = t?.image; if (!im) return;
+const cache = new Map();      // sólo guarda el circuito en uso
+// la imagen se suelta en cuanto se copian sus dos canales (abierta ocupa unos 10 MB, y son trece circuitos)
+const imagen = (id) => new Promise(r => { const im = new Image(); im.onload = () => r(im); im.onerror = () => { console.warn('[luz]', id); r(null); }; im.src = new URL(`../assets/luz/${id}.webp`, import.meta.url).href; });
+let pedido = 0;
+const vacia = () => { for (const v of cache.values()) v.tex.dispose(); cache.clear(); };
+// Es un adorno: si el archivo falta o la red se cuelga, la carrera arranca igual sin él. `listo` se cumple cuando ya está el resto del
+// circuito; desde ahí se lo espera un momento más y, si llega tarde, se descarta (no puede pisar el mapa del circuito que se está corriendo).
+const GRACIA = 2500;
+export async function cargaLuz(id, quality, listo = null) {
+  const turno = ++pedido, q = LUZ_MAPAS[id]; if (!q || quality === 'baja') { vacia(); return; } if (cache.has(id)) return; for (const k of cache.keys()) if (k !== id) { vacia(); break; }
+  const im = await Promise.race([imagen(id), Promise.resolve(listo).then(() => new Promise(r => setTimeout(r, GRACIA)))]); if (!im || turno !== pedido) return;
   const [x0, z0, sx, sz, w, h, focos] = q, cv = document.createElement('canvas'); cv.width = w; cv.height = h * (focos ? 2 : 1); const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(im, 0, 0);
   const D = c.getImageData(0, 0, w, cv.height).data, n = w * h, U = new Uint8Array(n * 2), uno = Math.round(255 * Math.sqrt(1 / 2.2)); for (let i = 0; i < n; i++) { U[i * 2] = D[i * 4]; U[i * 2 + 1] = focos ? D[(n + i) * 4] : uno; }
   if (!focos && NUBES[id]) nubes(U, w, h, x0, z0, sx, sz, NUBES[id]);
   cv.width = cv.height = 0; const tex = new THREE.DataTexture(U, w, h, THREE.RGFormat); tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true; tex.userData.shared = true;
-  for (const [k, v] of cache) { v.tex.dispose(); cache.delete(k); }      // sólo queda en memoria el circuito en uso
   cache.set(id, { tex, v: new THREE.Vector4(x0, z0, 1 / sx, 1 / sz), focos: !!focos });
 }
 // de día el canal de los focos queda libre: ahí van las sombras de las nubes sobre el paisaje (cantidad de cielo cubierto por circuito, como VENUE en env.js)

@@ -43,7 +43,7 @@ export function createShell(A) {
   let downAt = 0, screenAt = 0, calm = 0;
   addEventListener('pointerdown', () => { downAt = performance.now(); }, true);
   addEventListener('click', e => { if (e.detail && (downAt < screenAt || performance.now() < calm)) { e.stopPropagation(); e.preventDefault(); } }, true);
-  function screenChanged(id, prev) { if (id === prev) return; screenAt = performance.now(); if (prev === 'title' || id === 'results') calm = screenAt + 450; }
+  function screenChanged(id, prev) { if (id === prev) return; pad.fresco = true; screenAt = performance.now(); if (prev === 'title' || id === 'results') calm = screenAt + 450; }
 
   // ---------------- núcleo de modos ----------------
   const info = { story: '', champ: '', quali: '', quick: '', online: 'Crea una sala y corre con tus amigos', garage: '', settings: 'Imagen, sonido, conducción y controles' };
@@ -114,7 +114,8 @@ export function createShell(A) {
   settingsTab('juego');
 
   // ---------------- navegación por foco ----------------
-  const root = () => layer?.el || document.getElementById(A.state.screen);
+  const charla = () => $('#dialogo.on');   // escena de la historia: va por encima de la pantalla
+  const root = () => layer?.el || charla() || document.getElementById(A.state.screen);
   const usable = (el) => el.offsetParent !== null && !el.disabled && getComputedStyle(el).visibility !== 'hidden';
   function focusables() {
     const r = root(); if (!r) return [];
@@ -141,10 +142,10 @@ export function createShell(A) {
     if (best || (far && dy)) { focusEl(best || far); A.audio.uiSfx?.('move'); }      // vuelta completa al llegar al final
   }
   function back() {
-    if (layer) { closeLayer(); return; } const s = A.state.screen; if (s === 'title' || s === 'menu') return; if (s === 'pause') { A.togglePause(); return; }
+    if (layer) { closeLayer(); return; } if (charla()) { $('.dg-skip', charla())?.click(); return; } const s = A.state.screen; if (s === 'title' || s === 'menu') return; if (s === 'pause') { A.togglePause(); return; }
     if (s === 'results') return; const b = $(`#${s} .back`); if (b) b.click();
   }
-  function accept() { const el = document.activeElement; if (!el || el === body || !root()?.contains(el)) { focusFirst(); return; } if (el.matches('input[type=text], input:not([type]), input[data-f]:not([type=number]):not([type=range])') && dev === 'pad') { osk(el); return; } el.click(); }
+  function accept() { const el = document.activeElement, d = !layer && charla(); if (d && !$('[data-o]', d)) { d.click(); return; } if (d && !el?.matches('[data-o]')) { focusEl($('[data-o]', d)); return; } if (!el || el === body || !root()?.contains(el)) { focusFirst(); return; } if (el.matches('input[type=text], input:not([type]), input[data-f]:not([type=number]):not([type=range])') && dev === 'pad') { osk(el); return; } el.click(); }
   const inMenu = () => A.state.mode === 'menu' || A.state.paused || A.state.screen === 'results';
   const dirs = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
   function key(e) {
@@ -158,7 +159,7 @@ export function createShell(A) {
     if (e.code === 'Enter' || e.code === 'Space') { body.classList.add('kbnav'); const el = document.activeElement; if (!el || el === body || !root()?.contains(el)) { e.preventDefault(); if (A.state.screen === 'menu') $(`#mainNav [data-ctx=${hub}]`)?.click(); else focusFirst(); return true; } if (el.tagName !== 'BUTTON' && el.tagName !== 'SUMMARY' && el.tagName !== 'INPUT') { e.preventDefault(); el.click(); return true; } }
     return false;
   }
-  function shoulder(d) { const s = A.state.screen; if (s === 'garage') { A.setTeamBy(d); return; } const bar = s === 'settings' ? $$('#setTabs button') : s === 'modes' ? $$('#modeTabs button') : []; if (!bar.length || $('#modeTabs')?.hidden && s === 'modes') return; const i = bar.findIndex(b => b.classList.contains('on')); bar[(i + d + bar.length) % bar.length].click(); }
+  function shoulder(d) { if (charla()) return; const s = A.state.screen; if (s === 'garage') { A.setTeamBy(d); return; } const bar = s === 'settings' ? $$('#setTabs button') : s === 'modes' ? $$('#modeTabs button') : []; if (!bar.length || $('#modeTabs')?.hidden && s === 'modes') return; const i = bar.findIndex(b => b.classList.contains('on')); bar[(i + d + bar.length) % bar.length].click(); }
   const pad = { t: 0, n: 0, prev: {} };
   function pollPad(dt) {
     for (const p of navigator.getGamepads?.() || []) {
@@ -166,8 +167,8 @@ export function createShell(A) {
       if (any || dx || dy) setDev('pad'); pad.t -= dt;
       if (A.state.screen === 'title') { if (any && !pad.any) leaveTitle(); } else {
         if ((dx || dy) && pad.t <= 0) { move(dx, dx ? 0 : dy); pad.t = pad.n++ ? .11 : .36; } if (!dx && !dy) { pad.t = 0; pad.n = 0; }
-        const now = { a: bt(0), b: bt(1), lb: bt(4), rb: bt(5), st: bt(9) }, v = pad.prev, hit = (k) => now[k] && !v[k];
-        if (hit('a')) { body.classList.add('kbnav'); A.state.screen === 'menu' && !layer ? $(`#mainNav [data-ctx=${hub}]`)?.click() : accept(); } if (hit('b')) back(); if (hit('lb')) shoulder(-1); if (hit('rb')) shoulder(1); if (hit('st') && A.state.screen === 'pause') A.togglePause(); pad.prev = now; }
+        const now = { a: bt(0), b: bt(1), lb: bt(4), rb: bt(5), st: bt(9) }, v = pad.fresco ? now : pad.prev, hit = (k) => now[k] && !v[k];
+        if (hit('a')) { body.classList.add('kbnav'); A.state.screen === 'menu' && !layer ? $(`#mainNav [data-ctx=${hub}]`)?.click() : accept(); } if (hit('b')) back(); if (hit('lb')) shoulder(-1); if (hit('rb')) shoulder(1); if (hit('st') && A.state.screen === 'pause') A.togglePause(); pad.prev = now; pad.fresco = false; }
       pad.any = any; break;
     }
   }

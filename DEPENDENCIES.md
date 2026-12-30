@@ -4,11 +4,11 @@
 
 | Dependencia | Versión | Cómo se incluye | Licencia | Comprobación |
 |---|---|---|---|---|
-| **three.js** (núcleo) | **0.170.0** (r170) | Copia local: `game/vendor/three.module.js`, idéntica a `three@0.170.0/build/three.module.min.js` de npm | MIT | `npm run check:vendor` → 19/19 idénticos |
-| three.js addons (18 archivos) | 0.170.0 | Copia local: `game/vendor/addons/**`, idénticos a `three@0.170.0/examples/jsm/**` | MIT | ídem |
+| **three.js** (núcleo) | **0.188.0** (r188) | Copia local: `game/vendor/three.module.js` y `three.core.js`, idénticos a `three@0.188.0/build/` de npm | MIT | `npm run check:vendor` → 23/23 idénticos |
+| three.js addons (21 archivos) | 0.188.0 | Copia local: `game/vendor/addons/**`, idénticos a `three@0.188.0/examples/jsm/**` | MIT | ídem |
 | Titillium Web (fuente) | Google Fonts css2: pesos 400, 600, 700, 900 y 700 itálica | Enlace a `fonts.googleapis.com` / `fonts.gstatic.com` (requiere internet). Copia opcional en `optional/offline-fonts/` | SIL OFL 1.1 | `npm run verify` informa si se cargó |
 
-Addons que el juego **importa**: `utils/BufferGeometryUtils.js`, `geometries/RoundedBoxGeometry.js`, `postprocessing/Pass.js`.
+Addons que el juego **importa**: `utils/BufferGeometryUtils.js`, `geometries/RoundedBoxGeometry.js`, `postprocessing/Pass.js`, `loaders/GLTFLoader.js`, `libs/meshopt_decoder.module.js`. `utils/SkeletonUtils.js` lo carga `GLTFLoader.js`.
 
 Addons **incluidos pero no importados**, conservados del proyecto publicado:
 - `environments/RoomEnvironment.js`
@@ -40,7 +40,7 @@ APIs del navegador que usa el juego:
 |---|---|---|
 | Node.js | ≥ 18 (probado 22.23.5) | `server.mjs`, scripts |
 | npm | probado 10.9.9 | instalar |
-| `three` (npm) | 0.170.0 exacta | Solo como referencia para `check:vendor` y para una futura migración a bundler |
+| `three` (npm) | 0.188.0 exacta | Solo como referencia para `check:vendor` y para una futura migración a bundler |
 | `playwright` (npm) | 1.63.0 exacta | `scripts/verify.mjs` y `tools/legacy/*` |
 | Chromium de Playwright | el que instala `npx playwright install chromium` para la 1.63.0 (build 1243) | navegador sin interfaz para las pruebas |
 

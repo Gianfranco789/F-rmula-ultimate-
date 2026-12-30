@@ -1,11 +1,12 @@
 // FORMULA ULTIMATE — Probabilidad de lluvia por circuito, según los Grandes Premios de F1 disputados allí.
-// [carreras con lluvia o pista mojada, carreras disputadas] hasta 2025. Mojadas: recuento carrera por carrera de
+// [carreras con lluvia o pista mojada, carreras disputadas] hasta 2026. Mojadas: recuento carrera por carrera de
 // tudosobreformula1.com.br («Victories in the rain or on a wet track»); disputadas: base Ergast/Jolpica (api.jolpi.ca).
 // Se cuenta desde 1990, cuando los trazados ya eran parecidos a los de hoy; Zandvoort solo volvió en 2021, así que lleva toda
 // su historia (desde 1952). Límite: ese recuento deja fuera lloviznas sin efecto y Spa 2021 (sin vueltas de carrera).
+// 2026 (Jolpica y los artículos de cada carrera en Wikipedia): pista mojada en Montreal y Zandvoort; en Baréin e Imola no hubo carrera.
 export const LLUVIA = {
-  interlagos: [10, 35], spa: [9, 34], silverstone: [8, 37], suzuka: [6, 32], montecarlo: [6, 35], zandvoort: [6, 35],
-  marinabay: [2, 16], montreal: [4, 33], albertpark: [2, 28], monza: [2, 36], sakhir: [0, 22], yasmarina: [0, 17], imola: [3, 22]
+  interlagos: [10, 36], spa: [9, 35], silverstone: [8, 38], suzuka: [6, 33], montecarlo: [6, 36], zandvoort: [7, 36],
+  marinabay: [2, 17], montreal: [5, 34], albertpark: [2, 29], monza: [2, 37], sakhir: [0, 22], yasmarina: [0, 18], imola: [3, 22]
 };
 export const probLluvia = (id) => { const x = LLUVIA[id]; return x ? x[0] / x[1] : .15; };
 export const nivelLluvia = (id) => { const p = probLluvia(id); return p === 0 ? 'Nunca llovió' : p < .1 ? 'Llueve muy poco' : p < .2 ? 'Llueve a veces' : 'Llueve seguido'; };

@@ -234,9 +234,25 @@ export const preloadLogos = () => LOGOS_P || (LOGOS_P = Promise.all([...Object.k
 }))));
 
 const LIV = new Map();
+// Los dos autos de una escudería comparten la librea; lo único que cambia es el dorsal, y cada uno guarda sólo esos recortes en una lámina de 128 × 128.
+const NREC = 7, LAM = 128;
+function recortes(cv, S, marcas) {
+  const [c, x] = T.makeCanvas(LAM, LAM), R = [], O = []; let X = 0, Y = 0, alto = 0; const k = Math.min(1, 1024 / S);
+  for (const [cx, cy, a, b] of marcas.slice(0, NREC)) {
+    const x0 = Math.max(0, Math.floor(cx - a)), y0 = Math.max(0, Math.floor(cy - b)), w = Math.min(S, Math.ceil(cx + a)) - x0, h = Math.min(S, Math.ceil(cy + b)) - y0, W = Math.ceil(w * k), H = Math.ceil(h * k);
+    if (X + W > LAM) { X = 0; Y += alto; alto = 0; } if (Y + H > LAM) break; x.drawImage(cv, x0, y0, w, h, X, Y, W, H);
+    R.push(new THREE.Vector4(x0 / S, y0 / S, (x0 + w) / S, (y0 + h) / S)); O.push(new THREE.Vector4(X / LAM, Y / LAM, W / LAM / (w / S), H / LAM / (h / S))); X += W; alto = Math.max(alto, H);
+  }
+  while (R.length < NREC) { R.push(new THREE.Vector4(2, 2, 2, 2)); O.push(new THREE.Vector4()); }
+  const t = T.tex(c, { wrap: false }); t.flipY = false; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; T.soltar(t); return { tNum: { value: share(t) }, uNumR: { value: R }, uNumO: { value: O }, uNumS: { value: S } };
+}
+const GLSL_NUM = `vec4 fuMap = texture2D(map, vMapUv);
+{ vec2 fuG = fwidth(vMapUv); if (max(fuG.x, fuG.y) * uNumS < 6.) for (int i = 0; i < ${NREC}; i++) { vec4 r = uNumR[i]; if (vMapUv.x > r.x && vMapUv.y > r.y && vMapUv.x < r.z && vMapUv.y < r.w) { fuMap = textureLod(tNum, uNumO[i].xy + (vMapUv - r.xy) * uNumO[i].zw, 0.); break; } } }
+diffuseColor *= fuMap;`;
 export function liveryV2(kit, team, S, { st, livery = null, numFont, player = false }) {
-  const key = [kit.cat, team.id, team.num, S, player ? 1 : 0].join('|');
-  if (!livery && LIV.has(key)) return LIV.get(key);
+  const par = !livery && !player, key = [kit.cat, team.id, par ? 'par' : team.num, S, player ? 1 : 0].join('|'), kn = key + '|' + team.num;
+  if (!livery && LIV.has(key) && (!par || LIV.has(kn))) { const t = LIV.get(key); return par ? { tex: t, num: LIV.get(kn) } : { tex: t }; }
+  const marcas = [];
   const [cv, ctx] = T.makeCanvas(S, S), { A, B, C } = st, H = kit.height, px = ZL / S;
   st.kc = CARBON;
   const off = st.off, pal = off && { A, B, C, K: CARBON }, oc = k => off ? pal[off[k]] : null;   // colores por pieza del diseño de escudería
@@ -270,6 +286,7 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
   // texto en metros: alto de mayúsculas h, ancho máximo w
   const text = (r, str, u, v, h, w, { rot = 0, color = PAPER_CSS, font = SPF, weight = 800, italic = true, icon = false, track = .02, outline = null } = {}) => {
     if (!str || str === 'NINGUNO') return;
+    if (par && str === num) { const g = Math.abs(rot) > .1, a = (w / 2 + .012) * r.kx, b = (h * .75 + .012) * r.ky; marcas.push([r.ox + u * r.kx, r.oy + v * r.ky, g ? (h * .75 + .012) * r.kx : a, g ? (w / 2 + .012) * r.ky : b]); }
     within(r, null, () => {
       ctx.translate(u, v); ctx.rotate(rot);
       const F = 100; ctx.font = `${italic ? 'italic ' : ''}${weight} ${F}px ${font}`; try { ctx.letterSpacing = F * track + 'px'; } catch { /* sin espaciado */ }
@@ -384,14 +401,15 @@ export function liveryV2(kit, team, S, { st, livery = null, numFont, player = fa
     text(r, sp[2], s * 2.48, -.232, .05, .30, { color: inkFor(bg), weight: 900 }); text(r, sp[7], s * 2.40, -.165, .022, .16, { color: inkFor(bg) }); text(r, sp[3], s * 2.60, -.165, .022, .16, { color: inkFor(bg) });
   }
   fill(.625, .8, .125, .12, css(CARBON)); fill(.75, .8, .25, .12, css(CARBON));
-  helmetArt(ctx, S, st, num, nf, inkFor);
+  helmetArt(ctx, S, st, num, nf, inkFor); if (par) for (const u of [0, .5]) marcas.push([u * S, (.92 + .08 * .46) * S, .046 * S, .08 * .17 * S]);
   // ---- muestras: 0 carbono 1 negro 2 halo/espejos 3 principal 4 terciario 5 T-cam 6 metal 7 luz
   const halo = oc('halo') || (lum(B) < .06 || lum(B) > .72 ? CARBON : B);
   [CARBON, [10, 10, 12], halo, A, C, player ? [226, 14, 32] : [20, 21, 24], [120, 126, 134], [120, 8, 8]].forEach((c, i) => fill(.5 + i / 16, .92, 1 / 16 + .001, .08, css(c)));
 
+  let lam = null; if (par) { lam = recortes(cv, S, marcas); LIV.set(kn, lam); if (LIV.has(key)) { cv.width = cv.height = 1; return { tex: LIV.get(key), num: lam }; } }
   const tex = T.tex(cv, { wrap: false }); tex.flipY = false; tex.anisotropy = S >= 2048 ? T.getMaxAniso() : player ? 8 : 4; T.soltar(tex);
   if (!livery) { share(tex); LIV.set(key, tex); }
-  return tex;
+  return { tex, num: lam };
 }
 // juntas entre paneles: capó, tapas laterales, morro desmontable, cubierta de toma, registro del pontón
 function panelLines(ctx, R, within, cat, S, dark, light) {
@@ -475,9 +493,10 @@ const FLAPS = `
  #endif
  fuFlap(color.gb, k, fuPos, objectNormal); }
 #endif`;
-function dress(m, { dirt = null, flop = 0, travel = false, ground = .30, key, wipe = null, cat = 'F1', id = '', garaje = false }) {
+function dress(m, { dirt = null, flop = 0, travel = false, ground = .30, key, wipe = null, lam = null, cat = 'F1', id = '', garaje = false }) {
   const forma = cat === 'F1', uF = formaDe(cat, id), uA = garaje ? AERO_GARAJE : AERO_PISTA;
   m.onBeforeCompile = s => {
+    if (lam) { Object.assign(s.uniforms, lam); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', GLSL_NUM).replace('#include <common>', `#include <common>\nuniform sampler2D tNum; uniform vec4 uNumR[${NREC}], uNumO[${NREC}]; uniform float uNumS;`); }
     if (dirt) s.uniforms.uDirt = dirt; if (wipe) Object.assign(s.uniforms, wipe); s.uniforms.uAero = uA; if (forma) s.uniforms.uForma = uF;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;' + glslAero(forma)).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>' + GLSL_NORMAL(forma) + FLAPS).replace('#include <begin_vertex>', `#include <begin_vertex>
 vObj = position; transformed = fuPos;
@@ -485,7 +504,7 @@ ${travel ? `#if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR_ALPHA)
  { vec2 q = position.z > 0. ? vec2(mod(instanceColor.x, 256.), floor(instanceColor.x / 256.)) : vec2(mod(instanceColor.y, 256.), floor(instanceColor.y / 256.));
    transformed.y += ((position.x > 0. ? q.x : q.y) - 128.) * .0005 * (1. - color.a); }
 #endif` : ''}`);
-    s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#if defined(USE_COLOR_ALPHA)\n vColor = vec4(vec3(color.r), 1.);\n#elif defined(USE_COLOR)\n vColor = vec3(color.r);\n#elif defined(USE_INSTANCING_COLOR)\n vColor = vec3(1.);\n#endif');
+    s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#if defined(USE_COLOR_ALPHA)\n vColor = vec4(vec3(color.r), 1.);\n#elif defined(USE_COLOR)\n vColor = vec4(vec3(color.r), 1.);\n#elif defined(USE_INSTANCING_COLOR)\n vColor = vec4(1.);\n#endif');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vObj;\n${dirt ? 'uniform float uDirt;\nfloat fuD = 0.;\n' + NOISE : ''}`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>' + HORIZON.replace('FU_SUELO', ground.toFixed(2)));
     conLuz(s, { a: .9, f: .85 });
@@ -509,7 +528,7 @@ if (uDirt > .004) {   // bajos de los flancos, tras las ruedas delanteras y bord
  material.clearcoat *= 1. - fuD * .85;
 #endif`);
   };
-  const pid = `fu-aero-${forma ? 1 : 0}-luz-${key}-${flop}-${ground}-${travel ? 1 : 0}-${dirt ? 1 : 0}-${wipe ? 1 : 0}`; m.customProgramCacheKey = () => pid; return m;
+  const pid = `fu-aero-${forma ? 1 : 0}-luz-${key}-${flop}-${ground}-${travel ? 1 : 0}-${dirt ? 1 : 0}-${wipe ? 1 : 0}-${lam ? 1 : 0}`; m.customProgramCacheKey = () => pid; return m;
 }
 
 // Acabados: cada uno reparte la luz de otra manera (base, laca y escama), no sólo «brilla más o menos»
@@ -526,15 +545,15 @@ export function paintV2(kit, team, st, { livery = null, player = false, hero = f
   const key = [kit.cat, team.id, team.num, player ? 1 : 0, hero ? 1 : 0, T.getQuality()].join('|');
   if (!livery && PAINT.has(key)) { const q = PAINT.get(key); q.dirt.value = 0; return q; }
   const Q = T.getQuality(), S = hero ? 2048 : player ? (Q === 'baja' ? 1024 : Q === 'ultra' ? 2048 : 1024) : Q === 'ultra' || Q === 'alta' ? 1024 : 512;
-  const tex = liveryV2(kit, team, S, { st, livery, numFont, player }), name = livery?.finish || '', f = finishOf(st, name), dirt = { value: 0 }, wipe = hero ? { uWipe: { value: 1 }, uPrev: { value: tex }, uPrevM: { value: new THREE.Vector3(f.roughness, f.metalness, f.cc) } } : null;
-  const lo = dress(new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: f.lo, metalness: f.lom, envMapIntensity: f.env }), { dirt, flop: f.flop, key: 'lo', cat: kit.cat, id: team.id, garaje: hero });
+  const { tex, num: lam } = liveryV2(kit, team, S, { st, livery, numFont, player }), name = livery?.finish || '', f = finishOf(st, name), dirt = { value: 0 }, wipe = hero ? { uWipe: { value: 1 }, uPrev: { value: tex }, uPrevM: { value: new THREE.Vector3(f.roughness, f.metalness, f.cc) } } : null;
+  const lo = dress(new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: f.lo, metalness: f.lom, envMapIntensity: f.env }), { dirt, flop: f.flop, key: 'lo', lam, cat: kit.cat, id: team.id, garaje: hero });
   let hi = lo;
   if (Q !== 'baja' || hero) {
     hi = new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, roughness: f.roughness, metalness: f.metalness, clearcoat: f.cc, clearcoatRoughness: f.ccr, envMapIntensity: f.env });
     if (f.flake) { hi.normalMap = flakeNormal(); hi.normalScale = new THREE.Vector2(f.flake, f.flake); }
     if (f.sheen) { hi.sheen = f.sheen; hi.sheenRoughness = .42; hi.sheenColor = new THREE.Color(.55, .56, .60); }
     if (f.cc && (hero || player)) { hi.clearcoatNormalMap = seamNormal(kit.cat); hi.clearcoatNormalScale = new THREE.Vector2(.55, .55); }
-    dress(hi, { dirt, flop: f.flop, key: 'hi', wipe, cat: kit.cat, id: team.id, garaje: hero });
+    dress(hi, { dirt, flop: f.flop, key: 'hi', wipe, lam, cat: kit.cat, id: team.id, garaje: hero });
   }
   const r = { hi, lo, st, dirt, wipe };
   if (!livery) { share(hi); share(lo); PAINT.set(key, r); }
@@ -656,7 +675,7 @@ function spinMat() {
   if (SPIN_MAT) return SPIN_MAT;
   const m = new THREE.MeshStandardMaterial({ color: '#fff', roughness: .38, metalness: .75, transparent: true, depthWrite: false, side: THREE.DoubleSide }); m.defines = { ...m.defines, USE_UV: '' };
   m.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp;').replace('#include <color_vertex>', 'vSp = vec3(uv, floor(instanceColor.x * .5) / 8.);\n#ifdef USE_INSTANCING_COLOR\n vColor = vec3(1.);\n#endif');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp;').replace('#include <color_vertex>', 'vSp = vec3(uv, floor(instanceColor.x * .5) / 8.);\n#ifdef USE_INSTANCING_COLOR\n vColor = vec4(1.);\n#endif');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSp;').replace('#include <map_fragment>', `float rr = vSp.x; vec3 c0 = mix(vec3(.030, .032, .036), vec3(.30, .31, .325), vSp.y);
 diffuseColor.rgb = c0 * (.75 + .35 * sin(rr * 34.) * .3 + .5 * smoothstep(.75, 1., rr)); diffuseColor.a = smoothstep(.12, .85, vSp.z) * mix(.96, .78, smoothstep(.35, .95, rr));`);
   };
@@ -678,9 +697,9 @@ ${SQUASH}`).replace('#include <color_vertex>', `vTyre = vec3(0.); vBlur = 0.;
 #if defined(USE_COLOR_ALPHA)
  vColor = vec4(color.rgb, 1.);
 #elif defined(USE_COLOR)
- vColor = color.rgb;
+ vColor = vec4(color.rgb, 1.);
 #elif defined(USE_INSTANCING_COLOR)
- vColor = vec3(1.);
+ vColor = vec4(1.);
 #endif`);
     conLuz(s, { a: .9, f: .85 });
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>

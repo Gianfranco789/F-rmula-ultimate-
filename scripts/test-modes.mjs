@@ -263,5 +263,35 @@ ok('Historia: la reserva realiza tests con datos y recibe informes', reserve.sav
   ok('Migración v2 → v3: partida con la parrilla ficticia anterior detectada y conservada jugable', mo.legacyGrid === true && isLegacyGrid(mo) && !!mo.world.teams.aurora && !isLegacyGrid(s0) && !s0.legacyGrid);
 }
 
+// ================= 6. Carrera sin callejones y guardado que aguanta =================
+{
+  const nueva = (seed) => C.newCareer({ nombre: 'Lía', apellido: 'Prueba', nat: 'Argentina', num: 27, calendar: 'reducido', seed }, { f1Teams: TEAMS, nTracks: N_ACTUALES });
+  const a = nueva(5), primeras = a.offers.map(o => o.teamId); for (const id of a.offers.map(o => o.id)) C.rejectOffer(a, id);
+  const otras = a.offers.filter(o => o.status === 'abierta'); ok('Debut: rechazar las tres ofertas trae otras tres de otros equipos', otras.length === 3 && otras.every(o => !primeras.includes(o.teamId)) && C.signOffer(a, otras[0].id).ok, otras.map(o => o.teamId));
+  // sin asiento: al cerrar el año llega una oferta siempre que quede alguna vacante en F2 (si no quedó ninguna, al año siguiente)
+  const e = nueva(6); C.signOffer(e, e.offers[0].id); const correrAño = () => { C.beginCompetition(e); for (let g = 0; e.phase === 'temporada' && g < 60; g++) C.simulatePlayerRound(e); };
+  const p = W.player(e.world); let vacios = 0, max = 0, injustos = 0;
+  for (let y = 0; y < 6; y++) { if (p.contract) W.release(e.world, p, 'fin de contrato'); correrAño(); const hay = e.offers.some(o => o.status === 'abierta'); if (!hay && W.teamsOf(e.world, 'F2').some(t => W.vacancies(e.world, t, e.world.year + 1).titular > 0)) injustos++; vacios = hay ? 0 : vacios + 1; max = Math.max(max, vacios); C.closeMarket(e); }
+  ok('Agente libre: con vacantes en F2 siempre hay oferta, y nunca pasan más de dos años sin ninguna', !injustos && max <= 2 && e.world.year === 2032, { injustos, max, año: e.world.year });
+  // sustitución sin responder: no se puede aceptar tarde
+  const b = nueva(9); C.signOffer(b, b.offers[0].id); C.beginCompetition(b); const q = W.player(b.world), t = q.contract.teamId; q.contract.role = 'reserva';
+  const m = { id: 'mx', year: b.world.year - 1, action: { type: 'replacement', status: 'pendiente', teamId: t, until: 5, forId: Object.values(b.world.drivers).find(x => x.contract?.teamId === t && !x.isPlayer).id } }; b.inbox.push(m); C.answerReplacement(b, 'mx', true);
+  ok('Sustitución de otro año: vence y no da un asiento', m.action.status === 'vencida' && !q.tempSeat, m.action.status);
+  // un resultado entregado dos veces no se cuela en la sesión siguiente
+  const c = nueva(11); C.signOffer(c, c.offers[0].id); C.beginCompetition(c); const s = c.seasons.F2; let ultima = null;
+  while (s.round === 0) { const ev = C.currentEvent(s), ses = C.nextSession(ev); if (ses.type === 'practice') { C.skipSession(c, ses.key); continue; }
+    const ents = eventEntries(s, ev), res = simulateSession(ses, ents, C.ratingFn(c), () => W.rnd(c.world), ses.type === 'race' ? sessionGrid(s, ev, ses, ents.map(x => x.driverId)) : null); ultima = [ses.key, res, { type: ses.type, pos: 5, expPos: 5 }]; C.recordPlayerSession(c, ...ultima); }
+  const pts = JSON.stringify(s.points), otra = C.recordPlayerSession(c, ...ultima); ok('El resultado de una carrera entregado dos veces se registra una sola vez', !otra && JSON.stringify(s.points) === pts && !C.currentEvent(s).sessions.some(x => x.done), { otra });
+
+  const mem = {}, alm = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } }; const K = 'fu.save.career';
+  setStorage(alm); saveSlot('career', c); loadSlot('career'); const buena = mem[K];
+  const malos = ['', '{', 'null', '{}', '[]', 'hola', buena.slice(0, 4000), JSON.stringify({ schema: SCHEMA, data: { kind: 'career', world: {} } })];
+  ok('Partida dañada: vuelve el respaldo y la dañada se aparta', malos.slice(1).every(x => { mem[K] = x; const d = loadSlot('career'); return d?.world.playerId === c.world.playerId && mem[K] !== x; }) && !!mem[K + '.rota']);
+  ok('Partida dañada sin respaldo: se empieza de cero, sin error', malos.every(x => { setStorage(alm); delete mem[K + '.bak']; mem[K] = x; return loadSlot('career') === null; }));
+  const lleno = { ...alm, setItem: () => { throw new Error('QuotaExceededError'); } }; mem[K] = buena; setStorage(lleno); const d = loadSlot('career'); d.marca = 7;
+  ok('Sin espacio: avisa que no guardó y no se pierde lo jugado', saveSlot('career', d) === false && loadSlot('career').marca === 7);
+  setStorage(null); ok('Sin almacenamiento: se juega en memoria', saveSlot('career', d) === false && loadSlot('career').marca === 7);
+}
+
 console.log(`\n${pass}/${pass + fail} pruebas correctas`);
 process.exit(fail ? 1 : 0);

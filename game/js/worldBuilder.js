@@ -109,7 +109,7 @@ export function buildWorld(c) {
   const sweep = (KG, prof, i, j, latF, mat, yOff = 0, kk = 1) => { // tramo i→j
     for (let q = 0; q < prof.length - 1; q++) {
       const A = prof[q], B = prof[q + 1]; if (prof === PROF.armco && q % 7 === 6) continue;
-      const ids = [[i, A], [j, A], [j, B], [i, B]].map(([ii, p]) => { const w = latF(ii), s = Math.sign(w), [x, y, z] = P(wrap(ii), w + s * p[0], 0), f = F(wrap(ii), s), nl = Math.hypot(p[2], p[3]), sh = p[1] < .15 ? .72 : 1; return KG.v(x, y + p[1] + yOff, z, f[0] * p[2] / nl, p[3] / nl, f[1] * p[2] / nl, mat, sh * kk * dark[wrap(ii)]); });
+      const ids = [[i, A], [j, A], [j, B], [i, B]].map(([ii, p]) => { const w = latF(ii), s = Math.sign(w), [x, y, z] = P(wrap(ii), w + s * p[0], 0), f = F(wrap(ii), s), nl = Math.hypot(p[2], p[3]), sh = p[1] < .15 ? .54 : 1; return KG.v(x, y + p[1] + yOff, z, f[0] * p[2] / nl, p[3] / nl, f[1] * p[2] / nl, mat, sh * kk * dark[wrap(ii)]); });
       if (Math.sign(latF(i)) < 0) KG.q(ids[0], ids[1], ids[2], ids[3]); else KG.q(ids[1], ids[0], ids[3], ids[2]);
     }
   };

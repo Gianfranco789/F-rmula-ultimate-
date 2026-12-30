@@ -10,7 +10,7 @@ export class GameAudio {
   constructor() { this.ctx = null; this.enabled = true; this.volume = .8; this.sfxVol = .9; this.musicVol = .7; this.ui_ = new UiSound(this); }
 
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { this.revive(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const ctx = this.ctx = new AC();
@@ -32,6 +32,7 @@ export class GameAudio {
     this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.musicVol; this.musicBus.connect(this.mainOut);
     // bus de efectos puntuales (golpes, cambios) con su propio nivel
     this.fxBus = ctx.createGain(); this.fxBus.gain.value = .9; this.fxBus.connect(this.master);
+    this.uiBus = ctx.createGain(); this.uiBus.gain.value = .9; this.uiBus.connect(this.master);      // la interfaz va aparte: sigue sonando cuando se callan los de pista
     this.uT = -1; this.blipT = 0; this.passT = -9; this.fx = null;
     // crashReady: en modo de medición (sync) espera también las muestras de motor
     this.crashReady = Promise.all([this.loadCrash(), loadBank(ctx, 'fx').then(x => { this.fx = x; }), this.sync && loadBank(ctx, 'f1'), this.sync && loadBank(ctx, 'f2')]);
@@ -538,9 +539,15 @@ export class GameAudio {
     this.whoosh();
   }
   ui() { this.uiSfx('select'); }
+  // iOS deja el audio «interrupted» tras una llamada o al cambiar de app: también hay que reanudarlo
+  get parado() { return !!this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed'; }
+  revive() { if (this.parado) this.ctx.resume()?.catch?.(() => { /* hace falta un toque */ }); }
   silence() {
     if (!this.engineGain) return;
     const t = this.ctx.currentTime;
+    // lo ya programado (fanfarria, público, fuegos, golpes, pistolas de boxes) se va con su canal; lo que suene después usa uno nuevo
+    const viejo = this.fxBus; viejo.gain.setTargetAtTime(0, t, .04); setTimeout(() => viejo.disconnect(), 400);
+    this.fxBus = this.ctx.createGain(); this.fxBus.gain.value = .9; this.fxBus.connect(this.master);
     for (const g of [this.engineGain.gain, this.wind.g.gain, this.wind2.g.gain, this.screech.g.gain, this.screech2.g.gain, this.gravel.g.gain, this.intake.g.gain, this.rumble.g.gain, this.turboG.gain, this.otG.gain, ...this.rivals.map(R => R.g.gain), this.spray.g.gain, this.sprayLow.g.gain, this.lockS.g.gain, this.lockS2.g.gain, this.kerbMid.g.gain, this.roll.g.gain, this.rollLow.g.gain, this.tread.g.gain, this.scrape.g.gain, this.whineG.gain]) {
       g.cancelScheduledValues(t); g.setTargetAtTime(0, t, .05); g._v = 0;
     }

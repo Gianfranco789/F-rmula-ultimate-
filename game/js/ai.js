@@ -95,7 +95,7 @@ export function speedProfile(c, cornerK = .93, brakeK = .85, out = null, kPt = n
   return v;
 }
 
-const NACEN_EN_CERO = 'attackCool yI gesT lastThr par profT cornerK brakeK profGrip profAero profEje blockT'.split(' ');
+const NACEN_EN_CERO = 'attackCool yI gesT lastThr par profT cornerK brakeK profGrip profAero profEje blockT turnT'.split(' ');
 const CAMPOS_IA = 'skill phase lane laneTarget overtakeTimer blockedT defendTimer defendCool mistakeTimer slowTimer recover react gestion ges otPlan aggr nerve pressureT diveT'.split(' ').concat(NACEN_EN_CERO);
 const pinchada = w => w.punct;
 export class AIDriver {
@@ -134,7 +134,7 @@ export class AIDriver {
     this.brakeK = 1.27 - (1 - sk) * 1.5;
     // sobre mojado se conduce con más margen (más cuanto menos fino es el piloto)
     const wet = c.water || 0, k = 1 - wet * (.05 + (1 - sk) * .5);
-    this.prof = speedProfile(c, this.cornerK * k, this.brakeK * (1 - wet * .1), this.prof, paceFactors(c.track, c.P.id));
+    this.prof = speedProfile(c, this.cornerK * k, this.brakeK * (1 - wet * (.1 + (c.P.id === 'F2' ? .05 * clamp((sk - .935) / .03, 0, 1) : 0))), this.prof, paceFactors(c.track, c.P.id));
     this.P = racingPath(c.track); this.kPt = paceFactors(c.track, c.P.id);
     this.profGrip = c.kGrip; this.profAero = c.damage.aeroK * c.massK; { const E = limiteEje(c); this.profEje = E.mu * E.kd; } this.profT = 0;
   }
@@ -171,6 +171,7 @@ export class AIDriver {
     let behind = null, behindS = -Infinity;    // coche más cercano detrás
     let minLat = -half + 1.1, maxLat = half - 1.1;
     let blue = null;
+    let obs = null, obsS = Infinity, vCola = Infinity; const aCola = Math.min(.72 * (c.P.brakeBase * c.P.brakePedal + c.P.brakeAero * .5 * v * v), 26) * Math.min(1, c.kGrip * 1.05);
     let sideV = Infinity;                      // velocidad del coche con el que nos solapamos de verdad (rueda con rueda)
     const wide = clamp(2.0 + v * .012, 2.0, 2.3);   // ancho de seguridad: a paso de tortuga se pasa mucho más justo
     let tight = 0;                             // curvatura máxima de los próximos ~45 m
@@ -181,6 +182,15 @@ export class AIDriver {
       const o = cars[k];
       if (o === c) continue;
       let s = (((o.progress + o.frac - myS) % N + N * 1.5) % N - N / 2) * ds;      // relS() en línea: se hace 22 × 22 veces por paso
+      // cola lenta (horquilla llena, coche cruzado): aunque esté por otro carril, en la curva todos terminan en el mismo sitio. Solo cuenta quien
+      // va mucho más despacio de lo que ese punto admite: en marcha normal no cambia nada
+      if (s > 0 && s < 130 && (o.v < v - 8 || Math.abs(o.v) < 6) && !o.inPit && o.ghostT <= 0 && Math.abs(o.lat) < half + 1 && o.v < this.prof[o.index] * .62) {
+        // detenido o atravesado: no se va a mover, así que se elige lado y se lo rodea en vez de hacer cola detrás
+        const fijo = o.retired && Math.abs(o.v) < 6 || o.quietoT > 2.5 && Math.abs(o.v) < .8 || Math.abs(o.v) < 2.5 && Math.abs(wrapPi(o.heading - P.head[o.index])) > .9;
+        if (fijo && s < obsS && s < 110) { obs = o; obsS = s; }
+        const cerr = fijo ? 0 : clamp((Math.abs(P.kv[o.index]) - .012) / .02, 0, 1), sep = Math.abs(o.lat - t.line[o.index] - this.lane);
+        if (s > 7 && o.v < v - 8 && sep < 2.2 + cerr * 2.6) vCola = Math.min(vCola, Math.sqrt(Math.max(0, o.v) ** 2 + 2 * aCola * Math.max(0, s - 8.5 - v * .05)));
+      }
       if (s < -40 || s > 80) continue;
       // distancia real entre coches en curva cerrada (medida por el eje engaña: por el interior están mucho más cerca)
       if (s > -14 && s < 14) s *= clamp(1 - (o.lat + c.lat) * .5 * kHere, .55, 1.5);
@@ -192,7 +202,7 @@ export class AIDriver {
         if (Math.abs(o.lat - myLatThere) < wide || Math.abs(dl) < 1.98 + (s > 4 ? clamp((v - o.v) * .07, 0, 1.0) : 0)) { ahead = o; aheadS = s; }
       }
       // el que va justo delante en MI carril cuenta siempre, aunque haya otro más cerca al que se está intentando pasar
-      if (s > 2.5 && s < frontS && Math.abs(dl) < (tight > .02 ? 2.7 : 2.15) && !o.inPit && o.ghostT <= 0) { front = o; frontS = s; }
+      if (s > 2.5 && s < frontS && Math.abs(dl) < (tight > .02 && !(obs && v < 6) ? 2.7 : 2.15) && !o.inPit && o.ghostT <= 0) { front = o; frontS = s; }
       if (s < 0 && s > behindS && !o.inPit) { behind = o; behindS = s; }
       // nos van a doblar: bandera azul
       if (s < 4 && s > -Math.max(18, v * .9) && !o.inPit && !o.retired && o.progress - c.progress > N * .55 && !o.finished) blue = o;
@@ -265,12 +275,18 @@ export class AIDriver {
     if (blue && Math.abs(P.kap[iLook]) < .004) this.laneTarget = clamp((t.line[iLook] > 0 ? -1 : 1) * 3.4 , -half + 1.4 - t.line[iLook], half - 1.4 - t.line[iLook]);
     // restos de un choque: pasa por el lado con más lugar
     if (this.restos) for (const x of this.restos) { const m = ((x.i - c.index + N) % N) * ds; if (m > 4 && m < Math.max(45, v * 1.5)) { const l = t.line[x.i], d = x.lat - (l + this.laneTarget); if (Math.abs(d) < 1.7) this.laneTarget = x.lat + (x.lat > 0 ? -1.9 : 1.9) - l; } }
+    // coche detenido o atravesado: se pasa por el lado con más lugar (ya al lado, se sigue por donde se viene)
+    if (obs) {
+      const d = c.lat - obs.lat, lu = side => half - side * obs.lat, ya = Math.sign(d) || 1;
+      const lado = obsS < 11 && Math.abs(d) > 1.5 && lu(ya) > 2.8 ? ya : lu(1) >= lu(-1) ? 1 : -1;
+      this.laneTarget = clamp(obs.lat + lado * 3.1, -half - .3, half + .3) - t.line[obsS < 25 ? c.index : iLook];
+    }
     // error de pilotaje: deriva lateral
     if (this.mistake && this.mistake.type === 'linea') this.laneTarget += this.mistake.off;
     // en curvas cerradas la trazada manda: no alejarse demasiado de ella (si no, no se puede girar y se sale)
     {
       const kTight = Math.max(Math.abs(P.kap[(c.index + Math.round(Math.min(60, v * 1.2) / ds)) % N]), Math.abs(P.kap[c.index]));
-      if (kTight > .015) { const m = clamp(3.4 - (kTight - .015) * 60, 1.6, 3.4); this.laneTarget = clamp(this.laneTarget, -m, m); }
+      if (kTight > .015 && !(obs && v < 22)) { const m = clamp(3.4 - (kTight - .015) * 60, 1.6, 3.4); this.laneTarget = clamp(this.laneTarget, -m, m); }
     }
     // mover el carril con velocidad lateral limitada
     const laneRate = 3.4 + v * .022;
@@ -280,7 +296,8 @@ export class AIDriver {
     const lead = Math.round((v * .14 + 1.5) / ds);
     const ip = (c.index + lead) % N;                                // anticipación (curvatura)
     const ic = (c.index + Math.round((v * .04 + .5) / ds)) % N;     // punto de control (error)
-    let latLimL = -half + 1.1, latLimR = half - 1.1;
+    const raya = 1.1 + .45 * Math.min(1, (c.water || 0) * 2.5);     // la raya blanca y el piano mojados casi no agarran: con lluvia no se pisan
+    let latLimL = -half + raya, latLimR = half - raya;
     const mType = this.mistake ? this.mistake.type : null;
     if (mType === 'linea') { latLimL -= 1.2; latLimR += 1.2; }   // error: pisa el piano de más
     let tLat = clamp(t.line[ic] * (1 - kPar) + this.lane, minLat, maxLat);
@@ -292,9 +309,16 @@ export class AIDriver {
     }
     tLat = clamp(tLat, latLimL, latLimR);
     const e = c.lat - tLat;                                         // + = estamos a la derecha del objetivo
-    const eh = wrapPi(c.heading - P.head[ic] - kPar * Math.atan((t.line[(ic + 1) % N] - t.line[(ic - 1 + N) % N]) / (2 * ds)));                      // + = morro apunta a la izquierda de la trazada
+    // Carril desplazado y trazada que va hacia ese mismo borde: el objetivo se queda clavado en el límite, pero el rumbo de referencia seguía siendo
+    // el de la trazada, que lo cruza; el coche llegaba al borde de lado y rozaba el muro (Albert Park, 1.990 m). Ahí manda el rumbo del eje.
+    let kB = kPar;
+    if (Math.abs(this.lane) > .4 && !mType) {
+      const ib = (c.index + Math.round((v * .55 + 2) / ds)) % N, sl = Math.sign(this.lane), sale = sl * (t.line[ib] * (1 - kPar) + this.lane) - ((t.halfAt ? Math.min(half, t.halfAt[ib]) : half) - raya);
+      if (sl * (t.line[ib] - t.line[c.index]) > 0) kB = Math.max(kB, clamp(sale / 1.2, 0, 1) * Math.min(1, Math.abs(this.lane) - .4));
+    }
+    const eh = wrapPi(c.heading - P.head[ic] - kB * Math.atan((t.line[(ic + 1) % N] - t.line[(ic - 1 + N) % N]) / (2 * ds)));                      // + = morro apunta a la izquierda de la trazada
     const ehDes = clamp(Math.atan2(1.25 * e, v + 4), -.45, .45);    // corregir hacia el objetivo
-    let kap = P.kap[ip] * .7 + P.kap[ic] * .3; if (kPar > 0) kap += (t.curv[ip] * .7 + t.curv[ic] * .3 - kap) * kPar;
+    let kap = P.kap[ip] * .7 + P.kap[ic] * .3; if (kB > 0) kap += (t.curv[ip] * .7 + t.curv[ic] * .3 - kap) * kB;
     const rCmd = v * kap + 4.6 * (eh - ehDes);                      // velocidad de guiñada deseada (+ derecha)
     const gripNow = c.surface === 'asfalto' || c.surface === 'piano' ? 1 : c.surface === 'escapatoria' || c.surface === 'acera' ? .85 : .5;
     // no pedir más giro del que da el neumático y amortiguar con la guiñada real (evita el efecto péndulo)
@@ -307,7 +331,8 @@ export class AIDriver {
     out.steer = clamp(c.steerForCurv(kapCmd, gripNow) / c.steerRange(v), -1, 1);
 
     // ---------- velocidad objetivo ----------
-    const ia = (c.index + 2) % N;
+    // a rebufo hay menos aire que frene, y en mojado los frenos no tienen de dónde sacar lo que falta: se frena unos metros antes
+    const mojado = Math.min(1, (c.water || 0) * 2.5), ia = (c.index + 2 + Math.round(mojado * c.slipstream * v * .13 / ds)) % N;
     let vt = this.prof[ia];
     // fuera de la trazada en curva: radio distinto
     const kc = t.curv[(c.index + Math.round(20 / ds)) % N];
@@ -338,6 +363,11 @@ export class AIDriver {
     // se está yendo abierto en curva: levantar para cerrar la trazada antes de salirse
     const outErr = -(c.lat - tLat) * Math.sign(P.kap[ic]);
     if (outErr > 1.3 && Math.abs(P.kap[ic]) > .003) vt = Math.min(vt, this.prof[ia] * (1 - Math.min(.08, (outErr - 1.3) * .025)));
+    // con las ruedas delanteras al límite, abierto y camino de cruzar el borde de afuera, más gas solo lo lleva a la grava: se levanta el pie hasta que cierra
+    if (mojado > .1 && outErr > 1.2 && c.frontSlip > .88 && v > 12 && Math.abs(P.kap[ic]) > .003) {
+      const so = -Math.sign(P.kap[ic]), h = c.heading - Math.atan2(t.tan[c.index].x, t.tan[c.index].z), sale = so * (c.lat + (c.vLat * Math.cos(h) - v * Math.sin(h)) * .7) - half;
+      if (sale > 1.6) vt = Math.min(vt, v - Math.min(1.4, .5 + Math.max(0, sale) * .4));
+    }
     // errores: frenada tardía (se pasa de frenada), salida de línea o salida conservadora
     this.mistakeTimer -= dt;
     if (this.mistakeTimer < 0 && time > 8) {
@@ -389,6 +419,9 @@ export class AIDriver {
     // solapados: cede el que va por detrás, pero igualando la velocidad del otro. Antes se frenaba «un poco menos que ahora»
     // en cada paso: con dos o tres coches juntos todos acababan parados esperándose (tapón de la curva 1 de Sakhir)
     if (sideV < Infinity) vt = Math.min(vt, Math.max(4.5, sideV - .8));
+    if (vCola < vt) vt = Math.max(vCola, 3);
+    // rodeando a uno parado: se avanza a paso de hombre con el volante girado mientras quede sitio para sacar el morro
+    if (obs && obsS > 6.6 && (!ahead || ahead === obs || aheadS > 6.4) && (!front || front === obs || frontS > 6.4) && vt < 3) vt = 3;
     if (c.finished) vt = Math.min(vt, 55);
     if (c.damaged && c.damage.wheelOff.some(Boolean)) vt = Math.min(vt, 18);
 
@@ -442,7 +475,9 @@ export class AIDriver {
       // como la curva 1 de Sakhir a escala real) todos esperaban al de delante y el atasco duraba ~10 s
       const blocked = ahead && aheadS < 9 && ahead.v < 3;
       this.blockT = blocked && v < 2.5 ? (this.blockT || 0) + dt : 0;
-      if (v < 2.5 && this.recover <= 0 && (c.wallContact > 0 || (c.accel || 0) < .35) && (!blocked || this.blockT > 2.2)) this.slowTimer += dt; else if (v > 6) this.slowTimer = 0;
+      // empujando contra otro coche la fuerza del motor sigue dando «aceleración», pero no se mueve: también es un atasco
+      c.quietoT = Math.abs(c.v) < .8 && time > 12 ? (c.quietoT || 0) + dt : 0;
+      if (v < 2.5 && this.recover <= 0 && (c.wallContact > 0 || (c.accel || 0) < .35 || c.quietoT > 1.6) && (!blocked || this.blockT > 2.2)) this.slowTimer += dt; else if (v > 6) this.slowTimer = 0;
       if (this.slowTimer > 1.1 && this.recover <= 0) { this.recover = 1.4; this.slowTimer = 0; this.recoverDir = Math.sign(eh) || 1; }
     }
     const ehT = wrapPi(c.heading - Math.atan2(t.tan[c.index].x, t.tan[c.index].z));
@@ -458,6 +493,9 @@ export class AIDriver {
         const lim = t.urbano ? 0 : 6;    // en circuito con escapatoria no hace falta llegar al muro
         if (this.turnRev <= 0 && (noseLat > Math.min(wR, half + lim) || noseLat < Math.max(wL, -half - lim) || c.wallContact > 0)) this.turnRev = 1.6;
         out.overtake = false;
+        // hay otro coche en medio y no avanza (dos coches trompa con trompa se quedaban empujando hasta el final): prueba para el otro lado
+        this.turnT = Math.abs(c.v) < .6 ? (this.turnT || 0) + dt : 0;
+        if (this.turnT > .9) { this.turnT = 0; this.turnRev = this.turnRev > 0 ? 0 : 1.6; }
         if (this.turnRev > 0) {
           this.turnRev -= dt;
           if (tailLat > Math.min(wR, half + lim) || tailLat < Math.max(wL, -half - lim)) this.turnRev = 0;

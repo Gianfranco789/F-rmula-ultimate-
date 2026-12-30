@@ -910,8 +910,9 @@ export class CarPhysics {
         }
 
         // Arrastre aerodinámico + par asimétrico de superficie (piano/grava en un solo lado tira levemente del coche)
-        const aDrag = dragK * v * v + (v > 0.1 ? 0.2 + rollRes : 0);
-        const ax = Fxf * cd - Fyf * sd + Fxr - aDrag + aSlope;
+        // casi parado en grava o hierba con la pista mojada, la rodadura y el arrastre de las ruedas giradas no pueden comerse toda la tracción: si no, no salía nunca más
+        const lento = v < 6 && rollRes > 0 && this.water > .05, aDrag = dragK * v * v + (v > 0.1 ? 0.2 + (lento ? Math.min(rollRes, Dr * (.45 + .55 * v / 6)) : rollRes) : 0);
+        const ax = Fxf * cd - Fyf * sd * (lento ? v / 6 : 1) + Fxr - aDrag + aSlope;
         const ay = Fyf * cd + Fxf * sd + Fyr;
 
         // Amortiguación aerodinámica de guiñada a alta velocidad (estabilidad en rectas a 300+ km/h y curvas rápidas)

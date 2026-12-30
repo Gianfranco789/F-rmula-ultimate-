@@ -143,7 +143,7 @@ const FinalShader = {
     k: { value: new THREE.Vector2(1, 1) }, lim: { value: new THREE.Vector2(1, 1) }, limB: { value: new THREE.Vector2(1, 1) }, tDiffuse: { value: null }, tBloom: { value: null }, bloomK: { value: .3 }, exposure: { value: 1 },
     time: { value: 0 }, speed: { value: 0 }, boost: { value: 0 }, lines: { value: 0 }, hit: { value: 0 }, flash: { value: 0 },
     vignette: { value: .3 }, tone: { value: 0 }, aa: { value: 0 }, sharp: { value: .5 }, px: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, saturation: { value: 1.05 }, contrast: { value: 1.05 }, aspect: { value: 1.78 }, center: { value: new THREE.Vector2(.5, .52) },
-    lens: { value: 0 }, lensT: { value: 0 }, lensV: { value: 0 }, visor: { value: 0 },
+    mojado: { value: 0 }, lens: { value: 0 }, lensT: { value: 0 }, lensV: { value: 0 }, visor: { value: 0 },
     tintShadow: { value: new THREE.Vector3(1, 1, 1) }, tintHigh: { value: new THREE.Vector3(1, 1, 1) }
   },
   vertexShader: VS,
@@ -151,7 +151,7 @@ const FinalShader = {
     uniform sampler2D tDiffuse, tBloom; uniform vec2 k, lim, limB;
     vec4 T(vec2 u){ return vec4(sano(texture2D(tDiffuse, min(u * k, lim)).rgb), 1.); } vec4 TB(vec2 u){ return texture2D(tBloom, min(u * k, limB)); }
     uniform float tone, aa, sharp; uniform vec2 px; uniform float bloomK, exposure, time, speed, boost, hit, flash, vignette, saturation, contrast, aspect;
-    uniform float lens, lensT, lensV, visor;
+    uniform float lens, lensT, lensV, visor, mojado;
     uniform vec2 center; uniform vec3 tintShadow, tintHigh; varying vec2 vUv;
     vec3 RRTAndODTFit(vec3 v){ vec3 a = v*(v+.0245786)-.000090537; vec3 b = v*(.983729*v+.4329510)+.238081; return a/b; }
     vec3 aces(vec3 c){
@@ -173,22 +173,23 @@ const FinalShader = {
       float g = 1. - 1. / (.15 * (peak - np) + 1.);
       return clamp(mix(c, vec3(np), g), 0., 1.);
     }
-    // FXAA (variante compacta 3.11) para los niveles sin MSAA: luma sobre color comprimido (HDR → [0,1))
-    float lumaC(vec3 c){ return dot(c / (1. + c), vec3(.299, .587, .114)); }
+    // FXAA de calidad (búsqueda del borde) para los niveles sin MSAA: sigue cada escalón hasta sus dos puntas y corre la lectura sólo lo que
+    // le falta a ese píxel. La variante compacta promediaba a lo largo del borde: emborronaba carteles y público y cortaba la malla de las vallas.
+    float lumaC(vec3 c){ return sqrt(dot(c / (1. + c), vec3(.299, .587, .114))); }
+    float LU(vec2 u){ return lumaC(T(u).rgb); }
     vec3 fxaa(vec2 uv){
-      vec3 m = T( uv).rgb;
-      vec3 nw = T( uv + vec2(-1., -1.) * px).rgb, ne = T( uv + vec2(1., -1.) * px).rgb;
-      vec3 sw = T( uv + vec2(-1., 1.) * px).rgb, se = T( uv + vec2(1., 1.) * px).rgb;
-      float lM = lumaC(m), lNW = lumaC(nw), lNE = lumaC(ne), lSW = lumaC(sw), lSE = lumaC(se);
-      float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
-      if (lMax - lMin < max(.0312, lMax * .125)) return m;
-      vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
-      float red = max((lNW + lNE + lSW + lSE) * .03125, 1. / 128.);
-      dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8., 8.) * px;
-      vec3 a = .5 * (T( uv - dir / 6.).rgb + T( uv + dir / 6.).rgb);
-      vec3 b = a * .5 + .25 * (T( uv - dir * .5).rgb + T( uv + dir * .5).rgb);
-      float lB = lumaC(b);
-      return (lB < lMin || lB > lMax) ? a : b;
+      vec3 m = T(uv).rgb; float lM = lumaC(m), lD = LU(uv + vec2(0., -px.y)), lU = LU(uv + vec2(0., px.y)), lL = LU(uv + vec2(-px.x, 0.)), lR = LU(uv + vec2(px.x, 0.));
+      float lMin = min(lM, min(min(lD, lU), min(lL, lR))), lMax = max(lM, max(max(lD, lU), max(lL, lR))), ra = lMax - lMin;
+      if (ra < max(.035, lMax * .14)) return m;
+      float lDL = LU(uv - px), lUR = LU(uv + px), lUL = LU(uv + vec2(-px.x, px.y)), lDR = LU(uv + vec2(px.x, -px.y)), dU = lD + lU, lr = lL + lR;
+      float eH = abs(-2. * lL + lDL + lUL) + abs(-2. * lM + dU) * 2. + abs(-2. * lR + lDR + lUR), eV = abs(-2. * lU + lUL + lUR) + abs(-2. * lM + lr) * 2. + abs(-2. * lD + lDL + lDR);
+      bool hz = eH >= eV; float l1 = hz ? lD : lL, l2 = hz ? lU : lR, g1 = l1 - lM, g2 = l2 - lM; bool uno = abs(g1) >= abs(g2); float gs = .25 * max(abs(g1), abs(g2)), st = hz ? px.y : px.x, la;
+      if (uno) { st = -st; la = .5 * (l1 + lM); } else la = .5 * (l2 + lM);
+      vec2 cu = uv; if (hz) cu.y += st * .5; else cu.x += st * .5; vec2 of = hz ? vec2(px.x, 0.) : vec2(0., px.y), u1 = cu - of, u2 = cu + of; float e1 = LU(u1) - la, e2 = LU(u2) - la; bool r1 = abs(e1) >= gs, r2 = abs(e2) >= gs;
+      for (int i = 0; i < 6; i++) { if (r1 && r2) break; float q = i < 2 ? 1.5 : i < 4 ? 2. : 4.; if (!r1) { u1 -= of * q; e1 = LU(u1) - la; r1 = abs(e1) >= gs; } if (!r2) { u2 += of * q; e2 = LU(u2) - la; r2 = abs(e2) >= gs; } }
+      float d1 = hz ? uv.x - u1.x : uv.y - u1.y, d2 = hz ? u2.x - uv.x : u2.y - uv.y, pf = .5 - min(d1, d2) / (d1 + d2); bool bien = ((d1 < d2 ? e1 : e2) < 0.) != (lM < la); float fo = bien ? pf : 0.;
+      float av = (2. * (dU + lr) + lDL + lUL + lDR + lUR) / 12., sb = smoothstep(0., 1., clamp(abs(av - lM) / ra, 0., 1.)); fo = max(fo, sb * sb * .35);      // .35: apenas toca las líneas de un píxel (malla, cables)
+      vec2 fu = uv; if (hz) fu.y += fo * st; else fu.x += fo * st; return T(fu).rgb;
     }
     // Curva de cámara para carrera (Uchimura): pie suave —las sombras conservan detalle— y hombro progresivo en las luces
     vec3 gt(vec3 x){ const float P = 1., a = 1.02, m = .22, l = .36, c = 1.12; float l0 = ((P - m) * l) / a, S0 = m + l0, S1 = m + a * l0, C2 = (a * P) / (P - S1), CP = -C2 / P;
@@ -217,8 +218,8 @@ const FinalShader = {
       col += TB( vUv).rgb * bloomK;
       // gradación (en lineal, antes del tone mapping)
       float l = dot(col, vec3(.2126,.7152,.0722));
-      col = mix(vec3(l), col, saturation);
-      col = .18 * pow(max(col, vec3(0.)) / .18, vec3(contrast));
+      col = mix(vec3(l), col, saturation + .05 * mojado);
+      col = .18 * pow(max(col, vec3(0.)) / .18, vec3(contrast + .09 * mojado));      // con lluvia la luz es plana: un poco más de contraste evita el aspecto lavado
       col *= mix(tintShadow, tintHigh, smoothstep(.02, .7, l));
       col = tone > 1.5 ? film(col) : tone > .5 ? neutralTM(col) : aces(col);
       col *= mix(1., (1. - smoothstep(.4, 1.3, r)), vignette);
@@ -339,7 +340,7 @@ const LOOKS = {
 };
 // etalonaje por sede (como la señal de televisión de cada país)
 const GRADE = {
-  monza: { th: [1.03, 1.0, .95] }, montecarlo: { sat: 1.08, th: [1.03, 1.0, .96] }, silverstone: { sat: .98, ts: [.97, 1.0, 1.05], th: [1.0, 1.0, 1.0] },
+  monza: { con: 1.2, sat: 1.13, ts: [.95, .99, 1.04], th: [1.03, 1.0, .95] }, montecarlo: { sat: 1.08, th: [1.03, 1.0, .96] }, silverstone: { sat: .98, ts: [.97, 1.0, 1.05], th: [1.0, 1.0, 1.0] },
   spa: { sat: .99, ts: [.97, 1.01, 1.03], th: [1.03, 1.0, .95] }, suzuka: { sat: 1.03 }, interlagos: { sat: 1.09, th: [1.05, 1.0, .93] },
   marinabay: { sat: 1.09, ts: [.95, .99, 1.07] }, sakhir: { th: [1.05, 1.0, .94], ts: [.98, .99, 1.03] }, albertpark: { sat: 1.07 }, montreal: { sat: 1.03 }, zandvoort: { sat: 1.0, ts: [.98, 1.0, 1.04] }, yasmarina: { sat: 1.09 }, imola: { sat: 1.05, th: [1.04, 1.0, .94] }
 };

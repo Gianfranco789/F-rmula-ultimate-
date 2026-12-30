@@ -31,6 +31,16 @@ let view = null;            // { mode, tab, ... }
 let cs = null;              // partida del Modo historia
 let ch = null;              // campeonato suelto
 let flash = null;           // aviso temporal en la pantalla
+const marca = { career: null, championship: null };      // versión que tiene esta pestaña: si otra siguió la partida, se toma la suya en vez de pisarla
+const leerCs = () => { cs = loadSlot('career'); marca.career = savedAt('career'); }, leerCh = () => { ch = loadSlot('championship'); marca.championship = savedAt('championship'); };
+let avisado = false, previo = null;      // previo: calendario del campeonato anterior, para que el nuevo no lo repita
+function guardar(kind, d) { const ok = saveSlot(kind, d); marca[kind] = savedAt(kind); if (!ok && !avisado) { avisado = true; api.aviso?.('Este navegador no deja guardar (modo privado o sin espacio). Puedes seguir jugando, pero no cierres esta página: la partida se perdería.'); } return ok; }
+// si otra pestaña guardó esta partida, se carga la suya; devuelve true si cambió
+function ponerAlDia(kind) { if (savedAt(kind) === marca[kind]) return false; if (kind === 'career') leerCs(); else leerCh(); return true; }
+const OTRA = 'Esta partida siguió en otra pestaña: se cargó lo último guardado.';
+// resultado de una sesión que ya no corresponde a la partida guardada (la otra pestaña avanzó, o la borró)
+const sigueIgual = (S, id, round, key) => !!S && S.id === id && S.round === round && nextSession(currentEvent(S))?.key === key;
+const sinRegistrar = (sess, tr, onContinue) => ({ title: `${sess.label} · ${tr.nombre}`, sub: 'La partida siguió en otra pestaña: este resultado no se registró', continueLabel: 'Volver', onContinue });
 
 export function initModes(a) {
   api = a; dialogo = createDialogo({ api, sfx: (k) => api.audio?.uiSfx?.(k) });
@@ -47,8 +57,8 @@ function back() {
   if (view?.sub) { view.sub = null; render(); return; }
   api.toMenu();
 }
-export function openStory(tab) { cs = loadSlot('career'); open('story', tab || 'resumen'); }
-export function openChampionship(tab) { ch = loadSlot('championship'); open('champ', tab || 'resumen'); }
+export function openStory(tab) { leerCs(); open('story', tab || 'resumen'); }
+export function openChampionship(tab) { leerCh(); open('champ', tab || 'resumen'); }
 export function openQuali() { open('quali'); }
 export function openRace(teamId) {
   // desde el Garaje: la carrera se abre con el equipo que se estaba pintando
@@ -58,6 +68,8 @@ export function openRace(teamId) {
 // qué se ve detrás: la maqueta al elegir circuito, el coche elegido al tocar piloto o equipo, tu coche en temporada
 function backdrop() {
   if (!view) return null; if (dialogo?.fondo) return dialogo.fondo; const F = view.form, team = (id, cat) => (cat === 'F2' ? F2_TEAMS : api.allTeams()).find(t => t.id === id) || null;
+  // eligiendo equipo (primeras ofertas o mercado): el coche de la oferta señalada
+  if (view.mode === 'story' && cs && (cs.phase === 'contrato_inicial' || view.tab === 'mercado')) { const o = cs.offers.find(x => x.id === (view.negotiate || view.selOffer) && ['abierta', 'aceptada_por_equipo'].includes(x.status)); if (o) return { team: cs.world.teams[o.loan ? o.loan.toTeamId : o.teamId] }; }
   if (view.mode === 'story') { const p = cs && worldPlayer(cs.world), c = p?.contract; return c ? { team: cs.world.teams[c.loan ? c.loan.toTeamId : c.teamId] } : { k: 'foto' }; }
   if (view.mode === 'champ' && ch) { const c = worldPlayer(ch.world)?.contract; return c ? { team: ch.world.teams[c.teamId], garage: true } : { k: 'foto' }; }
   if (view.look === 'auto' && F) { const t = team(F.teamId, F.cat); if (t) return { team: F.cat === 'F2' ? { ...t, cat: 'F2' } : t, garage: true }; }
@@ -101,6 +113,7 @@ function setHeader(title, sub, tabs = null) {
   const nav = $('#modeTabs');
   nav.hidden = !tabs;
   nav.innerHTML = tabs ? tabs.map(([k, l, badge]) => `<button data-tab="${k}" class="${view.tab === k ? 'on' : ''}">${l}${badge ? `<i>${badge}</i>` : ''}</button>`).join('') : '';
+  const on = nav.querySelector('.on'); if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;   // en el celular las últimas solapas quedaban fuera de la vista
 }
 function render() {
   if (!view) return;
@@ -169,7 +182,7 @@ function calendarList(s, world) {
   return `<div class="m-cal">${s.events.map((ev, i) => {
     const tr = TRACKS[ev.track];
     const main = ev.sessions.filter(x => x.type === 'race' && x.done && x.result?.order);
-    const res = main.map(x => { const w = world.drivers[x.result.order[0]]; const me = x.result.order.indexOf(pid); return `<span>${esc(x.label)}: ${esc(w ? w.apellido : '—')}${me >= 0 ? ` · tú P${me + 1}` : ''}</span>`; }).join('');
+    const res = main.map(x => { const w = world.drivers[x.result.order[0]]; const me = puestoTxt(x.result, pid); return `<span>${esc(x.label)}: ${esc(w ? w.apellido : '—')}${me !== '—' ? ` · tú ${me}` : ''}</span>`; }).join('');
     return `<div class="m-cal-ev ${ev.done ? 'done' : i === s.round ? 'next' : ''}"><b>R${String(i + 1).padStart(2, '0')}</b><div><strong>${esc(tr.nombre)}</strong><small>${esc(tr.pais || '')}${ev.sprint ? ' · Fin de semana sprint' : ''}</small>${res ? `<p>${res}</p>` : ''}</div><em>${ev.done ? 'Completada' : i === s.round ? 'Siguiente' : ''}</em></div>`;
   }).join('')}</div>`;
 }
@@ -179,7 +192,7 @@ function sessionList(ev, s, world) {
     const next = !x.done && x === nextSession(ev);
     let res = '';
     if (x.done && x.skipped) res = 'Sin disputar';
-    else if (x.done && x.result?.order) { const k = x.result.order.indexOf(pid); res = k >= 0 ? `P${k + 1}` : 'Completada'; }
+    else if (x.done && x.result?.order) { const t = puestoTxt(x.result, pid); res = t === '—' ? 'Completada' : t; }
     else if (x.done) res = 'Completada';
     const info = x.type === 'race' ? `${x.laps} vueltas${x.grid ? ` · parrilla ${x.grid.startsWith('reverse') ? 'invertida (top 10)' : 'según clasificación'}` : ''}` : x.format === 'knockout' ? `Q1/Q2/Q3 · ${x.stages.map(v => Math.round(v / 60)).join('/')} min` : `${Math.round(x.duration / 60)} min`;
     return `<li class="${x.done ? 'done' : next ? 'next' : ''}"><b>${esc(x.label)}</b><small>${info}</small><em>${res || (next ? 'Siguiente' : '')}</em></li>`;
@@ -195,6 +208,8 @@ function buildEvent({ world, season, ev, sess, difficulty, title, onDone, onExit
     entries: raceEntries(world, ents, difficulty), grid, seed, useGarage, onDone, onExit
   };
 }
+// «P4», o qué pasó si no llegó: en las simuladas quien abandona no está en el orden, en las corridas figura al final
+const puestoTxt = (res, id) => (res.dnf || []).includes(id) ? 'Abandono' : (res.dsq || []).includes(id) ? 'Descalificado' : res.order.includes(id) ? 'P' + (res.order.indexOf(id) + 1) : '—';
 // diferencia de puntos antes/después de registrar una sesión
 const snapshot = (s) => ({ ...s.points });
 const diffPts = (s, before) => { const o = {}; for (const [id, v] of Object.entries(s.points)) { const d = v - (before[id] || 0); if (d) o[id] = d; } return o; };
@@ -209,9 +224,9 @@ function playerInfo(world, season, sess, res, grid, exp = 0) {
   const expPos = exp || Math.round((rank - 1) * 2 + 1.5);
   const pos = res.order.indexOf(pid) + 1 || null;
   const mate = (season.events[season.round]?.entries || season.lineup).find(e => e.teamId === tid && e.driverId !== pid);
-  const matePos = mate ? res.order.indexOf(mate.driverId) + 1 : 0;
+  const matePos = mate ? res.order.indexOf(mate.driverId) + 1 || ((res.dnf || []).includes(mate.driverId) ? 99 : 0) : 0;
   return {
-    type: sess.type, pos, expPos, grid: grid ? grid.indexOf(pid) + 1 : null, beatTeammate: matePos ? pos && pos < matePos : null,
+    type: sess.type, pos, expPos, grid: grid ? grid.indexOf(pid) + 1 : null, beatTeammate: matePos ? !!pos && pos < matePos : null,
     warnings: res.player?.warnings || res.warnings?.[pid] || 0, dnf: (res.dnf || []).includes(pid), motivo: res.player?.motivo || null, tactica: res.tactica || null, dsq: (res.dsq || []).includes(pid), lapCv: res.player?.lapCv ?? null, wallHits: res.player?.wallHits || 0, pen: res.player?.penaltySec || 0, tele: res.tele || null, ...margenes(world, res, pid, pos)
   };
 }
@@ -238,7 +253,7 @@ function lanzarEscena(ms = 0) {
     espera = 0; if (!cs || view?.mode !== 'story' || !document.querySelector('#modes.show') || dialogo.abierto) return;
     if (document.querySelector('.m-signing')) return lanzarEscena(400);
     const g = H.escena(cs); if (!g) { cs.historia.cola.shift(); persistCareer(); return; }
-    const w = cs.world; dialogo.abrir(g, { equipo: w.teams[g.equipo], rival: w.teams[g.rivalEquipo] }, (i) => { const r = H.resolver(cs, i); persistCareer(); if (H.pendiente(cs)) dialogo.adelantar(H.escena(cs)); return r; }, () => { if (view?.mode === 'story' && document.querySelector('#modes.show')) { view.tab = 'resumen'; render(); if (H.pendiente(cs)) lanzarEscena(250); } });
+    const w = cs.world; dialogo.abrir(g, { equipo: w.teams[g.equipo], rival: w.teams[g.rivalEquipo] }, (i) => { if (ponerAlDia('career')) { say(OTRA, 'warn'); return null; } const r = H.resolver(cs, i); persistCareer(); if (H.pendiente(cs)) dialogo.adelantar(H.escena(cs)); return r; }, () => { if (view?.mode === 'story' && document.querySelector('#modes.show')) { view.tab = 'resumen'; render(); if (cs && H.pendiente(cs)) lanzarEscena(250); } });
   }, ms);
 }
 const chipsFx = (l) => (l || []).filter(x => Math.abs(x[1]) >= .2).map(([n, v, ok]) => `<i class="${ok ? 'si' : 'no'}">${n} ${v > 0 ? '▲' : '▼'}</i>`).join('');
@@ -275,7 +290,7 @@ const escenaCard = () => { const g = cs.historia && H.escena(cs); return g ? `<d
 function infoHistoria(p, sess, res) { const r = cs.historia && res.order.indexOf(cs.historia.rivalId); return { ...p, kind: sess.kind, key: sess.key, rivalPos: r >= 0 ? r + 1 : null }; }
 function registrar(key, sess, res, pinfo) { let h = null; const ok = C.recordPlayerSession(cs, key, res, pinfo, () => { h = H.trasSesion(cs, infoHistoria(pinfo, sess, res)); }); return { ok, h }; }
 
-function persistCareer() { saveSlot('career', cs); markLast('story'); }
+function persistCareer() { guardar('career', cs); markLast('story'); }
 const legacyNote = (kind) => `<div class="m-card m-alert m-legacy"><span class="m-k">PARRILLA ANTERIOR</span><h3>Esta partida usa los equipos ficticios de versiones anteriores</h3><p>Sigue siendo jugable tal cual. Las partidas nuevas usan los equipos y pilotos reales de la temporada 2026 de F1 y F2.</p><div class="m-btns"><button class="btn ghost danger" data-act="${kind === 'story' ? 'deleteCareer' : 'champDelete'}">Empezar de nuevo con la parrilla real</button></div></div>`;
 function renderStory() {
   if (!cs) return renderNewCareer();
@@ -396,7 +411,7 @@ function offerCards(list) {
       ${t.historia ? `<details class="tc-hist" ${sel ? 'open' : ''}><summary>Historia del equipo</summary><p>${esc(t.historia)}</p></details>` : ''}
       <ul class="tc-clauses"><li>Prima de firma ${money((o.salary || 0) * .1)}</li><li>Prima por podio ${money((o.salary || 0) * .02)}</li><li>Rescisión ${money((o.salary || 0) * (o.years || 1) * .8)}</li>${o.role === 'titular' ? '<li>Despido posible con &lt; 25 % de objetivos</li>' : ''}${(o.years || 1) >= 2 ? '<li>Opción de renovación</li>' : ''}</ul>
       ${neg ? negotiationPanel(o) : ''}
-      ${isLive ? `<footer>${o.isLoan ? `<button class="cta" data-act="sign" data-id="${o.id}"><b>Aceptar cesión</b></button><button class="btn" data-act="refuseLoan" data-id="${o.id}">Pedir salir del equipo</button>` : `<button class="cta" data-act="sign" data-id="${o.id}"><b>${o.status === 'aceptada_por_equipo' ? 'Firmar lo acordado' : 'Firmar'}</b></button>${!neg ? `<button class="btn" data-act="negotiate" data-id="${o.id}">Negociar</button>` : ''}<button class="btn ghost" data-act="reject" data-id="${o.id}">Rechazar</button>`}</footer>` : ''}
+      ${isLive ? `<footer>${o.isLoan ? `<button class="cta" data-act="sign" data-id="${o.id}"><b>Aceptar cesión</b></button><button class="btn" data-act="refuseLoan" data-id="${o.id}">Pedir salir del equipo</button>` : `<button class="cta" data-act="sign" data-id="${o.id}"><b>${o.status === 'aceptada_por_equipo' ? 'Firmar lo acordado' : 'Firmar'}</b></button>${!neg && o.status === 'abierta' ? `<button class="btn" data-act="negotiate" data-id="${o.id}">Negociar</button>` : ''}<button class="btn ghost" data-act="reject" data-id="${o.id}">Rechazar</button>`}</footer>` : ''}
     </article>`;
   }).join('')}</div>`;
   return cards + (live.length >= 2 ? offerCompare(live) : '');
@@ -503,7 +518,7 @@ function storyTeam() {
   <section class="m-card tc-contract"><span class="m-k">TU CONTRATO</span>
     <div class="tc-deal">
       <div><span>Rol</span><b>${ROLE[c.role]}</b><small>${lt ? 'en cesión' : 'contrato en propiedad'}</small></div>
-      <div><span>Vigencia</span><b>${c.from === c.to ? c.from : `${c.from}–${c.to}`}</b><small>${c.to - w.year + 1} temporada${c.to - w.year ? 's' : ''} restante${c.to - w.year ? 's' : ''}</small></div>
+      <div><span>Vigencia</span><b>${c.from === c.to ? c.from : `${c.from}–${c.to}`}</b><small>${((n) => `${n} temporada${n === 1 ? '' : 's'} restante${n === 1 ? '' : 's'}`)(c.to - Math.max(w.year, c.from) + 1)}</small></div>
       <div class="tc-money"><span>Salario</span><b>${money(c.salary)}</b><small>por temporada${c.bonus?.podium ? ` · podio ${money(c.bonus.podium)}` : ''}</small></div>
     </div>
     <div class="tc-obj"><h4>Objetivos firmados <small>cumplimiento actual ${ev ? pct(ev.score) : '—'}</small></h4>
@@ -514,7 +529,7 @@ function storyTeam() {
 function storyProfile() {
   const w = cs.world, p = worldPlayer(w), A = p.attrs;
   const tot = p.history.reduce((a, h) => ({ starts: a.starts + (h.starts || 0), wins: a.wins + (h.wins || 0), podiums: a.podiums + (h.podiums || 0), points: a.points + (h.points || 0) }), { starts: 0, wins: 0, podiums: 0, points: 0 });
-  const cat = C.playerCat(cs), sst = cs.seasons[cat]?.stats[p.id];
+  const cat = C.playerCat(cs), sst = cs.phase === 'mercado' ? null : cs.seasons[cat]?.stats[p.id];      // al cerrar el año, la temporada ya está sumada en la trayectoria
   return `<div class="m-grid2"><div class="m-card m-profile"><div class="m-num">${p.num}</div><span class="m-k">${esc(p.nat)} · ${p.age} años · ${p.contract ? ROLE[effRole(p)] : 'Agente libre'}</span><h3>${esc(p.nombre)} ${esc(p.apellido)}</h3>
       <div class="m-three"><div>${bar(p.rep, 'Reputación')}<small>Cómo te ven el paddock y los equipos. Sube con resultados visibles y títulos.</small></div><div>${bar(p.perf, 'Rendimiento')}<small>Nivel medido en pista frente a lo esperable con tu coche.</small></div><div>${bar(p.pot, 'Potencial')}<small>Techo estimado. Lo ajustan la edad y tu progresión.</small></div></div>
       <div class="m-status">${stat(tot.starts + (sst?.starts || 0), 'Salidas')}${stat(tot.wins + (sst?.wins || 0), 'Victorias')}${stat(tot.podiums + (sst?.podiums || 0), 'Podios')}${stat(money(p.money || 0), 'Ganancias')}</div></div>
@@ -556,7 +571,7 @@ function storyEvaluation() {
     ${st ? `<div class="m-status">${stat(st.starts, 'Salidas')}${stat(st.wins, 'Victorias')}${stat(st.podiums, 'Podios')}${stat(st.poles, 'Poles')}${stat(`${st.h2h.w}-${st.h2h.l}`, 'Duelo con compañero')}${stat(st.warnings, 'Avisos de límites')}${stat(st.dnf, 'Abandonos')}</div>` : '<p>Sin carreras disputadas esta temporada.</p>'}
     ${cs.pdata.testGaps.length ? `<p>Tests: ${cs.pdata.tests} · diferencia media con el titular ${(cs.pdata.testGaps.reduce((a, b) => a + b, 0) / cs.pdata.testGaps.length).toFixed(2).replace('.', ',')} %</p>` : ''}</div>
   <div class="m-card"><span class="m-k">EVALUACIÓN DEL EQUIPO · ${h ? h.year : '—'}</span>${h ? `<h3>${h.team ? esc(h.team) : 'Sin equipo'} · ${h.champPos ? 'P' + h.champPos : '—'} · objetivos ${pct(h.objectives?.score || 0)}</h3>
-    ${evx ? `${bar(50 + evx.rel * 10, 'Posición frente al coche')}${bar(evx.h2h * 100, 'Duelo con el compañero')}${bar(50 + evx.relQ * 10, 'Clasificación')}${bar(evx.cons * 100, 'Regularidad')}${bar(50 + evx.dev * 50, 'Desarrollo')}${bar(100 - evx.inc * 100, 'Limpieza (incidentes)')}` : ''}
+    ${evx ? `${bar(50 + evx.rel * 50, 'Posición frente al coche')}${bar(evx.h2h * 100, 'Duelo con el compañero')}${bar(50 + evx.relQ * 50, 'Clasificación')}${bar(evx.cons * 100, 'Regularidad')}${bar(50 + evx.dev * 50, 'Desarrollo')}${bar(100 - evx.inc * 100, 'Limpieza (incidentes)')}` : ''}
     <p class="m-note">Puntuación global ${evx ? evx.score : '—'} · reputación ${h.rep} · rendimiento ${h.perf} · potencial ${h.pot}</p>` : '<p>La evaluación llega al final de la temporada.</p>'}</div></div>`;
 }
 function storyHistory() {
@@ -570,7 +585,7 @@ function storyHistory() {
 const EMPTY_ST = { starts: 0, wins: 0, podiums: 0, poles: 0, fl: 0, dnf: 0, warnings: 0, penalties: 0, penaltySec: 0, quali: [], race: [], h2h: { w: 0, l: 0 }, pointsRaces: 0 };
 function objEval(p, s, pos) {
   const g = cs.pdata.testGaps;
-  return evaluateObjectives(p.contract, s?.stats[p.id] || EMPTY_ST, pos || null, { tests: cs.pdata.tests, testGap: g.length ? g.reduce((a, b) => a + b, 0) / g.length : undefined });
+  return evaluateObjectives(p.contract, s?.stats[p.id] || EMPTY_ST, pos || null, { tests: cs.pdata.tests, testGap: g.length ? Math.min(...g) : undefined });
 }
 function fmtVal(o, v) {
   if (v == null) return '—';
@@ -588,14 +603,15 @@ function careerEventCtx() {
 function runCareerSession() {
   const { cat, s, ev, sess } = careerEventCtx();
   if (!sess) return;
-  const round = ev.round, key = sess.key;
+  const round = ev.round, key = sess.key, sid = s.id;
   const event = buildEvent({
     world: cs.world, season: s, ev, sess, difficulty: cs.config.difficulty, seed: cs.world.seed + round * 31 + key.length,
     title: `${CATEGORY[cat].name} · Ronda ${round + 1} · ${TRACKS[ev.track].nombre}`,
     onDone: (res) => {
-      const before = snapshot(s);
+      if (ponerAlDia('career') && !sigueIgual(cs?.seasons[cat], sid, round, key)) return sinRegistrar(sess, TRACKS[ev.track], () => openStory('resumen'));
+      const s = cs.seasons[cat], ev0 = s.events[round], before = snapshot(s);
       const grid = event.grid;
-      const pinfo = { ...playerInfo(cs.world, s, sess, res, grid, hoy(s, ev)?.exp), averia };
+      const pinfo = { ...playerInfo(cs.world, s, sess, res, grid, hoy(s, ev0)?.exp), averia };
       const { ok, h } = registrar(key, sess, res, pinfo);
       persistCareer();
       if (H.pendiente(cs)) setTimeout(() => { if (cs && H.pendiente(cs)) dialogo.adelantar(H.escena(cs)); }, 1200);      // la gente de la próxima charla se carga mientras miras los resultados
@@ -603,7 +619,7 @@ function runCareerSession() {
       const pos = res.order.indexOf(cs.world.playerId) + 1;
       return {
         title: `${sess.label} · ${TRACKS[ev.track].nombre}`, sub: `${CATEGORY[cat].name} · Ronda ${round + 1}${ok ? '' : ' · (ya registrada)'}`,
-        posText: sess.type === 'race' ? (pos === 1 ? 'Victoria' : pos <= 3 ? 'Podio' : 'Posición final') : sess.type === 'quali' ? (pos === 1 ? 'Pole position' : 'Clasificación') : 'Libres',
+        posText: sess.type === 'race' ? (res.player?.dnf ? 'Abandono' : pos === 1 ? 'Victoria' : pos <= 3 ? 'Podio' : 'Posición final') : sess.type === 'quali' ? (pos === 1 ? 'Pole position' : 'Clasificación') : 'Libres',
         points: sess.type === 'race' ? gain : null, stats: [...resultStats(sess, res, gain, cs.world.playerId, s), ...(h?.reto ? [[h.reto.ok ? 'Cumplido' : 'Fallado', h.reto.texto, h.reto.ok]] : [])],
         continueLabel: 'Volver a la temporada', onContinue: () => openStory('resumen')
       };
@@ -627,8 +643,8 @@ function simCareerSession() {
   const before = snapshot(s);
   const { h } = registrar(sess.key, sess, res, playerInfo(cs.world, s, sess, res, grid, hoy(s, ev)?.exp));
   persistCareer();
-  const pos = res.order.indexOf(cs.world.playerId) + 1, g = diffPts(s, before)[cs.world.playerId] || 0;
-  say(`<b>${esc(sess.label)} simulada</b> · P${pos}${sess.type === 'race' ? ` · +${g} pts` : ''} (según tus atributos y el coche)${h?.reto ? `<br>Plan ${h.reto.ok ? 'cumplido' : 'fallado'}: ${esc(h.reto.texto)}` : ''}`);
+  const pos = puestoTxt(res, cs.world.playerId), g = diffPts(s, before)[cs.world.playerId] || 0;
+  say(`<b>${esc(sess.label)} simulada</b> · ${pos}${sess.type === 'race' ? ` · +${g} pts` : ''} (según tus atributos y el coche)${h?.reto ? `<br>Plan ${h.reto.ok ? 'cumplido' : 'fallado'}: ${esc(h.reto.texto)}` : ''}`);
   render();
 }
 function runReserveTest() {
@@ -657,7 +673,7 @@ function runReserveTest() {
 // ======================================================================
 // CAMPEONATO
 // ======================================================================
-function persistChamp() { saveSlot('championship', ch); markLast('champ'); }
+function persistChamp() { guardar('championship', ch); markLast('champ'); }
 function renderChamp() {
   if (!ch) return renderChampSetup();
   return (ch.legacyGrid ? legacyNote('champ') : '') + renderChampInner();
@@ -706,17 +722,18 @@ function renderChampSetup() {
 function champCtx() { const s = ch.season, ev = currentEvent(s), sess = nextSession(ev); return { s, ev, sess }; }
 function runChampSession() {
   const { s, ev, sess } = champCtx();
-  const round = ev.round, key = sess.key;
+  const round = ev.round, key = sess.key, sid = s.id;
   const event = buildEvent({
     world: ch.world, season: s, ev, sess, difficulty: ch.config.difficulty, seed: 991 + round * 17 + key.length, useGarage: true,
     title: `Campeonato ${s.cat} · Ronda ${round + 1} · ${TRACKS[ev.track].nombre}`,
     onDone: (res) => {
-      const before = snapshot(s);
+      if (ponerAlDia('championship') && !sigueIgual(ch?.season, sid, round, key)) return sinRegistrar(sess, TRACKS[ev.track], () => openChampionship('resumen'));
+      const s = ch.season, before = snapshot(s);
       const ok = recordChampionshipSession(ch, key, res, round);
       persistChamp();
       const gain = diffPts(s, before), pos = res.order.indexOf(ch.world.playerId) + 1;
       return { title: `${sess.label} · ${TRACKS[ev.track].nombre}`, sub: `Campeonato ${s.cat} · Ronda ${round + 1}${ok ? '' : ' · (ya registrada)'}`,
-        posText: sess.type === 'race' ? (pos === 1 ? 'Victoria' : pos <= 3 ? 'Podio' : 'Posición final') : sess.type === 'quali' ? (pos === 1 ? 'Pole position' : 'Clasificación') : 'Libres',
+        posText: sess.type === 'race' ? (res.player?.dnf ? 'Abandono' : pos === 1 ? 'Victoria' : pos <= 3 ? 'Podio' : 'Posición final') : sess.type === 'quali' ? (pos === 1 ? 'Pole position' : 'Clasificación') : 'Libres',
         points: sess.type === 'race' ? gain : null, stats: resultStats(sess, res, gain, ch.world.playerId, s), continueLabel: s.done ? 'Ver campeón' : 'Volver al campeonato', onContinue: () => openChampionship('resumen') };
     },
     onExit: () => openChampionship('resumen')
@@ -750,7 +767,7 @@ function renderQualiSetup() {
   setHeader('Clasificación', 'Sesión cronometrada · vueltas válidas y anuladas');
   const recs = loadRecords();
   const rk = `${f.cat}:${TRACKS[f.track].id}:${f.format}`;
-  const rec = recs.quali[rk];
+  const rec = f.format === 'solo' ? ((t) => t && { time: t })(api.mejorContrarreloj?.(TRACKS[f.track].id, f.cat)) : recs.quali[rk];
   const L = LENGTHS[f.length];
   afterRender();
   return `<div class="rs"><div class="rs-opts">
@@ -760,7 +777,7 @@ function renderQualiSetup() {
     ${f.format !== 'solo' ? row('Duración', seg('length', Object.entries(LENGTHS).map(([k, v]) => [k, f.format === 'knockout' ? `${v.label} ${v.q.map(x => Math.round(x / 60)).join('/')}′` : `${v.label} ${Math.round(v.qualiSingle / 60)}′`]), f.length)) : '<p class="m-note">Pista libre y tres vueltas lanzadas con tu coche del Garaje. Las que excedan los límites se anulan.</p>'}
     ${f.format !== 'solo' ? row('Rivales', seg('difficulty', DIFF.map((l, i) => [i, l]), f.difficulty)) : simRow('Vuelta fantasma', 'ghostLap', [['true', 'Sí'], ['false', 'No']], true)}
     ${simRows(false)}${f.cat === 'F2' ? filasReglajeF2() : ''}
-  </div>${whereCard(TRACKS[f.track], `<div class="m-rec"><span class="m-k">TU RÉCORD AQUÍ</span><b>${rec ? fmtLap(rec.time) : '—'}</b><small>${rec ? `P${rec.pos} con ${esc(rec.team)}, ${new Date(rec.date).toLocaleDateString('es-ES')}` : 'Aún no has marcado tiempo en este formato'}</small></div>`)}
+  </div>${whereCard(TRACKS[f.track], `<div class="m-rec"><span class="m-k">TU RÉCORD AQUÍ</span><b>${rec ? fmtLap(rec.time) : '—'}</b><small>${rec ? f.format === 'solo' ? 'Tu mejor vuelta válida en contrarreloj' : `P${rec.pos} con ${esc(rec.team)}, ${new Date(rec.date).toLocaleDateString('es-ES')}` : 'Aún no has marcado tiempo en este formato'}</small></div>`)}
   <div class="rs-foot"><button class="cta wide" data-act="qualiStart" ${f.teamId ? '' : 'disabled'}><b>${f.teamId ? 'Salir a pista' : 'Elige equipo'}</b></button>${trackPicker(f.track)}</div></div>`;
 }
 function renderRaceSetup() {
@@ -791,7 +808,7 @@ function renderRaceSetup() {
 }
 function startQuali() {
   const f = view.form; markLast('quali');
-  if (f.format === 'solo') { api.startTimeTrial(f.track, f.teamId); return; }
+  if (f.format === 'solo') { const t = f.cat === 'F2' && F2_TEAMS.find(x => x.id === f.teamId), d = t?.pilotos[0]; api.startTimeTrial(f.track, f.teamId, t ? { ...t, cat: 'F2', piloto: `${d.nombre[0]}. ${d.apellido}`, abrev: d.abrev, num: d.num } : null); return; }
   const w = quickWorld(f), L = LENGTHS[f.length];
   const sess = f.format === 'knockout' ? { key: 'q', type: 'quali', format: 'knockout', label: 'Clasificación', stages: L.q } : { key: 'q', type: 'quali', format: 'single', label: 'Clasificación', duration: L.qualiSingle };
   const ents = entriesFor(w, f.cat);
@@ -868,6 +885,7 @@ function onAction(e) {
     api.audio?.ui(); view.selOffer = b.dataset.id; view.keepScroll = true; render(); return;
   }
   api.audio?.ui();
+  { const k = view.mode === 'story' ? 'career' : view.mode === 'champ' ? 'championship' : null; if (k && ponerAlDia(k)) { view.negotiate = view.sub = null; say(OTRA, 'warn'); render(); return; } }
   const act = b.dataset.act, id = b.dataset.id, v = b.dataset.v;
   const F = view.form;
   switch (act) {
@@ -896,7 +914,7 @@ function onAction(e) {
     case 'cancelNeg': view.negotiate = null; view.negResult = null; view.keepScroll = true; break;
     case 'sendNeg': {
       const f = view.negForm, o = cs.offers.find(x => x.id === id);
-      const ask = { salary: f.salary, years: f.years, level: f.level };
+      const ask = { salary: f.salary >= 10 ? f.salary : o.salary, years: f.years, level: f.level };
       if (f.role && f.role !== o.role) ask.role = f.role;
       const r = C.negotiateOffer(cs, id, ask);
       view.negResult = { id, result: r.result, notes: r.notes };
@@ -924,14 +942,14 @@ function onAction(e) {
       C.closeMarket(cs); persistCareer(); view.tab = 'resumen'; say(`<b>Temporada ${cs.world.year}</b> · pretemporada en marcha.`); break;
     }
     case 'msg': { const m = cs.inbox.find(x => x.id === id); if (m) m.read = true; view.msg = view.msg === id ? null : id; persistCareer(); view.keepScroll = true; break; }
-    case 'deleteCareer': if (!b.dataset.confirm) { b.dataset.confirm = '1'; b.textContent = 'Pulsa otra vez para borrar definitivamente'; return; } clearSlot('career'); cs = null; view.tab = 'resumen'; break;
+    case 'deleteCareer': if (!b.dataset.confirm) { b.dataset.confirm = '1'; b.textContent = 'Pulsa otra vez para borrar definitivamente'; return; } clearSlot('career'); marca.career = null; cs = null; view.tab = 'resumen'; break;
     // ---- Campeonato ----
     case 'champCreate': {
       const teams = F.cat === 'F1' ? f1TeamsFor(F.teamId) : TEAMS;
       const custom = teams.find(t => t.id === F.teamId && t.isCustom);
       if (F.calendar === 'personalizado' && F.custom.length < 2) { say('Elige al menos 2 circuitos para el calendario personalizado.', 'warn'); break; }
       const [cn, ...cap] = custom ? custom.piloto.split(' ') : [];
-      ch = createChampionship({ previo: (ch || loadSlot('championship'))?.season?.calendar, cat: F.cat, teamId: F.teamId, calendar: F.calendar, custom: F.custom, length: F.length, sprints: !!F.sprints, noPractice: !F.practice, noQuali: !F.quali, difficulty: F.difficulty,
+      ch = createChampionship({ previo, cat: F.cat, teamId: F.teamId, calendar: F.calendar, custom: F.custom, length: F.length, sprints: !!F.sprints, noPractice: !F.practice, noQuali: !F.quali, difficulty: F.difficulty,
         driver: { nombre: (F.nombre || '').trim() || cn || 'Piloto', apellido: (F.apellido || '').trim() || cap.join(' ') || 'Jugador', abrev: custom?.abrev, num: custom?.num } },
         { f1Teams: teams, nTracks: N_ACTUALES, nTodos: TRACKS.length });
       ch.config.difficulty = F.difficulty;
@@ -946,11 +964,11 @@ function onAction(e) {
       const before = snapshot(s), round = ev.round;
       const res = sess.type === 'practice' ? null : simulateSession(sess, ents, C.ratingFn({ world: ch.world }), () => rnd(ch.world), grid);
       recordChampionshipSession(ch, sess.key, res, round); persistChamp();
-      if (res) say(`<b>${esc(sess.label)} simulada</b> · P${res.order.indexOf(ch.world.playerId) + 1}${sess.type === 'race' ? ` · +${diffPts(s, before)[ch.world.playerId] || 0} pts` : ''}`);
+      if (res) say(`<b>${esc(sess.label)} simulada</b> · ${puestoTxt(res, ch.world.playerId)}${sess.type === 'race' ? ` · +${diffPts(s, before)[ch.world.playerId] || 0} pts` : ''}`);
       break;
     }
-    case 'champNew': clearSlot('championship'); ch = null; view.form = null; break;
-    case 'champDelete': if (!b.dataset.confirm) { b.dataset.confirm = '1'; b.textContent = 'Pulsa otra vez para abandonar'; return; } clearSlot('championship'); ch = null; view.form = null; break;
+    case 'champNew': previo = ch?.season.calendar; clearSlot('championship'); marca.championship = null; ch = null; view.form = null; break;
+    case 'champDelete': if (!b.dataset.confirm) { b.dataset.confirm = '1'; b.textContent = 'Pulsa otra vez para abandonar'; return; } previo = ch?.season.calendar; clearSlot('championship'); marca.championship = null; ch = null; view.form = null; break;
     // ---- sueltos ----
     case 'qualiStart': startQuali(); return;
     case 'raceStart': startSingleRace(); return;

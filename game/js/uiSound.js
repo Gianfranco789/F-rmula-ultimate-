@@ -19,7 +19,7 @@ export class UiSound {
   _bus() {
     const a = this.audio, ctx = a.ctx;
     if (this.bus) return this.bus;
-    this.bus = ctx.createGain(); this.bus.gain.value = .9; this.bus.connect(a.fxBus || a.master);
+    this.bus = ctx.createGain(); this.bus.gain.value = .9; this.bus.connect(a.uiBus || a.master);
     // sala corta (respuesta al impulso generada)
     const len = Math.floor(ctx.sampleRate * 1.1), ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) {

@@ -15,7 +15,9 @@ for ID in ids:
     def llena(X, s):      # bajo los edificios no hay dato: se rellena con lo de al lado para que no manche el borde
         w = den.astype('f8'); f = G(X * w, s) / np.maximum(G(w, s), 1e-4); g = G(X * w, 4) / np.maximum(G(w, 4), 1e-6); return np.where(G(w, s) > .15, f, np.clip(g, 0, 3))
     osc = np.ones((n, n), bool); I = P[:, 4] < .99; osc[np.clip(pv[I].astype(int), 0, n - 1), np.clip(pu[I].astype(int), 0, n - 1)] = False; tun = 1 - ss(12, 22, edt(osc) * m) if I.any() else np.zeros((n, n))
-    a = llena(A, .7); a = np.clip(a / a[d < half].mean() ** .65, .12, 1);      # en calles cerradas la exposición ya compensa buena parte a += (1 - a) * np.maximum(ss(80, 108, d), tun)
+    a = llena(A, .7); a = np.clip(a / a[d < half].mean() ** .65, .12, 1)      # en calles cerradas la exposición ya compensa buena parte
+    # más allá de lo horneado (110 m) no hay dato: el mapa se funde a «cielo libre» antes de terminar; el túnel tiene sus luminarias
+    a += (1 - a) * np.maximum(ss(80, 108, d), tun)
     capas = [a]; info = ''
     if j['focos']:
         F = np.minimum(np.load(f'{D}/{ID}_F.npy').astype('f8'), 8); f = llena(F, 1.1); on = d < half; f /= f[on].mean(); info = 'focos en pista p5/50/95 ' + str(np.percentile(f[on], [5, 50, 95]).round(2)); e = next((e for e in np.arange(1, .3, -.05) if np.divide(*np.percentile(.12 + .88 * np.maximum(f[on], 0) ** e, [95, 5])) < 4.6), .35); f = .12 + .88 * np.maximum(f, 0) ** e; f /= f[on].mean(); f = np.where(f > 1.5, 1.5 + (1 - np.exp(-(f - 1.5) / .6)) * .6, f); f += (1 - f) * np.maximum(ss(14, 42, borde), tun); capas.append(np.sqrt(np.clip(f / 2.2, 0, 1)))

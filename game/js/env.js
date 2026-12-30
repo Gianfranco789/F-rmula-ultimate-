@@ -24,6 +24,16 @@ import { luzDe } from './luzHorneada.js';
 		` + src.slice(e);
 }
 
+// Con mapa de entorno el cielo ya se refleja en él: la hemisférica solo aporta luz difusa (desde r188 three también la suma al reflejo y quedaba dos veces)
+{
+  const k = 'lights_fragment_begin', src = THREE.ShaderChunk[k], a = src.indexOf('#ifdef USE_ANISOTROPY\n\t\tvec3 radianceNormal'), z = src.lastIndexOf('#endif');
+  if (a > 0 && z > a && !src.includes('FU_HEMI')) THREE.ShaderChunk[k] = src.slice(0, a) + `#ifdef USE_ENVMAP /* FU_HEMI */
+	vec3 radiance = vec3( 0. );
+	vec3 clearcoatRadiance = vec3( 0. );
+	#else
+	` + src.slice(a, z) + '#endif\n' + src.slice(z);
+}
+
 // Perspectiva aérea: la bruma se enciende con el color del sol al mirar hacia él y queda fría al lado contrario (da profundidad)
 {
   const k = 'fog_fragment', src = THREE.ShaderChunk[k], a = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
@@ -204,7 +214,7 @@ export function setupEnvironment(scene, renderer, def) {
   const bakeMat = makeSkyMaterial(P);
   bakeMat.uniforms.time.value = 37;
   skyScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), bakeMat));
-  const cubeRT = new THREE.WebGLCubeRenderTarget(q === 'baja' ? 512 : q === 'media' ? 768 : 1024, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const cubeRT = new THREE.WebGLCubeRenderTarget(q === 'baja' || T.getLight() ? 512 : q === 'media' ? 768 : 1024, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, depthBuffer: false });   // sin niveles ni profundidad: el cielo se ve siempre a su tamaño y es una sola esfera (en el teléfono, 92 MB → 13)
   const cubeCam = new THREE.CubeCamera(.1, 1000, cubeRT);
   cubeCam.update(renderer, skyScene);
 
@@ -252,24 +262,30 @@ export function setupEnvironment(scene, renderer, def) {
     }
   }
   const rt = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
-  envScene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); pmrem.dispose();      // libera el búfer intermedio; se rehace solo si hace falta
+  envScene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
   return rt;
   };
   let envRT = bakeEnv(0), envWet = null, envNoche = null;
-  let curEnv = null;
+  let curEnv = null; const propios = [];
+  // al anochecer el reflejo de día se apaga hasta igualar al nocturno (0,36 medido en asfalto, auto y fondo): así el cambio de uno a otro, con n = 0,6, no se ve
+  const apagado = () => !envNoche || curEnv !== envRT.texture ? 1 : 1 - .64 * ss(.1, .6, B.noche);
+  const atenua = () => { const k = apagado(); for (const q of propios) q.m.envMapIntensity = q.i * k; return k; };
+  // en computadora la sonda de reflejos (envProbe.js) lleva el ambiente de los autos y lo repite cada pocos metros: pisarlo desde aquí lo hacía saltar
+  const deAutos = (t, i) => { if (scene.userData.sondaViva) return; if (t) scene.environment = t; scene.environmentIntensity = i; };
   const applyEnv = (rt) => {
-  const old = curEnv; curEnv = rt.texture;
-  scene.environment = rt.texture;
-  scene.environmentIntensity = P.envI;
+  const old = curEnv; curEnv = rt.texture; propios.length = 0;
+  deAutos(rt.texture, P.envI);
   scene.traverse(o => {
     const m = o.material;
-    if (m && m.isMeshStandardMaterial && m.userData.ownEnv !== undefined && (!m.envMap || m.envMap === old)) { m.envMap = rt.texture; m.envMapIntensity = m.userData.ownEnv * P.envI * (1 + ((m.userData.envFoco || 1) - 1) * (night || rt === envNoche ? 1 : 0)); }
+    if (m && m.isMeshStandardMaterial && m.userData.ownEnv !== undefined && (!m.envMap || m.envMap === old || m.envMap === curEnv) && !propios.some(q => q.m === m)) { m.envMap = rt.texture; propios.push({ m, i: m.userData.ownEnv * P.envI * (1 + ((m.userData.envFoco || 1) - 1) * (night || rt === envNoche ? 1 : 0)) }); }
   });
+  atenua();
   };
-  applyEnv(envRT);
   // Yas Marina: el reflejo nocturno (focos) se hornea al cargar para no dar un tirón cuando cae la noche en plena carrera
-  const cae = def.hora === 'crepusculo' && !!solEn(def.id), anochece = def.id === 'sakhir' && night;
+  const cae = def.hora === 'crepusculo' && !!solEn(def.id), anochece = def.id === 'sakhir' && night, B = { noche: night ? 1 : 0 }, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  applyEnv(envRT);
   if (cae && q !== 'baja') { overU.uDark.value = 1; skyMat.uniforms.uDark.value = 1; envNoche = bakeEnv(0, true); skyMat.uniforms.uDark.value = overU.uDark.value = 0; }
+  pmrem.dispose();      // libera el búfer intermedio con todo horneado; si después llueve se rehace solo y se vuelve a soltar
   skyScene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   bakeMat.dispose();
 
@@ -310,7 +326,7 @@ export function setupEnvironment(scene, renderer, def) {
   const lx = new THREE.Vector3(), ly = new THREE.Vector3(), ejes = () => { lx.crossVectors(lightDir, _v.set(0, 1, 0)).normalize(); if (lx.lengthSq() < .01) lx.set(1, 0, 0); ly.crossVectors(lx, lightDir).normalize(); };
   ejes();
   // luz base del momento de la carrera (constante salvo en los circuitos donde anochece)
-  const B = { sunI: P.sunI, hemiI: P.hemiI, exp: P.exposure, envI: P.envI, noche: night ? 1 : 0, fog: new THREE.Color(P.fog) }, dir0 = lightDir.clone(), dirF = new THREE.Vector3(.25, 1, .35).normalize(), cSol = new THREE.Color(P.sun), cFoco = new THREE.Color('#fff6ea'), h0 = new THREE.Color(P.hemiSky), h1 = new THREE.Color('#98a0b4'), g0 = new THREE.Color(P.hemiGround), g1 = new THREE.Color('#4c4a48'), fogN = new THREE.Color('#1b1c26'), ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  Object.assign(B, { sunI: P.sunI, hemiI: P.hemiI, exp: P.exposure, envI: P.envI, fog: new THREE.Color(P.fog) }); const dir0 = lightDir.clone(), dirF = new THREE.Vector3(.25, 1, .35).normalize(), cSol = new THREE.Color(P.sun), cFoco = new THREE.Color('#fff6ea'), h0 = new THREE.Color(P.hemiSky), h1 = new THREE.Color('#98a0b4'), g0 = new THREE.Color(P.hemiGround), g1 = new THREE.Color('#4c4a48'), fogN = new THREE.Color('#1b1c26');
   let mom = -1;
   { const s0 = solEn(def.id, 0); if (s0) { const a = THREE.MathUtils.degToRad(s0.azim); overU.uSd.value.set(Math.sin(a), Math.cos(a)); skyMat.uniforms.uSd.value.copy(overU.uSd.value); } }
   const fogOc = new THREE.Color(night ? '#14151a' : def.hora === 'crepusculo' ? '#5a5560' : '#8d949a'); let envOn = 0;
@@ -324,16 +340,17 @@ export function setupEnvironment(scene, renderer, def) {
     setMomento(f) {
       if (!cae && !anochece) return; f = Math.min(1, Math.max(0, f || 0)); if (Math.abs(f - mom) < .0015 && mom >= 0) return; mom = f;
       if (anochece) { skyMat.uniforms.uTwi.value = 1 - ss(0, .5, f); return; }
-      const cs = 1 - ss(.06, .36, f), cf = ss(.31, .56, f), n = ss(.08, .62, f);
-      mundoSombra(f > .3); B.noche = n; B.sunI = P.sunI * cs + 5.3 * cf; B.hemiI = P.hemiI + (.42 - P.hemiI) * n + .7 * Math.max(0, 1 - cs - cf); B.exp = P.exposure + (1.12 - P.exposure) * n; B.envI = P.envI + (.8 - P.envI) * n; B.fog.set(P.fog).lerp(fogN, n);
+      // el sol se va del todo antes de que prendan los focos: en ese instante sin luz directa cambian la dirección y las sombras del circuito sin que se note
+      const cs = 1 - ss(.06, .335, f), cf = ss(.335, .57, f), n = ss(.08, .62, f);
+      mundoSombra(f > .335); B.noche = n; B.sunI = P.sunI * cs + 5.3 * cf; B.hemiI = P.hemiI + (.42 - P.hemiI) * n + 1.2 * Math.max(0, 1 - cs - cf); B.exp = P.exposure + (1.12 - P.exposure) * n; B.envI = P.envI + (.8 - P.envI) * n; B.fog.set(P.fog).lerp(fogN, n);
       sun.color.copy(cSol).lerp(cFoco, cf / Math.max(.001, cf + cs)); hemi.color.copy(h0).lerp(h1, n); hemi.groundColor.copy(g0).lerp(g1, n);
-      lightDir.copy(dir0).lerp(dirF, ss(.22, .4, f)).normalize(); ejes(); if (far && f > .2 && f < .42) farAt.x = 1e9;
+      const d = f > .335 ? dirF : dir0; if (lightDir.distanceToSquared(d) > 1e-9) { lightDir.copy(d); ejes(); farAt.x = 1e9; }
       skyMat.uniforms.uDark.value = n; skyMat.uniforms.uTwi.value = .55 * ss(.1, .3, f) * (1 - ss(.35, .8, f));
-      if (!envWet || !envOn) { const e = envNoche && n > .6 ? envNoche : envRT; if (curEnv !== e.texture) applyEnv(e); scene.environmentIntensity = e === envNoche ? .8 : B.envI * (1 - .55 * n); }
+      if (!envWet || !envOn) { const e = envNoche && n > .6 ? envNoche : envRT; if (curEnv !== e.texture) applyEnv(e); const k = atenua(); deAutos(null, e === envNoche ? .8 : B.envI * (1 - .55 * n) * k); }
     },
     // clima: tapa el cielo, reduce el sol y funde la distancia. Rehornea el reflejo ambiente una sola vez.
     // reflejos de cielo cubierto, horneados en la carga si puede llover: hacerlo al empezar la lluvia era un tirón en plena vuelta
-    preLluvia() { if (envWet || q === 'baja') return; const a = renderer.getRenderTarget(); envWet = bakeEnv(1); renderer.setRenderTarget(a); envOn = 0; },
+    preLluvia() { if (envWet || q === 'baja') return; const a = renderer.getRenderTarget(); envWet = bakeEnv(1); pmrem.dispose(); renderer.setRenderTarget(a); envOn = 0; },
     setWeather(w, dt = 0) {
       const k = w ? Math.min(1, Math.max(w.mode === 'nublado' ? .55 : 0, w.rain * 2.2, w.wet > .25 ? .55 + .3 * w.wet : w.wet * 1.4)) : 0, u = overU;
       if (this.over === undefined) this.over = k; else this.over += (k - this.over) * Math.min(1, dt * .35);
@@ -342,7 +359,7 @@ export function setupEnvironment(scene, renderer, def) {
       sun.intensity = B.sunI * (night ? 1 - .12 * heavy : 1 - .8 * heavy); hemi.intensity = B.hemiI * (night ? 1 : 1 + .75 * heavy); scene.userData.foco = B.noche; scene.userData.nubes = 1 - heavy; sm.intensity = (1 - .14 * B.noche) * (1 - (night ? .1 : .35) * heavy); if (far) far.shadow.intensity = sm.intensity * (1 - .45 * B.noche); if (!night) sm.radius = (def.sombraFina ? 4 : 2) + 3 * heavy;
       scene.fog.density = P.fogD * (1 + 5.5 * heavy * (.35 + .65 * (w ? w.rain : 0))); scene.fog.color.copy(B.fog).lerp(fogOc, night ? .55 * o : .85 * o);
       renderer.toneMappingExposure = B.exp * (night ? 1 : 1 + .16 * heavy);
-      if (o > .5 && !envWet) { const a = renderer.getRenderTarget(); envWet = bakeEnv(1); renderer.setRenderTarget(a); applyEnv(envWet); envOn = 1; } else if (envWet && envOn && o < .4) { applyEnv(envNoche && B.noche > .6 ? envNoche : envRT); envOn = 0; } else if (envWet && !envOn && o > .5) { applyEnv(envWet); envOn = 1; }
+      if (o > .5 && !envWet) { const a = renderer.getRenderTarget(); envWet = bakeEnv(1); pmrem.dispose(); renderer.setRenderTarget(a); applyEnv(envWet); envOn = 1; } else if (envWet && envOn && o < .4) { applyEnv(envNoche && B.noche > .6 ? envNoche : envRT); envOn = 0; } else if (envWet && !envOn && o > .5) { applyEnv(envWet); envOn = 1; }
     },
     follow(p, cam) {
       // caja cercana: por delante de la cámara; ajuste a texel (sin parpadeo)

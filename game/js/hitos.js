@@ -31,7 +31,7 @@ function hitoMaterial(quality) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uNight: WU.uNight, uTimeH: WU.uTime });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aF, aG; varying vec2 hUv; flat varying vec4 hF, hG; varying vec4 hC;')
-      .replace('#include <color_vertex>', 'vColor = color; hUv = uv; hF = aF; hG = aG; hC = color;')
+      .replace('#include <color_vertex>', 'vColor = vec4(color.rgb, 1.); hUv = uv; hF = aF; hG = aG; hC = color;')
       .replace('#include <fog_vertex>', '#ifdef USE_FOG\n vFogDepth = -mvPosition.z; if (aF.x * 255. > 31.5) vFogDepth *= .5;\n#endif');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 hUv; flat varying vec4 hF, hG; varying vec4 hC; uniform float uNight, uTimeH; vec3 hE; float hR, hM;' + GLSL_NOISE)
       .replace('#include <color_fragment>', `

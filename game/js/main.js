@@ -85,6 +85,7 @@ let teamIdx = store.get('team', 0), trackIdx = store.get('track', 0);
 let laps = store.get('laps', 3), difficulty = store.get('diff', 1);
 const career = Object.assign({ races: 0, wins: 0, podiums: 0, best: {}, ttBest: {} }, store.get('career', {}));
 if (!career.ttBest) career.ttBest = {};
+const claveTT = (id, cat) => cat === 'F2' ? id + ':F2' : id;      // la F2 tiene sus propios récords de contrarreloj
 
 function allTeams() { return garageStore.getAllTeams(TEAMS); }
 // la selección se guarda por identificador (antes por índice: al cambiar el número de equipos apuntaba a otro)
@@ -138,14 +139,14 @@ const QUALITY = {
 };
 // Perfil móvil (teléfonos y tabletas): mismos cuatro niveles, otro reparto del presupuesto.
 // Las pantallas móviles tienen 3x de densidad: renderizar a 1x (antes 'media') y escalar 3x es lo que más emborronaba.
-// En GPU de teselas (Apple/Mali/Adreno) el MSAA se resuelve dentro del chip y cuesta mucho menos que subir resolución,
-// así que el perfil móvil sube algo la resolución base, activa MSAA 4x desde 'media' y limita la caída de la
+// El MSAA ×4 no cuesta mucho cálculo en estas GPU, pero WebGL reserva su memoria entera (64 MB en un iPhone 16): el perfil móvil
+// suaviza los bordes en el pase final (FXAA), sube algo la resolución base y limita la caída de la
 // resolución dinámica para que no vuelva a 1x. Escenografía, materiales y partículas siguen la tabla común.
 const MOBILE_Q = {
   baja: { pr: 1, shadow: 0, samples: 0, dynMin: .75, label: 'Baja (perfil móvil): sin sombras ni posprocesado, resolución 1x' },
-  media: { pr: 1.5, shadow: 1024, samples: 4, dynMin: .75, label: 'Media (perfil móvil): resolución 1,5x, MSAA 4x, sombras 1024 y bloom' },
-  alta: { pr: 2, shadow: 1024, samples: 4, dynMin: .7, label: 'Alta (perfil móvil): resolución 2x, MSAA 4x, sombras 1024, escenografía densa' },
-  ultra: { pr: 2.5, shadow: 2048, samples: 4, dynMin: .7, label: 'Ultra (perfil móvil): resolución 2,5x, sombras 2048 · solo teléfonos de gama alta' }
+  media: { pr: 1.5, shadow: 1024, samples: 0, dynMin: .75, label: 'Media (perfil móvil): resolución 1,5x, bordes suavizados, sombras 1024 y bloom' },
+  alta: { pr: 2, shadow: 1024, samples: 0, dynMin: .7, label: 'Alta (perfil móvil): resolución 2x, bordes suavizados, sombras 1024, escenografía densa' },
+  ultra: { pr: 2.5, shadow: 2048, samples: 0, dynMin: .7, label: 'Ultra (perfil móvil): resolución 2,5x, sombras 2048 · solo teléfonos de gama alta' }
 };
 // ?gfx=mobile | ?gfx=desktop fuerza un perfil (solo para comparar en desarrollo)
 const mobileGfx = params.get('gfx') === 'desktop' ? false : params.get('gfx') === 'mobile' ? true : isMobile;
@@ -178,7 +179,8 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, .1, 120
 let scene = new THREE.Scene();
 function rebuildComposer(sc, cam = camera, look = 'menu', venue = '') {
   if (post) post.dispose();
-  post = createComposer(renderer, sc, cam, settings.quality, { samples: qProfile().samples });
+  // teléfonos: en garaje y menú hay un solo auto y memoria de sobra, así que ahí sí van las muestras; en carrera se liberan
+  post = createComposer(renderer, sc, cam, settings.quality, { samples: mobileGfx && look === 'menu' && (settings.quality === 'alta' || settings.quality === 'ultra') ? 4 : qProfile().samples });
   post.look(look, venue); dyn.pista = look !== 'menu'; applyPixelRatio();
 }
 // ajusta el tamaño de las sombras de las luces de la escena a la calidad (PCF normal)
@@ -201,9 +203,12 @@ document.getElementById('musicChip')?.addEventListener('click', (e) => { e.stopP
 function syncMusic() { syncMusicChip(); let racing = false; try { racing = !!(race && race.phase !== 'done' && state.screen !== 'results'); } catch (e) { /* aún sin carrera */ } music.setEnabled(settings.music && !MUSIC_OFF.has(state.screen) && !racing); }
 window.addEventListener('fu-music', syncMusic);
 window.addEventListener('fu-sfx', (e) => { audio.init(); if (e.detail === 'fanfare') audio.fanfare(); else audio.uiSfx(e.detail); });
-addEventListener('pointerdown', () => { if (!music.on) { audio.init(); syncMusic(); } }, { capture: true });
-addEventListener('keydown', () => { if (!music.on) { audio.init(); syncMusic(); } }, { capture: true });
+// el audio arranca con el primer toque y se recupera con el siguiente si algo lo cortó (iOS solo lo permite al levantar el dedo)
+const despertarAudio = () => { if (!music.on || !audio.ctx || audio.parado) { audio.init(); syncMusic(); } };
+for (const n of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(n, despertarAudio, { capture: true });
 const narr = new Narrator(document.getElementById('narr'));
+// al cambiar de pestaña o de app se congela el juego: el motor se calla y el audio se suspende (también la música de los menús)
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state.mode === 'race') { audio.silence(); haptics.silence(); } setTimeout(() => { if (document.hidden) audio.ctx?.suspend()?.catch?.(() => { }); }, 180); } else audio.revive(); });      // primero se apaga del todo, así al volver no suena un resto
 narr.enabled = settings.narrator !== false; narr.voz = !!settings.narrVoice;
 audio.setVolume(settings.volume);
 audio.setMusicVolume(settings.musicVol); audio.setSfxVolume(settings.sfxVol); narr.onDuck = (on) => audio.duck(on);
@@ -257,6 +262,8 @@ function show(id) {
   if (id === 'settings') syncSettings();
   if (id !== 'garage' && state.mode === 'menu' && id !== 'loading') showroom.setMode('menu');
   shell?.onShow(id, prev);
+  // la tabla no entra entera en el celular: arranca mostrando la fila del jugador
+  if (id === 'results') setTimeout(() => { const w = $('.res-table-wrap'), e = $('#resTable tr.me'); w.scrollTop = e ? Math.max(0, e.offsetTop - w.clientHeight / 2) : 0; }, 40);
   if (prev !== id && id !== 'menu' && document.body.classList.contains('kbnav')) setTimeout(() => shell?.focusFirst(), 30);
 }
 
@@ -356,7 +363,7 @@ const cinePrepare = () => cineOn ? cine.prepare(activeTeam(), activeLivery(), ac
 // Fondo de cada pantalla. El taller con el coche es solo del Garaje; la mesa con la maqueta, de elegir circuito; el resto, la pista:
 // en acción en la portada, detenida en los menús y con un único coche cuando se elige piloto o equipo.
 function backdrop() {
-  const s = state.screen; if (s === 'title') return { k: 'accion' }; if (s === 'garage' || s === 'menu' && shell.hub === 'garage') return { k: 'taller' };
+  const s = state.screen; if (s === 'title') return { k: 'accion' }; if (s === 'garage') return { k: 'taller' };
   const b = s === 'modes' ? modes?.backdrop() : s === 'online' ? online?.backdrop() : null; if (!b) return { k: 'foto' };
   return b.team ? { k: 'auto', car: { team: b.team, livery: b.garage && allTeams().some(t => t.id === b.team.id) ? garageStore.getLivery(b.team) : null } } : b;
 }
@@ -364,7 +371,7 @@ let bg = { k: 'foto' }, bgPrev = '', pistaVista = -1;
 // Los fondos de los menús son fotos fijas del propio juego en todas las calidades (?cine=vivo: escena 3D, para sacar esas fotos)
 const fondo = createFondo($('#fondo')), conFotos = () => cineOn && params.get('cine') !== 'vivo';
 function fotoDe(b) {   // null: hace falta la escena 3D (coche con pintura propia, taller, historia)
-  if (b.k === 'accion' || b.k === 'foto') return 'menu'; if (b.k === 'mesa') return 'pista-' + (TRACKS[pistaVista] || TRACKS[trackIdx] || TRACKS[0]).id;
+  if (b.k === 'accion' || b.k === 'foto') return 'menu'; if (b.k === 'mesa') return 'pista-' + (TRACKS[b.pista] || TRACKS[pistaVista] || TRACKS[trackIdx] || TRACKS[0]).id;
   if (b.k === 'auto' && b.car && EQUIPOS.has(b.car.team.id) && !(b.car.livery && garageStore.liveries[b.car.team.id])) return 'auto-' + b.car.team.id; return null;
 }
 cine.onCut = () => { const c = $('#gl'); c.classList.remove('corte'); void c.offsetWidth; c.classList.add('corte'); };
@@ -900,14 +907,14 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-go]');
   if (!b) return;
   audio.init(); audio.ui();
-  // desde la pausa: Ajustes y "Volver" regresan a la pausa
-  if (state.mode === 'race' && state.paused) { show(b.dataset.go === 'settings' ? 'settings' : 'pause'); return; }
+  // desde la pausa: Ajustes y Controles se abren y "Volver" regresa a la pausa
+  if (state.mode === 'race' && state.paused) { show(['settings', 'controls'].includes(b.dataset.go) ? b.dataset.go : 'pause'); return; }
   if (b.dataset.go === 'tracks') setRaceMode('quick');
   show(b.dataset.go);
 });
 // modos de juego (Modo historia, Campeonato, Clasificación y Carrera): pantalla #modes de js/modes/ui.js
 modes = initModes({
-  show, startRace, toMenu, allTeams, audio,
+  show, startRace, toMenu, allTeams, audio, aviso,
   drawTrackMap: (cv, def, W, H) => drawTrackMap(cv, def, W, H, false),
   getDifficulty: () => difficulty, setDifficulty: (v) => { difficulty = v; store.set('diff', v); },
   getTrack: () => trackIdx, setTrack: (i) => { trackIdx = i; store.set('track', i); },
@@ -920,7 +927,8 @@ modes = initModes({
   presets: (t) => { const T = allTeams().find(x => x.id === t.id); return T ? garageStore.getPresets(T) : null; }, livery: (t) => garageStore.getLivery(t), setLivery: (t, l) => garageStore.setLivery(t, l),
   onRender: (view, trk) => { pistaVista = trk ?? pistaVista; if (state.screen !== 'modes') return; shell?.zoneFor(view.mode, view.tab); if (trk != null) feedSet(trk); },
   // Contrarreloj (formato en solitario del modo Clasificación): conserva el flujo, la validez y los récords propios
-  startTimeTrial: (tIdx, teamId) => { trackIdx = tIdx; store.set('track', tIdx); const i = allTeams().findIndex(t => t.id === teamId); if (i >= 0) { teamIdx = i; saveTeam(i); } startRace({ timeTrial: true }); }
+  mejorContrarreloj: (id, cat) => career.ttBest[claveTT(id, cat)] || null,
+  startTimeTrial: (tIdx, teamId, equipoF2 = null) => { trackIdx = tIdx; store.set('track', tIdx); if (equipoF2) return startRace({ timeTrial: true, team: equipoF2 }); const i = allTeams().findIndex(t => t.id === teamId); if (i >= 0) { teamIdx = i; saveTeam(i); } startRace({ timeTrial: true }); }
 });
 $('#storyBtn').onclick = () => { audio.init(); audio.uiSfx('confirm'); modes.openStory(); };
 $('#champBtn').onclick = () => { audio.init(); audio.uiSfx('confirm'); modes.openChampionship(); };
@@ -1030,7 +1038,10 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyP') hx?.pitBtn(false); });
-addEventListener('blur', () => { keys.clear(); hx?.pitBtn(false); for (const k in touch) touch[k] = 0; });
+// soltar todo: al perder el foco, al pasar a otra app y si el sistema se tragó el «levantar» de un dedo (ya no queda ninguno apoyado)
+const sueltas = []; function soltarTodo() { keys.clear(); hx?.pitBtn(false); for (const k in touch) touch[k] = 0; for (const f of sueltas) f(); }
+addEventListener('blur', soltarTodo); addEventListener('pagehide', soltarTodo); document.addEventListener('visibilitychange', () => { if (document.hidden) soltarTodo(); });
+for (const n of ['touchend', 'touchcancel']) addEventListener(n, e => { if (!e.touches.length) for (const f of sueltas) f(true); });
 addEventListener('pointerdown', () => { if (state.mode === 'race' && race && race.phase === 'intro') skipIntro(); else if (state.mode === 'race' && race?.podium && !race.podium.over && race.podium.t > .8) skipPodium(race); });
 $('#rebBtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); rebobinar(); });
 $('#prompt').addEventListener('pointerdown', e => { if (e.currentTarget.classList.contains('act')) { e.stopPropagation(); respawn(); } });
@@ -1101,7 +1112,7 @@ function applyTouchMode() {
   });
   const end = e => { if (!ptrs.delete(e.pointerId)) return; lado.delete(e.pointerId); if (e.pointerId === lead) lead = null; upd(); };
   zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end); zone.addEventListener('lostpointercapture', end);
-  addEventListener('blur', () => { ptrs.clear(); lado.clear(); lead = null; upd(); });
+  sueltas.push(() => { if (!ptrs.size) return; ptrs.clear(); lado.clear(); lead = null; upd(); });
   addEventListener('resize', () => { bL = null; applyTouchMode(); });
 }
 // pedales: una sola zona para freno y acelerador. Cada dedo se asigna al pedal bajo su posición y puede deslizarse
@@ -1159,7 +1170,7 @@ const PEDAL_MIN = { brake: .35, gas: .45 };
     ptrs.delete(e.pointerId); if (salto) { clearTimeout(gracia); gracia = setTimeout(upd, 130); } else upd();
   };
   zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end); zone.addEventListener('lostpointercapture', end);
-  addEventListener('blur', () => { clearTimeout(gracia); ptrs.clear(); upd(); });
+  sueltas.push(soloDedos => { if (soloDedos && !ptrs.size) return; clearTimeout(gracia); ptrs.clear(); upd(); }); addEventListener('resize', () => { if (ptrs.size) medir(); });
 }
 $$('#touch [data-k]').forEach(b => {
   const k = b.dataset.k;
@@ -1195,7 +1206,7 @@ function shapeTouch(raw, v) {
   const a = Math.min(1, Math.max(0, (Math.abs(raw) - .05) / .95)), k = clamp((v - 15) / 60, 0, 1);
   return Math.sign(raw) * a ** (1.3 + .45 * k + (TOUCH_EXPO[settings.touchSens] || 0));
 }
-let padPrev = {};
+let padPrev = {}, padNuevo = false;   // padNuevo: al volver de la pausa, lo que ya está apretado no cuenta como recién apretado
 // reloj de entrada: avanza con el dt de cada fotograma de juego (igual al tiempo real jugando, y determinista
 // en simulación acelerada o en máquinas lentas)
 let inputClock = 0;
@@ -1216,8 +1227,10 @@ function readInput(dt = 0) {
     if (Math.abs(ax) > .1) { steer = Math.sign(ax) * ((Math.abs(ax) - .1) / .9) ** 1.5; linear = false; }
     const rt = p.buttons[7]?.value || 0, lt = p.buttons[6]?.value || 0;
     if (rt > .04) throttle = Math.max(throttle, rt); if (lt > .04) brake = Math.max(brake, lt);
-    const any = p.buttons.some(b => b.pressed);
+    const any = p.buttons.some(b => b.pressed), leer = () => ({ a: p.buttons[0]?.pressed, x: p.buttons[2]?.pressed, y: p.buttons[3]?.pressed, start: p.buttons[9]?.pressed, b: p.buttons[1]?.pressed, back: p.buttons[5]?.pressed, pit: p.buttons[4]?.pressed, up: p.buttons[12]?.pressed, down: p.buttons[13]?.pressed, any });
+    if (padNuevo) { padNuevo = false; padPrev = leer(); }
     if (any && !padPrev.any && race && race.phase === 'intro') skipIntro();
+    if (any && !padPrev.any && race?.podium && !race.podium.over && race.podium.t > .8) skipPodium(race);
     if (p.buttons[0]?.pressed && !padPrev.a && race?.phase === 'race' && !state.paused) otPulso = true;
     if (p.buttons[2]?.pressed && !padPrev.x) cycleHudLevel();
     if (p.buttons[3]?.pressed && !padPrev.y) cycleCam();
@@ -1226,7 +1239,7 @@ function readInput(dt = 0) {
     if (!!p.buttons[4]?.pressed !== !!padPrev.pit) hx?.pitBtn(!!p.buttons[4]?.pressed);
     if (p.buttons[9]?.pressed && !padPrev.start) togglePause();
     if (p.buttons[1]?.pressed && !padPrev.b && state.screen === 'hud') respawn();
-    padPrev = { a: p.buttons[0]?.pressed, x: p.buttons[2]?.pressed, y: p.buttons[3]?.pressed, start: p.buttons[9]?.pressed, b: p.buttons[1]?.pressed, back: p.buttons[5]?.pressed, pit: p.buttons[4]?.pressed, up: p.buttons[12]?.pressed, down: p.buttons[13]?.pressed, any };
+    padPrev = leer();
     break;
   }
   const overtake = detectOvertake(throttle, inputClock);
@@ -1238,8 +1251,10 @@ const isPortraitPhone = () => innerHeight > innerWidth && innerWidth < 820;
 function checkOrientation() {
   const p = isPortraitPhone();
   document.body.classList.toggle('portrait', p);
-  if (p && state.mode === 'race' && race && race.phase === 'race' && !state.paused) togglePause();
+  if (p) pausaVertical();
 }
+// con el teléfono en vertical el aviso de girar tapa todo: la carrera espera, también si se giró durante la presentación o el semáforo
+function pausaVertical() { if (state.mode === 'race' && race && (race.phase === 'race' || race.phase === 'lights') && !state.paused && isPortraitPhone()) togglePause(); }
 addEventListener('resize', checkOrientation);
 addEventListener('orientationchange', checkOrientation);
 let triedLock = false;
@@ -1298,8 +1313,15 @@ function disposeObject(o) {
 }
 
 const INTRO_T = 7.5;
+// si la carga falla a mitad de camino (memoria, red, un modelo dañado) no se queda en la pantalla de carga: se vuelve atrás y se avisa
 async function startRace(opts = {}) {
   if (state.mode === 'loading') return;
+  try { await cargarCarrera(opts); } catch (e) {
+    console.error('No se pudo cargar la carrera', e); if (race) endRace(); enPista(false); opts.event?.net?.leaveRace(); enterMenuScene();
+    if (opts.event?.onExit) opts.event.onExit(); else show('menu'); aviso('No se pudo cargar la carrera. Prueba otra vez; si se repite, baja la calidad en Ajustes.');
+  }
+}
+async function cargarCarrera(opts) {
   state.mode = 'loading'; state.paused = false;
   audio.init();
   // evento de un modo (Historia, Campeonato, Clasificación, Carrera): circuito, inscritos, parrilla y sesión
@@ -1320,7 +1342,7 @@ async function startRace(opts = {}) {
   const raceScene = new THREE.Scene();
   scene = raceScene;
   const def = Object.assign({}, TRACKS[tIdx]);
-  const cats = [...new Set(ev ? ev.entries.map(e => e.team.cat === 'F2' ? 'F2' : 'F1') : [activeTeam().cat === 'F2' ? 'F2' : 'F1'])], modelos = Promise.all([preloadCars(cats), preloadPeople()]);   // baja en paralelo con el circuito
+  const cats = [...new Set(ev ? ev.entries.map(e => e.team.cat === 'F2' ? 'F2' : 'F1') : [(opts.team || activeTeam()).cat === 'F2' ? 'F2' : 'F1'])], modelos = Promise.all([preloadCars(cats), preloadPeople()]);   // baja en paralelo con el circuito
   if (envLab) await preloadSocios(); else await preloadWorld(settings.quality, def);   // kit 3D del circuito (si falla, versión procedural)
   const track = buildTrack(def, settings.quality, { lab: !!envLab });
   raceScene.add(track.group);
@@ -1331,9 +1353,9 @@ async function startRace(opts = {}) {
   await modelos;
   await nextFrame();
   // parrilla: 10 coches, el jugador sale 8º con su librea y mejoras activas del Garaje
-  const playerTeam = activeTeam();
-  const playerLivery = activeLivery();
-  const playerUpgrades = activeUpgrades();
+  const playerTeam = opts.team || activeTeam();      // opts.team: contrarreloj con un equipo de F2, que no pasa por el Garaje
+  const playerLivery = opts.team ? null : activeLivery();
+  const playerUpgrades = opts.team ? null : activeUpgrades();
   // en un evento manda el equipo elegido allí, no el que esté puesto en el Garaje
   const evTeam = ev?.useGarage ? allTeams().find(t => t.id === ev.entries.find(e => e.isPlayer)?.team.id) : null;
   const timeTrial = !ev && !!opts.timeTrial && !opts.championshipRound;
@@ -1400,7 +1422,7 @@ async function startRace(opts = {}) {
     scene: raceScene, def, track, env, cars, player, fx, skids, laps: ev ? (ev.timed ? 999 : ev.laps) : resolveLaps(def, laps),
     championshipRound: !ev && !!opts.championshipRound, timeTrial, ttValid: [], ttLim: 0,
     event: ev, timed: ev?.timed ? newTimedState(ev, cars) : null,
-    time: -1, phase: 'intro', phaseT: 0, cam: settings.cam,
+    ttTeam: opts.team || null, time: -1, phase: 'intro', phaseT: 0, cam: settings.cam,
     camPos: new THREE.Vector3(), camLook: new THREE.Vector3(), shake: 0, fov: 62, pull: 0,
     lastPos: cars.indexOf(player) + 1, results: null, lightsOut: 0, finishT: 0, perfectStart: false, lastApex: -99,
     stats: { top: 0, overtakes: 0, perfect: 0, hits: 0 }, lastOvertakeT: -9, slipT: 0, slipToastT: -99,
@@ -1535,13 +1557,13 @@ function togglePause() {
     $('#quit b').textContent = race.event ? (race.timed ? 'Terminar sesión' : 'Abandonar carrera') : 'Salir al menú';
     $('#pauseCam b').textContent = 'Cámara: ' + CAM_NAMES[race.cam];
     $('#pauseHud b').textContent = 'HUD: ' + HUD_LABELS[settings.hudLevel];
-    show('pause'); audio.silence(); haptics.silence();
-  } else show('hud');
+    show('pause'); audio.silence(); haptics.silence(); if (!race.net) narr.stop();
+  } else { padNuevo = true; show('hud'); }
 }
 $('#resume').onclick = () => togglePause();
 $('#pauseHud').onclick = () => { audio.ui(); cycleHudLevel(); };
 $('#pauseCam').onclick = () => { race.cam = (race.cam + 1) % CAM_NAMES.length; $('#pauseCam b').textContent = 'Cámara: ' + CAM_NAMES[race.cam]; };
-$('#restart').onclick = () => { const ev = race?.event, isChamp = !!race?.championshipRound, tt = !!race?.timeTrial; state.paused = false; startRace(ev ? { event: ev } : { championshipRound: isChamp, timeTrial: tt }); };
+$('#restart').onclick = () => { const ev = race?.event, isChamp = !!race?.championshipRound, tt = !!race?.timeTrial, team = race?.ttTeam; state.paused = false; startRace(ev ? { event: ev } : { championshipRound: isChamp, timeTrial: tt, team }); };
 $('#quit').onclick = () => {
   state.paused = false;
   // en un evento, salir cierra la sesión con lo hecho hasta ahora (carrera: abandono; cronometrada: tiempos marcados)
@@ -1556,7 +1578,7 @@ $('#again').onclick = () => {
     trackIdx = ch.round % TRACKS.length;
     startRace({ championshipRound: true });
   } else {
-    startRace({ timeTrial: !!race?.timeTrial });
+    startRace({ timeTrial: !!race?.timeTrial, team: race?.ttTeam });
   }
 };
 $('#toMenu').onclick = () => { endRace(); toMenu(); }; // la sesión del evento ya está registrada al mostrar resultados
@@ -2396,6 +2418,8 @@ function simulateRemainingStages(r) {
     if (cuts[k] != null && k < tm.stages.length - 1) { const keep = new Set(ids.slice(0, cuts[k])); const out = ids.filter(id => !keep.has(id)); tm.elimOrder = [...out, ...tm.elimOrder]; for (const c of alive) if (!keep.has(c.driverId)) c.eliminated = true; }
   }
 }
+// registra la sesión en su modo; si algo falla, los resultados se muestran igual y se puede salir
+function cerrarEvento(r, result) { let out = null; try { out = r.event.onDone?.(result) || null; } catch (e) { console.error('No se pudo registrar la sesión', e); } return r.eventOut = out; }
 function finishTimedSession(r) {
   const tm = r.timed;
   if (tm.done) return;
@@ -2418,8 +2442,7 @@ function finishTimedSession(r) {
   result.tele = r.tele?.resumen() || null; r.phase = 'done'; r.phaseT = 0;
   for (const c of r.cars) if (!c.isPlayer) toGarage(c);
   if (!p.ai) p.ai = new AIDriver(p.phys, .8, 0);
-  const out = r.event.onDone ? r.event.onDone(result) : null;
-  r.eventOut = out;
+  const out = cerrarEvento(r, result);
   if (result.player.pos === 1 && r.event.session.type !== 'practice') tv.stage('pole'); else if (tm.stages.length > 1 && r.player.eliminated) tv.stage('fuera');
   renderEventResults(r, result, out);
 }
@@ -2483,8 +2506,7 @@ function showEventRaceResults(r, sorted, fastest) {
     player: { pos: sorted.indexOf(p) + 1, grid: p.grid + 1, dnf: !!p.dnf, dsq: !!p.dsq && !p.dnf, warnings: warn[p.driverId] || 0, penaltySec: pen[p.driverId] || 0, best: p.phys.bestLap, lapCv: lapCv(p.phys.lapTimes.filter((_, i) => p.phys.lapValid[i])), wallHits: r.stats.hits, overtakes: r.stats.overtakes }
   };
   result.player.motivo = p.dnf ? r.motivo || null : null; const bal = result.tactica = r.suc?.balance() || null; result.tele = r.tele?.resumen() || null;
-  const out = r.event.onDone ? r.event.onDone(result) : null;
-  r.eventOut = out;
+  const out = cerrarEvento(r, result);
   const myPos = result.player.pos;
   $('#resTable thead').innerHTML = `<tr><th>Pos.</th><th>Piloto</th><th class="hm">Escudería</th><th>Tiempo</th><th>Pen.</th><th class="hm">${out?.points ? 'Pts.' : 'V. rápida'}</th></tr>`;
   if (out?.points) [...$('#resTable tbody').rows].forEach((tr, i) => { const td = tr.lastElementChild; const pts = out.points[sorted[i].driverId] || 0; td.textContent = pts ? '+' + pts : '—'; td.classList.toggle('fl', sorted[i].driverId === result.fastest); });
@@ -2512,7 +2534,7 @@ function showTimeTrialResults(r) {
   const valid = laps.map((_, i) => r.ttValid[i] !== false);
   const validTimes = laps.filter((_, i) => valid[i]);
   const best = validTimes.length ? Math.min(...validTimes) : Infinity;
-  const prevRec = career.ttBest[r.def.id];
+  const prevRec = career.ttBest[claveTT(r.def.id, r.category)];
   const rec = isFinite(best) && (!prevRec || best < prevRec);
   $('#resTable thead').innerHTML = '<tr><th>Vuelta</th><th>Tiempo</th><th>Δ mejor</th><th>Estado</th></tr>';
   $('#resTable tbody').innerHTML = laps.map((t, i) => {
@@ -2533,7 +2555,7 @@ function showTimeTrialResults(r) {
     [r.stats.top + ' km/h', 'Velocidad punta'],
     [`${laps.length - nInvalid}/${laps.length}`, 'Vueltas válidas']
   ].map(([v, n, hl]) => `<div class="${hl ? 'hl' : ''}"><span>${n}</span><b>${v}</b></div>`).join('');
-  if (rec) { career.ttBest[r.def.id] = best; store.set('career', career); }
+  if (rec) { career.ttBest[claveTT(r.def.id, r.category)] = best; store.set('career', career); }
   $('#hud').classList.remove('cinematic'); $('#hud').classList.add('done');
   $('#centerMsg').classList.remove('show'); $('#toasts').innerHTML = ''; $('#penBanner').classList.remove('show');
   r.resultsShown = false; r.doneAt = performance.now();
@@ -2541,8 +2563,8 @@ function showTimeTrialResults(r) {
 }
 
 // ---------------- bucle ----------------
-const clock = new THREE.Clock();
-let fpsAcc = 0, fpsN = 0, fpsShowAcc = 0, fpsShowN = 0;
+const clock = { last: performance.now(), elapsedTime: 0, getDelta() { const n = performance.now(), d = (n - this.last) / 1000; this.last = n; this.elapsedTime += d; return d; } };
+let fpsAcc = 0, fpsN = 0, fpsShowAcc = 0, fpsShowN = 0, fpsPeor = 0, cpuT0 = 0, cpuAcc = 0;
 const SOLID = new Set(['tracks', 'settings', 'controls', 'loading', 'championship', 'modes', 'online']);
 function updateDynRes(dt) {
   if (!settings.dynRes || state.mode !== 'race') return;
@@ -2572,7 +2594,7 @@ function frameDt(now, raw) {
   pace.debt += real - pace.ema; const pay = pace.debt * .15; pace.debt -= pay; return Math.max(.001, pace.ema + pay);
 }
 function frame(now = performance.now()) {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); cpuT0 = performance.now();
   const rawDt = clock.getDelta();
   const dt = frameDt(now, rawDt);
   const t = clock.elapsedTime;
@@ -2592,6 +2614,7 @@ function frame(now = performance.now()) {
     }
   } else if (state.mode === 'race' && race) {
     fondo.quitar();
+    if (!state.paused) pausaVertical();
     if ((!state.paused || race.net) && !window.__freeze) raceUpdate(Math.min(dt, .05));
     if (envLab) envLab.update(camera, t);
     if (state.paused || state.screen === 'results') pollMenuPad(dt);
@@ -2604,8 +2627,9 @@ function finFrame(rawDt) {
   fpsAcc += rawDt; fpsN++;
   if (fpsAcc > 1) { window.__fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   if (settings.showFps) {
-    fpsShowAcc += rawDt; fpsShowN++;
-    if (fpsShowAcc > .5) { $('#fps').textContent = `${Math.round(fpsShowN / fpsShowAcc)} FPS · ${Math.round(renderer.getPixelRatio() * 100) / 100}x`; fpsShowAcc = 0; fpsShowN = 0; }
+    fpsShowAcc += rawDt; fpsShowN++; fpsPeor = Math.max(fpsPeor, rawDt); cpuAcc += performance.now() - cpuT0;
+    // ms por cuadro (media y peor del último segundo), lo que tarda el código del juego y la escala de imagen que se está usando
+    if (fpsShowAcc > 1) { $('#fps').textContent = `${Math.round(fpsShowN / fpsShowAcc)} FPS · ${(fpsShowAcc / fpsShowN * 1000).toFixed(1)} ms · peor ${Math.round(fpsPeor * 1000)} · código ${(cpuAcc / fpsShowN).toFixed(1)} · ${Math.round(renderer.getPixelRatio() * (post && !post.direct ? post.scale : 1) * 100) / 100}x`; fpsShowAcc = fpsShowN = fpsPeor = cpuAcc = 0; }
   }
 }
 

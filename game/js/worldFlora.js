@@ -7,6 +7,7 @@ import { conLuz } from './luzHorneada.js';
 import * as THREE from 'three';
 import { WU, wtex, kitGeo, kitExtra, DESK } from './worldKit.js';
 import { recortar } from './recorte.js';
+import { conMuestras } from './textures.js';
 import { bosqueEn } from './bosques.js';
 
 const LIB = 'world_trees';
@@ -40,7 +41,7 @@ function impostorPatch(mat, depth) {
   return mat;
 }
 function treeMat() {
-  const m = new THREE.MeshLambertMaterial({ map: wtex('arboles'), vertexColors: true, alphaTest: .4, side: THREE.DoubleSide, alphaToCoverage: true, emissive: '#8fa07c', emissiveMap: wtex('arboles'), emissiveIntensity: CONTRALUZ.v });
+  const m = new THREE.MeshLambertMaterial({ map: wtex('arboles'), vertexColors: true, alphaTest: .4, side: THREE.DoubleSide, alphaToCoverage: conMuestras(), emissive: '#8fa07c', emissiveMap: wtex('arboles'), emissiveIntensity: CONTRALUZ.v });
   m.onBeforeCompile = (sh) => {
     conLuz(sh, { a: .25, f: .8 });
     sh.uniforms.uWet = WU.uWet; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet;')
@@ -99,7 +100,7 @@ export function buildForest(c) {
   if (suelo !== 'ciudad' && dens > .3) for (const [rd, n, sc] of [[inner + 280, baja ? 260 : 520, 1.5], [inner + 900, baja ? 220 : 460, 2.1]]) for (let k = 0; k < n; k++) { const a = (k + R()) / n * 6.283, r = rd * (1 + .06 * Math.sin(a * 5 + seed) + .05 * (R() - .5)); if (masa && !masa(cx + Math.cos(a) * r, cz + Math.sin(a) * r) && R() > .3) continue; add(cx + Math.cos(a) * r, cz + Math.sin(a) * r, sc * (.8 + R() * .5), tall[Math.floor(R() * tall.length)], false); }
 
   const n = trees.length, g = new THREE.BufferGeometry(), pg = new THREE.PlaneGeometry(1, 1); pg.translate(0, .5, 0); g.setIndex(pg.index); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, pg.attributes[k]);
-  const at = new Float32Array(n * 4), imp = new THREE.InstancedMesh(g, impostorPatch(new THREE.MeshLambertMaterial({ map: wtex('arboles'), alphaTest: .42, alphaToCoverage: quality === 'alta' || quality === 'ultra', emissive: '#8fa07c', emissiveMap: wtex('arboles'), emissiveIntensity: CONTRALUZ.v }), false), n);
+  const at = new Float32Array(n * 4), imp = new THREE.InstancedMesh(g, impostorPatch(new THREE.MeshLambertMaterial({ map: wtex('arboles'), alphaTest: .42, alphaToCoverage: conMuestras(), emissive: '#8fa07c', emissiveMap: wtex('arboles'), emissiveIntensity: CONTRALUZ.v }), false), n);
   const lado = {}; for (let k = 0; k < NE; k++) for (const v of [0, 1]) lado[celda(k, v)] = kitExtra(treeName(k, v), LIB).lado || 14;
   trees.forEach((t, j) => {
     const cell = celda(t[4], t[5]), L = lado[cell] * t[3], e = t.esbelto = .88 + R() * .3; _m.makeScale(L, L * e, L); _m.setPosition(t[0], t[1] - .15, t[2]); imp.setMatrixAt(j, _m);
@@ -112,7 +113,9 @@ export function buildForest(c) {
   const capS = baja ? 0 : Math.min(n, quality === 'ultra' ? 1600 : quality === 'alta' ? 800 : 450), aS = new THREE.InstancedBufferAttribute(new Float32Array(capS * 4), 4); let sha = null, nCerca = 0, nSom = 0;
   if (capS) {
     const gs2 = new THREE.BufferGeometry(); gs2.setIndex(pg.index); for (const k of ['position', 'normal', 'uv']) gs2.setAttribute(k, pg.attributes[k]); gs2.setAttribute('aTree', aS); aS.setUsage(THREE.DynamicDrawUsage);
-    sha = new THREE.InstancedMesh(gs2, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), capS); sha.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sha.frustumCulled = false; sha.castShadow = true; sha.name = 'mundo_arboles_sombra';
+    // three.js pisa el mapa y el recorte del material de sombra con los de este: sin ellos cada árbol daba la sombra de un cartel rectangular.
+    // De dos caras: la mitad de los árboles va en espejo (aTree.z = -1) y con una sola la otra mitad se quedaba sin sombra
+    sha = new THREE.InstancedMesh(gs2, new THREE.MeshBasicMaterial({ map: wtex('arboles'), alphaTest: .42, side: THREE.DoubleSide, colorWrite: false, depthWrite: false }), capS); sha.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sha.frustumCulled = false; sha.castShadow = true; sha.name = 'mundo_arboles_sombra';
     sha.customDepthMaterial = impostorPatch(new THREE.MeshDepthMaterial({ map: wtex('arboles'), alphaTest: .5, depthPacking: THREE.RGBADepthPacking }), true);
     sha.onBeforeRender = () => { sha.count = 0; }; sha.onBeforeShadow = (r, o, cm, lc) => { sha.count = lc.right > 100 ? nSom : nCerca; }; track.group.add(sha);
   }

@@ -21,7 +21,7 @@ export function createGarageCrew({ parent, quality }) {
   const group = new THREE.Group(); group.name = 'garageCrew'; parent.add(group);
   let team = null, crew = [], ready = false, wipe = null, busy = 0, model = null;
   // apoyo en el suelo: el suelo horneado no recibe sombras directas
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.62)'); g.addColorStop(.45, 'rgba(0,0,0,.3)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.85)'); g.addColorStop(.32, 'rgba(0,0,0,.62)'); g.addColorStop(.62, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }
   const bt = new THREE.CanvasTexture(cv), bm = new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false, toneMapped: false }), bg = new THREE.PlaneGeometry(1.05, 1.05).rotateX(-PI / 2);
   // vapor de pintura
   const N = 110, pos = new Float32Array(N * 3), age = new Float32Array(N).fill(9), vel = new Float32Array(N * 3), mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); mg.setAttribute('a', new THREE.BufferAttribute(age, 1));

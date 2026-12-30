@@ -31,10 +31,10 @@ export function newCareer({ nombre, apellido, nat, num, abrev, calendar = 'compl
 }
 const newPData = () => ({ tests: 0, testGaps: [], sessions: 0, notes: [] });
 
-function initialOffers(save) {
+function initialOffers(save, ya = []) {
   const w = save.world, p = player(w), nRaces = racesPerSeason(save, 'F2');
   const ts = teamsOf(w, 'F2').sort((a, b) => b.car - a.car).slice(3); // equipos medios y modestos apuestan por un debutante
-  const chosen = [];
+  const chosen = [], otros = ts.filter(t => !ya.includes(t.id)); if (otros.length >= 3) ts.splice(0, ts.length, ...otros);
   while (chosen.length < 3 && ts.length) chosen.push(ts.splice(Math.floor(rnd(w) * ts.length), 1)[0]);
   return chosen.map(t => {
     const salary = salaryFor(w, p, t, 'titular');
@@ -106,24 +106,31 @@ export function negotiateOffer(save, offerId, ask) {
   if (o.initial) { // los equipos de F2 negocian igual que el resto
     const r = negotiate(save.world, o, ask);
     if (r.result === 'acepta') o.status = 'abierta', o.agreed = true;
-    return r;
+    reponerIniciales(save); return r;
   }
   return negotiate(save.world, o, ask);
 }
 export function rejectOffer(save, offerId) {
   const o = save.offers.find(x => x.id === offerId); if (o && o.status !== 'firmada') o.status = 'rechazada';
+  if (o?.initial) reponerIniciales(save);
+}
+// en el debut, si rechazaste o perdiste las tres ofertas, llegan otras: sin equipo no se podría empezar
+function reponerIniciales(save) {
+  if (save.phase !== 'contrato_inicial' || save.offers.some(o => o.status === 'abierta' || o.status === 'aceptada_por_equipo')) return;
+  save.offers = initialOffers(save, save.offers.map(o => o.teamId));
+  msg(save, 'Agencia de pilotos', 'Nuevas ofertas en Fórmula 2', 'Otros equipos preguntaron por ti. Compara condiciones y objetivos antes de firmar.', 'ofertas');
 }
 
 // ---------- temporada ----------
 function lineupFor(w, cat) {
-  const out = [];
+  const out = [], alineados = (t) => lineupOf(w, t.id).sort((a, b) => (b.isPlayer && !!b.tempSeat) - (a.isPlayer && !!a.tempSeat)).slice(0, t.seats);   // si el jugador aceptó la sustitución, ese asiento es suyo
   for (const t of teamsOf(w, cat)) {
-    let ds = lineupOf(w, t.id).slice(0, t.seats);
+    let ds = alineados(t);
     // plaza vacía (lesión, despido…): entra el reserva del equipo o un agente libre con contrato temporal
     while (ds.length < t.seats) {
       const reserve = Object.values(w.drivers).find(d => !d.isPlayer && d.contract && d.contract.teamId === t.id && d.contract.role === 'reserva' && !d.contract.loan && !d.tempSeat && d.injuredRounds <= 0);
       const fill = reserve || Object.values(w.drivers).find(d => !d.isPlayer && !d.contract && d.status === 'libre' && !d.tempSeat) || newRookie(w, cat);
-      fill.tempSeat = t.id; ds = lineupOf(w, t.id).slice(0, t.seats);
+      fill.tempSeat = t.id; ds = alineados(t);
     }
     for (const d of ds) out.push({ driverId: d.id, teamId: t.id });
   }
@@ -167,7 +174,7 @@ export function ratingFn(save) {
 export function recordPlayerSession(save, key, result, pinfo, antes = null) {
   const s = save.seasons[playerCat(save)];
   const ev = currentEvent(s);
-  if (!ev) return false;
+  if (!ev || nextSession(ev)?.key !== key) return false; // solo la sesión que toca: un resultado repetido no se cuela en la ronda siguiente
   const pk = `${s.id}:${ev.round}:${key}`;
   if (save.processed[pk]) return false; // nunca se duplica una sesión completada
   const ok = applySession(s, key, result, ev.round);
@@ -211,6 +218,7 @@ export function afterRound(save, roundIdx) {
   if (p.tempSeat && p.tempUntil != null && roundIdx >= p.tempUntil) { const t = w.teams[p.tempSeat]; const fd = w.drivers[p.tempFor]; if (fd && fd.injuredRounds <= 0) fd.tempOut = false; p.tempSeat = null; p.tempUntil = null; msg(save, t.nombre, 'Fin de la sustitución', 'El titular vuelve a estar disponible. El equipo ha tomado nota de tu fin de semana.', 'info'); }
   // recuperación de lesionados
   for (const d of Object.values(w.drivers)) if (d.injuredRounds > 0) { d.injuredRounds--; if (d.injuredRounds <= 0) { d.tempOut = false; for (const x of Object.values(w.drivers)) if (x.tempSeat === raceTeamId(d) && !x.isPlayer && x.tempFor === d.id) { x.tempSeat = null; x.tempFor = null; } } }
+  vencerSustituciones(save, roundIdx);
   const nRounds = save.seasons[pc].events.length;
   if (roundIdx < nRounds - 1) midSeasonMarket(save, roundIdx);
   H.trasRonda(save, roundIdx); refreshLineups(save);      // la historia puede bajarte o subirte del auto
@@ -272,7 +280,16 @@ function refreshLineups(save) {
   }
 }
 
+// una sustitución vale solo para las rondas en que falta el titular: sin respuesta a tiempo, se vence (también al cambiar de año o si ya no eres reserva)
+export function vencerSustituciones(save, roundIdx = Infinity) {
+  const w = save.world, p = player(w), c = p.contract;
+  for (const m of save.inbox) {
+    const a = m.action; if (a?.type !== 'replacement' || a.status !== 'pendiente') continue;
+    if (m.year !== w.year || roundIdx >= a.until || p.tempSeat || !c || c.teamId !== a.teamId || c.role !== 'reserva' || c.loan) a.status = 'vencida';
+  }
+}
 export function answerReplacement(save, msgId, accept) {
+  vencerSustituciones(save, (save.seasons[playerCat(save)]?.round ?? 0) - 1);
   const m = save.inbox.find(x => x.id === msgId); const a = m && m.action;
   if (!a || a.type !== 'replacement' || a.status !== 'pendiente') return false;
   const w = save.world, p = player(w);
@@ -281,6 +298,7 @@ export function answerReplacement(save, msgId, accept) {
     // el sustituto provisional que el equipo había colocado mientras el jugador decidía deja la plaza
     for (const x of Object.values(w.drivers)) if (!x.isPlayer && x.tempSeat === a.teamId && (!x.tempFor || x.tempFor === a.forId)) { x.tempSeat = null; x.tempFor = null; }
     p.tempSeat = a.teamId; p.tempUntil = a.until; p.tempFor = a.forId; w.drivers[a.forId].tempOut = true; save.pdata.replacements = (save.pdata.replacements || 0) + 1;
+    vencerSustituciones(save);      // un solo asiento a la vez
   } else { const t = w.teams[a.teamId]; const fill = Object.values(w.drivers).find(x => !x.isPlayer && !x.contract && x.status === 'libre' && !x.tempSeat); if (fill) { fill.tempSeat = t.id; fill.tempFor = a.forId; } }
   refreshLineups(save);
   return true;
@@ -376,12 +394,14 @@ export function concludeSeason(save) {
   for (const d of Object.values(w.drivers)) if (!d.isPlayer && d.status !== 'retirado' && !d.contract && (d.age >= 38 || (d.age >= 35 && d.perf < 62))) { d.status = 'retirado'; w.log.push({ year: w.year, text: `${d.nombre} ${d.apellido} anuncia su retirada` }); }
   for (const d of Object.values(w.drivers)) { d.tempSeat = null; d.tempUntil = null; d.tempFor = null; d.tempOut = false; d.injuredRounds = 0; }
   for (const d of Object.values(w.drivers)) if (!d.isPlayer && d.status !== 'retirado') developAI(w, d);
+  vencerSustituciones(save);
   save.history.push(summary);
   p.history.push({ year: w.year, cat: pcat, team: summary.team, role: summary.role, champPos: summary.champPos, wins: pst.wins || 0, podiums: pst.podiums || 0, starts: pst.starts || 0, points: save.seasons[pcat].points[p.id] || 0 });
   // ofertas del mercado para el jugador (además de la renovación o cesión que proponga su equipo)
   const nR = racesPerSeason(save, 'F1');
   const market = H.aplicarMercado(save, generateOffers(w, { nRaces: nR }), nR);
   save.offers = [...(save.offers.filter(o => o.status === 'abierta' && o.fromTeamDecision)), ...market];
+  if (!summary.role && !p.contract && !save.offers.length) volverAEmpezar(save, nR);
   save.phase = 'mercado';
   const lines = [];
   if (pe) lines.push(`Clasificación final: P${champPos}. Rendimiento ${p.perf} · Reputación ${p.rep} · Potencial ${p.pot}.`);
@@ -391,6 +411,13 @@ export function concludeSeason(save) {
   else msg(save, 'Agencia de pilotos', `${save.offers.filter(o => o.status === 'abierta').length} oferta(s) para ${w.year + 1}`, 'Revisa cada oferta: puedes aceptarla, rechazarla o negociar salario, duración, rol y nivel de objetivos.', 'ofertas');
   H.cierre(save);
   return true;
+}
+
+// después de un año entero sin asiento el equipo más modesto de F2 con un asiento vacante da otra oportunidad. Si ese invierno no hay ninguno, llega al siguiente
+function volverAEmpezar(save, nRaces) {
+  const w = save.world, p = player(w), y = w.year + 1, t = teamsOf(w, 'F2').filter(x => vacancies(w, x, y).titular > 0).sort((a, b) => a.prestige - b.prestige)[0]; if (!t) return;
+  const o = { id: 'of' + (w.nextId++), teamId: t.id, cat: 'F2', role: 'titular', salary: salaryFor(w, p, t, 'titular'), years: 1, level: 'estandar', interest: .4, rounds: 0, patience: 2, status: 'abierta', year: y, nRaces };
+  o.objectives = makeObjectives(w, t.id, 'titular', nRaces, 'estandar'); save.offers.push(o); ((w.heldSeats ||= {})[t.id] ||= { titular: 0, reserva: 0 }).titular++;
 }
 
 function applyDecision(save, d, dec, f) {

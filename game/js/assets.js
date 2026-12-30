@@ -48,8 +48,10 @@ export const loadModel = (name) => once(name, async () => {
 // 'baja' | 'media' usan las versiones livianas de assets/m/ (tools/texturas-ligeras.py): menos descarga y mucha menos memoria al abrirlas.
 // Las del suelo solo en Baja: en Media se ven de cerca y van completas.
 const LIG = /^(people_(cara_\d+|mask|n)|world_(arboles|gente))\.webp$/, SUELO = /^(world_\w+_[cn]|people_frente_\d+)\.webp$/;
-let nivel = 'alta'; export const setTexNivel = q => { nivel = q; };
-const cual = f => (nivel === 'baja' || nivel === 'media') && LIG.test(f) || nivel === 'baja' && SUELO.test(f) ? 'm/' + f : f;
+// En el celular, la tela, las máscaras de la ropa, los árboles y el público van siempre livianos (67 MB menos): en esa pantalla no se distinguen. Las caras no se tocan.
+const ROPA = /^(people_(mask|n)|world_(arboles|gente))\.webp$/;
+let nivel = 'alta', celular = false; export const setTexNivel = q => { nivel = q; }, setTexCelular = v => { celular = v; };
+const cual = f => (nivel === 'baja' || nivel === 'media') && LIG.test(f) || nivel === 'baja' && SUELO.test(f) || celular && ROPA.test(f) ? 'm/' + f : f;
 export const loadTexture = (file, { srgb = true, flipY = false } = {}) => once(file = cual(file), async () => {
   const t = await texLoader.loadAsync(BASE + file);
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = flipY;

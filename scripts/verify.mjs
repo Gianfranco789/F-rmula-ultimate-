@@ -56,7 +56,7 @@ try {
     });
     ok('Carga del menú sin errores', own(errors).length === 0, own(errors).join(' | '));
     ok('Recursos locales sin fallos', own(failed).length === 0, own(failed).join(', '));
-    ok('Three.js r170 desde vendor/', info.three === '170', 'REVISION ' + info.three);
+    ok('Three.js r188 desde vendor/', info.three === '188', 'REVISION ' + info.three);
     ok('13 circuitos (12 actuales y 1 histórico)', info.tracks.length === 13, info.tracks.join('; '));
     ok('11 equipos (parrilla real de F1 2026)', info.teams.length === 11, info.teams.join(', '));
     ok('9 pantallas (carga, menú, garaje, circuitos, ajustes, controles, HUD, pausa, resultados)', info.sections.length === 9, info.sections.join(', '));

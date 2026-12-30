@@ -17,9 +17,9 @@ export function createOnline(api) {
   const keep = () => api.store.set('online', me), byId = id => P.find(p => p.id === id) || P[0];
 
   async function open() {
-    api.show('online'); if (ses) { render(); return; } if (st !== 'inicio') st = 'inicio'; render();
+    api.show('online'); if (ses) { onSession('vuelta'); return; } if (st !== 'inicio') st = 'inicio'; render();
     if (stopLobby) return; busy = true; render(); const r = await getRoom(); busy = false;
-    if (!r) { st = 'sin'; render(); return; } st = 'inicio'; stopLobby = await watchLobby(l => { rooms = l || []; if (!ses && api.state.screen === 'online') render(); }); render();
+    if (!r) { st = 'sin'; render(); return; } st = 'inicio'; render(); try { stopLobby = await watchLobby(l => { rooms = l || []; if (!l) stopLobby = null; if (!ses && api.state.screen === 'online') render(); }); } catch (e) { console.warn('Salas abiertas', e); }
   }
   async function enter(c, cfg) {
     if (busy) return; me.nick = cleanNick(me.nick) || 'Piloto ' + (10 + Math.random() * 89 | 0); keep(); busy = true; err = ''; joined = !cfg; render();
@@ -97,6 +97,6 @@ export function createOnline(api) {
   });
   $('#onlineBack').onclick = () => { api.audio?.ui(); if (ses) leave(); else api.toMenu(); };
   // en la sala, el coche del piloto elegido; antes, la pista
-  const backdrop = () => { const d = ses?.cfg && P.find(x => x.id === (ses.people.find(p => p.me)?.pilot || me.pilot)); return d ? { team: d.team } : { k: ses?.cfg ? 'mesa' : 'foto' }; };
+  const backdrop = () => { const d = ses?.cfg && P.find(x => x.id === (ses.people.find(p => p.me)?.pilot || me.pilot)); return d ? { team: d.team } : ses?.cfg ? { k: 'mesa', pista: ses.cfg.track } : { k: 'foto' }; };
   return { open, backdrop, get session() { return ses; } };
 }
