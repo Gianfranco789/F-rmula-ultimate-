@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import * as T from './textures.js';
 import { solEn } from './circuitData.js';
+import { luzDe } from './luzHorneada.js';
 
 // Sombras en dos cascadas: la luz 0 lleva la caja cercana (nítida, delante de la cámara) y la luz 1 (intensidad 0) una caja
 // grande que solo se redibuja al avanzar. Donde acaba la cercana se funde con la lejana. Se activa solo si la luz 1 es negra.
@@ -37,10 +38,10 @@ import { solEn } from './circuitData.js';
 const PRESETS = {
   // mediodía: cielo limpio y algo velado, luz blanca
   dia: {
-    elev: 44, azim: 35, sun: '#ffedd0', sunI: 5.1, hemiSky: '#b9c0c8', hemiGround: '#7a6f5a', hemiI: .8,
+    elev: 44, azim: 35, sun: '#ffeaca', sunI: 6, hemiSky: '#aab9cf', hemiGround: '#7a6f5a', hemiI: .68,
     zenith: '#3a6fb0', horizon: '#bcd2e4', ground: '#9aa6ad', glow: '#fff4dc', glowAmt: .25, glowPow: 30, sunSize: .0008, sunDisc: 30,
     cloudCover: .55, cloudCol: '#ffffff', cloudShade: '#a9b4c2', cloudScale: .55, streak: 1.6, cloudAmt: .85,
-    fog: '#b9cadb', fogD: .00021, exposure: 1.0, envI: 1.0, horizonSharp: .5, groundEnv: '#5e625e'
+    fog: '#b9cadb', fogD: .00021, exposure: 1.03, envI: .92, horizonSharp: .5, groundEnv: '#5e625e'
   },
   // tarde: sol bajo cálido, contraste suave
   atardecer: {
@@ -78,22 +79,22 @@ const VENUE = {
   // septiembre, llanura padana: sol suave y calima clara
   monza: { horizon: '#cbd8e0', zenith: '#3d70ab', fog: '#c0cdd6', fogD: .00024, cloudCover: .6 },
   // junio en la Riviera: cielo limpio y luz dura
-  montecarlo: { zenith: '#2c66ac', horizon: '#c4dbe9', cloudCover: .66, sunI: 5.2, fogD: .00016, hemiSky: '#c6c6c4', hemiGround: '#857a66', hemiI: .92, sun: '#ffeed4' },
+  montecarlo: { zenith: '#2c66ac', horizon: '#c4dbe9', cloudCover: .66, sunI: 5.82, fogD: .00016, hemiSky: '#c6c6c4', hemiGround: '#857a66', hemiI: .79, sun: '#ffeed4' },
   // julio inglés: nubes y claros
-  silverstone: { zenith: '#5380b0', horizon: '#cfdae2', cloudCover: .42, cloudAmt: .95, sunI: 4.7, hemiI: .7 },
+  silverstone: { zenith: '#5380b0', horizon: '#cfdae2', cloudCover: .42, cloudAmt: .95, sunI: 5.26, hemiI: .60 },
   // julio en las Ardenas: cúmulos y aire húmedo sobre el bosque
-  spa: { zenith: '#4776ab', horizon: '#ced9de', fog: '#bccbd3', fogD: .00026, cloudCover: .46, cloudAmt: .92, sunI: 4.8 },
+  spa: { zenith: '#4776ab', horizon: '#ced9de', fog: '#bccbd3', fogD: .00026, cloudCover: .46, cloudAmt: .92, sunI: 5.38 },
   // marzo en Mie: aire fresco y transparente
   suzuka: { zenith: '#4179b8', horizon: '#cadbe6', cloudCover: .57, sun: '#ffeace' },
   // noviembre en São Paulo: sol alto, nubes de desarrollo que anuncian chaparrón
-  interlagos: { zenith: '#3f74b2', horizon: '#cfdbe2', fog: '#bfcdd6', cloudCover: .45, cloudShade: '#8f9aa9', cloudAmt: .92, sunI: 5.0 },
+  interlagos: { zenith: '#3f74b2', horizon: '#cfdbe2', fog: '#bfcdd6', cloudCover: .45, cloudShade: '#8f9aa9', cloudAmt: .92, sunI: 5.6 },
   // marzo en Melbourne: fin de verano, cielo azul profundo
-  albertpark: { zenith: '#2f6cb4', horizon: '#c6dae6', fog: '#bdcfdb', cloudCover: .61, sunI: 5.3 },
+  albertpark: { zenith: '#2f6cb4', horizon: '#c6dae6', fog: '#bdcfdb', cloudCover: .61, sunI: 5.94 },
   // fin de mayo en Quebec: tarde clara, sol que empieza a caer
   montreal: { zenith: '#3a74b6', horizon: '#c8d8e2', cloudCover: .53, sun: '#ffe6c4' },
   // agosto en la costa holandesa: velo marino y nubes bajas
-  imola: { zenith: '#3f78b8', horizon: '#d8e2e6', cloudCover: .3, cloudAmt: .85, fogD: .00024, sunI: 5.1 },
-  zandvoort: { zenith: '#5587b8', horizon: '#d6e0e4', cloudCover: .45, cloudAmt: .92, fogD: .00026, sunI: 4.8 },
+  imola: { zenith: '#3f78b8', horizon: '#d8e2e6', cloudCover: .3, cloudAmt: .85, fogD: .00024, sunI: 5.71 },
+  zandvoort: { zenith: '#5587b8', horizon: '#d6e0e4', cloudCover: .45, cloudAmt: .92, fogD: .00026, sunI: 5.38 },
   // el color de la niebla nocturna acompaña al resplandor de la ciudad (Marina Bay) o al desierto (Sakhir)
   // largada a las 17:00, con el sol a pocos grados: azul arriba y dorado sólo cerca del horizonte
   yasmarina: { zenith: '#3b5f9e', cloudCover: .62, cloudAmt: .5, horizon: '#e8bd98', horizonSharp: .36, glow: '#ffb377', glowAmt: .5, glowPow: 9, cloudCol: '#ffe0c2', cloudShade: '#8a86a0', sun: '#ffcb9c', hemiSky: '#c4c0c2', hemiGround: '#7d6e5c', fog: '#b3a49c' },
@@ -190,6 +191,8 @@ export function setupEnvironment(scene, renderer, def) {
   const night = def.hora === 'noche';
   // reparto de luz: el sol manda y el relleno del cielo queda por debajo y más frío; así las caras se separan y hay volumen
   if (!night) { const claro = 1 - .5 * (tema.nublado || 0); P.sunI *= 1 + .24 * claro; P.hemiI *= 1 - .12 * claro; P.envI *= 1 + .04 * claro; }
+  // con focos: poco relleno y luz dirigida, para que haya zonas claras y oscuras y el coche se despegue del suelo
+  else { P.hemiI *= .5; P.sunI *= 1.25; P.envI *= .8; }
   const q = def.calidad || 'media';
   renderer.toneMappingExposure = P.exposure;
   scene.fog = new THREE.FogExp2(P.fog, P.fogD *= night ? 1.4 : 2.3);
@@ -252,7 +255,7 @@ export function setupEnvironment(scene, renderer, def) {
   envScene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); pmrem.dispose();      // libera el búfer intermedio; se rehace solo si hace falta
   return rt;
   };
-  let envRT = bakeEnv(0), envWet = null;
+  let envRT = bakeEnv(0), envWet = null, envNoche = null;
   let curEnv = null;
   const applyEnv = (rt) => {
   const old = curEnv; curEnv = rt.texture;
@@ -260,12 +263,12 @@ export function setupEnvironment(scene, renderer, def) {
   scene.environmentIntensity = P.envI;
   scene.traverse(o => {
     const m = o.material;
-    if (m && m.isMeshStandardMaterial && m.userData.ownEnv !== undefined && (!m.envMap || m.envMap === old)) { m.envMap = rt.texture; m.envMapIntensity = m.userData.ownEnv * P.envI; }
+    if (m && m.isMeshStandardMaterial && m.userData.ownEnv !== undefined && (!m.envMap || m.envMap === old)) { m.envMap = rt.texture; m.envMapIntensity = m.userData.ownEnv * P.envI * (1 + ((m.userData.envFoco || 1) - 1) * (night || rt === envNoche ? 1 : 0)); }
   });
   };
   applyEnv(envRT);
   // Yas Marina: el reflejo nocturno (focos) se hornea al cargar para no dar un tirón cuando cae la noche en plena carrera
-  const cae = def.hora === 'crepusculo' && !!solEn(def.id), anochece = def.id === 'sakhir' && night; let envNoche = null;
+  const cae = def.hora === 'crepusculo' && !!solEn(def.id), anochece = def.id === 'sakhir' && night;
   if (cae && q !== 'baja') { overU.uDark.value = 1; skyMat.uniforms.uDark.value = 1; envNoche = bakeEnv(0, true); skyMat.uniforms.uDark.value = overU.uDark.value = 0; }
   skyScene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   bakeMat.dispose();
@@ -284,7 +287,7 @@ export function setupEnvironment(scene, renderer, def) {
   sm.bias = -0.00008; sm.normalBias = .045;   // 0,0001 ≈ 6 cm: más despega la sombra de la goma
   sm.radius = def.sombraFina ? 4 : 2;
   // de noche varios focos reparten la luz: sombras más suaves y menos marcadas que con el sol
-  if (night) { sm.intensity = .5; sm.radius = 5; }
+  if (night) { sm.intensity = .86; sm.radius = 5; }
   scene.add(sun); scene.add(sun.target);
   // cascada lejana
   // la cascada lejana redibuja media pista: cuanto menos seguido, menos tirones (sigue cubriendo de sobra lo que se ve delante)
@@ -292,7 +295,7 @@ export function setupEnvironment(scene, renderer, def) {
   let far = null; const extF = q === 'ultra' ? 210 : 165;
   if (q !== 'baja') {
     far = new THREE.DirectionalLight('#000000', 0); far.castShadow = true; const fs = far.shadow; fs.mapSize.set(ms, ms);
-    fs.camera.left = -extF; fs.camera.right = extF; fs.camera.top = extF; fs.camera.bottom = -extF; fs.camera.near = 1; fs.camera.far = 900; fs.bias = -.0004; fs.normalBias = .18; fs.radius = 1.4; if (night) { fs.intensity = .5; fs.radius = 2; }
+    fs.camera.left = -extF; fs.camera.right = extF; fs.camera.top = extF; fs.camera.bottom = -extF; fs.camera.near = 1; fs.camera.far = 900; fs.bias = -.0004; fs.normalBias = .18; fs.radius = 1.4; if (night) { fs.intensity = .47; fs.radius = 2; }
     fs.autoUpdate = false; fs.needsUpdate = true; scene.add(far); scene.add(far.target);
   }
   // de noche la luz principal son los focos, casi cenitales
@@ -311,7 +314,9 @@ export function setupEnvironment(scene, renderer, def) {
   let mom = -1;
   { const s0 = solEn(def.id, 0); if (s0) { const a = THREE.MathUtils.degToRad(s0.azim); overU.uSd.value.set(Math.sin(a), Math.cos(a)); skyMat.uniforms.uSd.value.copy(overU.uSd.value); } }
   const fogOc = new THREE.Color(night ? '#14151a' : def.hora === 'crepusculo' ? '#5a5560' : '#8d949a'); let envOn = 0;
-  let disposed = false;
+  // con focos, la sombra de tribunas y muros ya está en el mapa horneado: en el mapa dinámico quedan sólo los coches (y se ahorra dibujar el circuito)
+  let solAutos = false; const mundoSombra = (soloAutos) => { if (soloAutos === solAutos || !scene.userData.luz?.focos) return; solAutos = soloAutos; scene.traverse(o => { if (/^mundo_(kit|hitos|edificios)$/.test(o.name)) { if (soloAutos) { o.userData.dabaSombra = o.castShadow; o.castShadow = false; } else if (o.userData.dabaSombra) o.castShadow = true; } }); if (far) far.shadow.needsUpdate = true; };
+  let disposed = false; scene.userData.foco = B.noche; scene.userData.luz = def.id ? luzDe(def.id) : null; if (night) mundoSombra(true);
   return {
     sun, hemi, sky, sunDir, preset: P,
     // f: 0 largada … 1 bandera a cuadros. Sólo hace algo donde anochece de verdad durante el GP: Yas Marina (se pone el sol a los
@@ -319,8 +324,8 @@ export function setupEnvironment(scene, renderer, def) {
     setMomento(f) {
       if (!cae && !anochece) return; f = Math.min(1, Math.max(0, f || 0)); if (Math.abs(f - mom) < .0015 && mom >= 0) return; mom = f;
       if (anochece) { skyMat.uniforms.uTwi.value = 1 - ss(0, .5, f); return; }
-      const cs = 1 - ss(.06, .36, f), cf = ss(.2, .52, f), n = ss(.08, .62, f);
-      B.noche = n; B.sunI = P.sunI * cs + 4.4 * cf; B.hemiI = P.hemiI + (.72 - P.hemiI) * n; B.exp = P.exposure + (1.12 - P.exposure) * n; B.envI = P.envI + (.8 - P.envI) * n; B.fog.set(P.fog).lerp(fogN, n);
+      const cs = 1 - ss(.06, .36, f), cf = ss(.31, .56, f), n = ss(.08, .62, f);
+      mundoSombra(f > .3); B.noche = n; B.sunI = P.sunI * cs + 5.3 * cf; B.hemiI = P.hemiI + (.42 - P.hemiI) * n + .7 * Math.max(0, 1 - cs - cf); B.exp = P.exposure + (1.12 - P.exposure) * n; B.envI = P.envI + (.8 - P.envI) * n; B.fog.set(P.fog).lerp(fogN, n);
       sun.color.copy(cSol).lerp(cFoco, cf / Math.max(.001, cf + cs)); hemi.color.copy(h0).lerp(h1, n); hemi.groundColor.copy(g0).lerp(g1, n);
       lightDir.copy(dir0).lerp(dirF, ss(.22, .4, f)).normalize(); ejes(); if (far && f > .2 && f < .42) farAt.x = 1e9;
       skyMat.uniforms.uDark.value = n; skyMat.uniforms.uTwi.value = .55 * ss(.1, .3, f) * (1 - ss(.35, .8, f));
@@ -334,7 +339,7 @@ export function setupEnvironment(scene, renderer, def) {
       if (this.over === undefined) this.over = k; else this.over += (k - this.over) * Math.min(1, dt * .35);
       const o = this.over; u.uOver.value = Math.min(1, o * 1.25); u.uT.value += dt; skyMat.uniforms.uOver.value = u.uOver.value; skyMat.uniforms.uT.value = u.uT.value;
       const heavy = o * (w ? .6 + .4 * w.rain : 1);
-      sun.intensity = B.sunI * (night ? 1 - .12 * heavy : 1 - .8 * heavy); hemi.intensity = B.hemiI * (night ? 1 : 1 + .75 * heavy); sm.intensity = (1 - .5 * B.noche) * (1 - (night ? .1 : .35) * heavy); if (far) far.shadow.intensity = sm.intensity; if (!night) sm.radius = (def.sombraFina ? 4 : 2) + 3 * heavy;
+      sun.intensity = B.sunI * (night ? 1 - .12 * heavy : 1 - .8 * heavy); hemi.intensity = B.hemiI * (night ? 1 : 1 + .75 * heavy); scene.userData.foco = B.noche; scene.userData.nubes = 1 - heavy; sm.intensity = (1 - .14 * B.noche) * (1 - (night ? .1 : .35) * heavy); if (far) far.shadow.intensity = sm.intensity * (1 - .45 * B.noche); if (!night) sm.radius = (def.sombraFina ? 4 : 2) + 3 * heavy;
       scene.fog.density = P.fogD * (1 + 5.5 * heavy * (.35 + .65 * (w ? w.rain : 0))); scene.fog.color.copy(B.fog).lerp(fogOc, night ? .55 * o : .85 * o);
       renderer.toneMappingExposure = B.exp * (night ? 1 : 1 + .16 * heavy);
       if (o > .5 && !envWet) { const a = renderer.getRenderTarget(); envWet = bakeEnv(1); renderer.setRenderTarget(a); applyEnv(envWet); envOn = 1; } else if (envWet && envOn && o < .4) { applyEnv(envNoche && B.noche > .6 ? envNoche : envRT); envOn = 0; } else if (envWet && !envOn && o > .5) { applyEnv(envWet); envOn = 1; }

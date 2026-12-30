@@ -3,6 +3,7 @@
 // depende del circuito: juntas de extendido, parches, sellados, goma en la trazada, frenadas, líneas gastadas y AGUA
 // (charcos, ondas de lluvia, trazada seca y reflejo plano o del entorno).
 // Asfalto: uv = (lateral m, distancia m) · color = (luz horneada, frenada, trazada/half·.5+.5)
+import { LZ, LUZ_FS, luzAplica } from './luzHorneada.js';
 import * as THREE from 'three';
 import { WU, wtex } from './worldKit.js';
 import { ruidoSuelo, marcasPista } from './textures.js';
@@ -36,7 +37,7 @@ vec4 wT(vec2 p){ return texture2D(tR, p * .015625); }
 float wN(vec2 p){ return wT(p).r; }
 `;
 
-const wetUniforms = () => ({ uWet: WU.uWet, uDry: WU.uDry, uRain: WU.uRain, uTime: WU.uTime, tRefl: WU.tRefl, uReflOn: WU.uReflOn, uRes: WU.uRes, tR: { value: ruidoSuelo() } });
+const wetUniforms = () => ({ uWet: WU.uWet, uDry: WU.uDry, uRain: WU.uRain, uTime: WU.uTime, ...LZ, tRefl: WU.tRefl, uReflOn: WU.uReflOn, uRes: WU.uRes, tR: { value: ruidoSuelo() } });
 // agua: necesita wpos (xz de mundo), da wW (película 0..1), wP (charco 0..1) y perturbación de normal wN2
 const GLSL_WET = `
 uniform float uWet, uDry, uRain, uTime, uReflOn; uniform sampler2D tRefl; uniform vec2 uRes;
@@ -68,7 +69,8 @@ function common(mat, key, hq, { uniforms = {}, vertHead = '', vert = '', head = 
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, wetUniforms(), uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + vertHead).replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = position;\n' + vert);
-    let f = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + GLSL_NOISE + GLSL_WET + head)
+    let f = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + GLSL_NOISE + LUZ_FS + GLSL_WET + head)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + luzAplica('vWP.xz'))
       .replace('#include <map_fragment>', map).replace('#include <color_fragment>', '')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;\n' + rough)
       .replace('#include <normal_fragment_maps>', normal)
@@ -86,7 +88,7 @@ const MEDIA = 'vec3(.120, .1198, .119)';   // color medio (lineal) de world_asfa
 export function roadMaterial({ width, hq, lane = 3.4, tone = 1, worn = 1, asf = null, sup = null }) {
   const S = { goma: [.75, 2], grano: 1, parche: .3, tira: 4.2, linea: .2, tramo: 1, ...sup }, tono = (S.tono || asf?.tono || [1, 1, 1]).map(v => v * tone), edad = asf?.edad ?? .5, polvo = asf?.polvo || [0, 0, 0, 0], calle = !!asf?.calle;
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, vertexColors: true });
-  m.userData.ownEnv = .8;
+  m.userData.ownEnv = 1; m.userData.envFoco = 1.9;
   if (calle) m.defines = { ...m.defines, FU_CALLE: 1 };
   return common(m, 'fuRoad' + (calle ? 'C' : ''), hq, {
     uniforms: { tA: { value: wtex('asfalto_c') }, tM: { value: marcasPista() }, uTint: { value: new THREE.Vector3(...tono) }, uEdad: { value: edad }, uPolvo: { value: new THREE.Vector4(...polvo) }, uS1: { value: new THREE.Vector4(S.goma[0] * worn, 1 / (S.goma[1] * S.goma[1]), S.grano, S.parche) }, uS2: { value: new THREE.Vector3(width / Math.max(2, Math.round(width / S.tira)), S.linea, S.tramo) } },
@@ -126,7 +128,7 @@ uniform sampler2D tA, tM; uniform float uEdad; uniform vec3 uTint, uS2; uniform 
       col *= 1. - .58 * gR; col = mix(col, vec3(.02, .02, .021), sk * .78);
       // fuera de la trazada: asfalto más claro y polvoriento, bolitas de goma, y arena donde la hay
       float off = smoothstep(2., 5.2, al2 + 1.6 * (n2.b - .5)); col = mix(col, col * vec3(1.15, 1.12, 1.07) + .006, off * (.4 + .5 * n2.r));
-      col *= 1. - .3 * off * smoothstep(.76, .86, n4.b + .12 * (n2.a - .5)) * (1. - smoothstep(.008, .05, fw));
+      col *= 1. - .14 * off * smoothstep(.76, .86, n4.b + .12 * (n2.a - .5)) * (1. - smoothstep(.008, .05, fw));
       col = mix(col, uPolvo.rgb * (.55 + .25 * n3.r), uPolvo.a * smoothstep(1.6, 6.5, al2 + 1.6 * (n2.r - .5)) * (.35 + .65 * n2.r) * (1. - .8 * clamp(uWet * 1.25, 0., 1.)));
       // borde: suciedad acumulada junto a la línea blanca, y línea gastada y tiznada donde se la pisa
       float el = uHalf - abs(lat); col = mix(col, vec3(.085, .076, .062), .42 * (1. - smoothstep(.1, .9, el + (n3.g - .5) * .8)) * (1. - .7 * cerca));
@@ -134,10 +136,10 @@ uniform sampler2D tA, tM; uniform float uEdad; uniform vec3 uTint, uS2; uniform 
       col = mix(col, vec3(.7, .7, .68) * (.84 + .18 * n3.r), wl * (.3 + .7 * wear) * .96);
       wetCalc(p, abs(lat) / uHalf, uDry * exp(-dl * dl / 3.4));
       col *= mix(1., .5, wW); col = mix(col, col * .62, wP);
-      diffuseColor.rgb = col * vColor.r;
-      nT = ((n4.gb - .5) * .22 + (wT(p * 61.).gb - .5) * .62) * uS1.z * (1. - .55 * gR) * (1. - .6 * wW) + (k1.bb - .5) * vec2(.16, 0.);      // relieve del mismo ruido: brillo rasante roto, sin mapa de normales
+      diffuseColor.rgb = col * vColor.r * mix(1., clamp(.47 / uTint.g, .4, .8), uFoco);
+      nT = ((n4.gb - .5) * .22 + (wT(p * 61.).gb - .5) * .62) * uS1.z * (1. - .55 * gR) * (1. - .6 * wW) + (k1.bb - .5) * vec2(.09, 0.);      // relieve del mismo ruido: brillo rasante roto, sin mapa de normales
       gR = max(gR, sk); float wlm = wl * wear;`,
-    rough: 'roughnessFactor = mix(mix(.84, .56, gR), .5, wlm * .6) + (k1.b - .5) * .14; roughnessFactor = mix(roughnessFactor, .3, wW * .85); roughnessFactor = mix(roughnessFactor, .045, wP);',
+    rough: 'roughnessFactor = mix(mix(.87, .57, gR), .5, wlm * .6) + (k1.b - .5) * .1 + (n4.b - .5) * .08 * (1. - smoothstep(.01, .06, fw)); roughnessFactor = clamp(roughnessFactor - (.2 - (k1.b - .5) * .16 - (n2.r - .5) * .16) * uFoco, .36, .95); roughnessFactor = mix(roughnessFactor, .3, wW * .85); roughnessFactor = mix(roughnessFactor, .045, wP);',
     normal: N_GROUND('.4')
   });
 }
@@ -167,13 +169,16 @@ export function groundMaterial(kind, { hq, tint = [1, 1, 1], macroA = [1.1, 1.03
       float mw = abs(fract(dot(p, uMD) / 9.) - .5) * 2.; col *= 1. + vEx * uMow * (smoothstep(.44, .56, mw) - .5) * .2;
       ${kind === 'hierba' ? `{ float seco = smoothstep(.52, .78, wN(p * .06 + 3.1) * .55 + g2.b * .45), mata = smoothstep(.55, .8, g3.g) * (1. - fd); col = mix(col, col * vec3(1.28, 1.1, .82), seco * .55); col *= 1. - .22 * mata;      // manchas secas y matas más altas
         float dt = clamp(vEx - 1., 0., 1.); dt = smoothstep(.45, .95, dt + (g3.r - .5) * .75 + (g2.g - .5) * .35); col = mix(col, vec3(.15, .12, .078) * (.7 + .6 * wN(p * 9.)), dt * .8); }` : ''}
+      ${kind === 'grava' ? `float sr = dot(p, uMD) * 13. + (g1.r - .5) * 26. + (g2.g - .5) * 5., cr = 1. - smoothstep(9., 45., dist); vec2 rel = uMD * cos(sr) * .15 * cr * smoothstep(.25, .6, g1.b) + (g2.gb - .5) * .5 + (g1.gb - .5) * .3;      // surcos del rastrillo y montones: la luz de costado los dibuja
+        col *= 1. + .07 * sin(sr) * cr * smoothstep(.25, .6, g1.b); col *= .87 + .26 * g2.b;` : ''}
       wetCalc(p, ${kind === 'asfalto' ? '.35' : '-.25'}, 0.); col *= mix(1., ${kind === 'asfalto' ? '.5' : '.66'}, wW);
-      diffuseColor.rgb = col * vColor.rgb;
+      diffuseColor.rgb = col * vColor.rgb * mix(1., ${asfK ? '.55' : kind === 'hierba' ? '.5' : '.68'}, uFoco);
       ${asfK ? 'nT = ((n4.gb - .5) * .22 + (wT(p * 61.).gb - .5) * .62) * (1. - fd);' : `#ifdef FU_HQ
       nT = (texture2D(tAN, q).xy * 2. - 1.) * (1. - fd) + (texture2D(tAN, q * .23).xy * 2. - 1.) * .5;
       #else
       nT = vec2(0.);
-      #endif`}
+      #endif
+      ${kind === 'grava' ? 'nT += rel;' : ''}`}
       ${kind === 'asfalto' ? '' : 'wP *= .12; wW *= .3;'}`,
     rough: `roughnessFactor = mix(${kind === 'asfalto' ? '.92' : '.97'}, ${kind === 'asfalto' ? '.32' : '.55'}, wW); roughnessFactor = mix(roughnessFactor, .06, wP);`,
     normal: N_GROUND(S[2].toFixed(2)),

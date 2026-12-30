@@ -3,6 +3,7 @@
 //    el propio árbol 3D (BatchedMesh). El cambio se hace por distancia, sin saltos de tamaño.
 //  · Detalle cercano: matas de hierba con briznas 3D, piedras de grava y canicas de goma en un anillo que sigue a la cámara.
 import { tipoEn } from './circuitData.js';   // ficha
+import { conLuz } from './luzHorneada.js';
 import * as THREE from 'three';
 import { WU, wtex, kitGeo, kitExtra, DESK } from './worldKit.js';
 import { recortar } from './recorte.js';
@@ -30,6 +31,7 @@ function impostorPatch(mat, depth) {
         vec3 transformed = vec3(rg.x * px, position.y, rg.y * px);
         ${depth ? '' : 'if (aTree.w < .5 && distance(cameraPosition.xz, bC.xz) < uTreeNear) transformed = vec3(0., -1e4, 0.);'}`)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = aTree.xy + vec2(uv.x, 1. - uv.y) * vec2(.25, 1. / 6.);\n#endif');
+    if (!depth) conLuz(sh, { a: .25, f: .8 });
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH; uniform float uWet;')
       .replace('#include <map_fragment>', depth ? '#include <map_fragment>' : '#include <map_fragment>\ndiffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .7) * vec3(.86, .87, .9); diffuseColor.rgb *= mix(.55, 1.1, smoothstep(.05, .8, vH)) * (1. - .22 * uWet);')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
@@ -40,6 +42,7 @@ function impostorPatch(mat, depth) {
 function treeMat() {
   const m = new THREE.MeshLambertMaterial({ map: wtex('arboles'), vertexColors: true, alphaTest: .4, side: THREE.DoubleSide, alphaToCoverage: true, emissive: '#8fa07c', emissiveMap: wtex('arboles'), emissiveIntensity: CONTRALUZ.v });
   m.onBeforeCompile = (sh) => {
+    conLuz(sh, { a: .25, f: .8 });
     sh.uniforms.uWet = WU.uWet; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .7) * vec3(.86, .87, .9) * (1. - .22 * uWet);')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
@@ -56,7 +59,7 @@ const hojaDe = (tall, x, z, r) => { const L = tall.filter(k => k !== 4 && k !== 
 // la hoja deja pasar luz y recibe el rebote de las de al lado: a contraluz no puede quedar negra (de noche, casi nada)
 const CONTRALUZ = { v: .34 };
 export function buildForest(c) {
-  const { track, tema, quality, night, dusk, suelo, R, P, freeAt, inWater, waterLevel, D, seed, vw, cx, cz, inner, urbano } = c; CONTRALUZ.v = night ? .02 : dusk ? .18 : .33;
+  const { track, tema, quality, night, dusk, suelo, R, P, freeAt, inWater, waterLevel, D, seed, vw, cx, cz, inner, urbano } = c; CONTRALUZ.v = night ? .02 : dusk ? .18 : .4;
   const { N, pts } = track, sp = D.sp, trees = [], baja = quality === 'baja';
   const nT = Math.round({ baja: 1500, media: 3200, alta: 6500, ultra: 9500 }[quality] * Math.min(2, tema.arboles ?? (urbano ? .3 : .6)));
   const add = (x, z, s, k, chk = true) => { if (chk && (inWater(x, z, 6) || !freeAt(x, z, 2.6 * s))) return false; const y = track.heightAt(x, z); if (y < waterLevel + .5 || c.geo && c.geo.orilla(x, z) < 3) return false; trees.push([x, y, z, s, k, R() < .5 ? 0 : 1]); return true; };
@@ -162,7 +165,7 @@ export function buildNearDetail(c) {
   const nI = (DESK ? { media: 44, alta: 78, ultra: 110 } : { media: 34, alta: 50, ultra: 80 })[quality], per = { media: 14, alta: 30, ultra: 46 }[quality], perS = Math.round(per * .8), AV = Math.max(4, Math.round(24 / ds)), back = 5 + AV, RING = nI + back + AV;
   const mk = (geo, mat, n, name) => { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.name = name; m.castShadow = false; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let k = 0; k < n; k++) m.setMatrixAt(k, ZERO); track.group.add(m); return m; };
   const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), dry = suelo === 'desierto' || suelo === 'dunas';
-  const gm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); gm.onBeforeCompile = (sh) => { sh.uniforms.uTime = WU.uTime; sh.uniforms.uWet = WU.uWet; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 iw = instanceMatrix[3].xyz; transformed.x += position.y * position.y * .16 * sin(uTime * 2.1 + iw.x * .7 + iw.z * .5);'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1. - .3 * uWet;').replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); }; gm.customProgramCacheKey = () => 'fuBrizna';
+  const gm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); gm.onBeforeCompile = (sh) => { conLuz(sh, { a: .6, f: .9 }); sh.uniforms.uTime = WU.uTime; sh.uniforms.uWet = WU.uWet; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 iw = instanceMatrix[3].xyz; transformed.x += position.y * position.y * .16 * sin(uTime * 2.1 + iw.x * .7 + iw.z * .5);'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1. - .3 * uWet;').replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); }; gm.customProgramCacheKey = () => 'fuBrizna';
   // memoria intermedia (toda la ventana) → malla (sólo lo visible y aclarado con la distancia): se rehace cada ~24 m, no por fotograma
   const almacen = (n) => { const M = new Float32Array(n * 16), C = new Float32Array(n * 3); return { M, C, setMatrixAt(i, m) { m.toArray(M, i * 16); }, setColorAt(i, c) { c.toArray(C, i * 3); } }; };
   const mallaH = mk(tuftGeo(dry), gm, RING * per * 2, 'mundo_matas'), grass = almacen(RING * per * 2);

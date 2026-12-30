@@ -3,6 +3,7 @@
 // terreno + arcenes de hierba, asfalto, pianos, escapatorias, grava, barreras, vallas, estructuras,
 // atlas (público, boxes, pancartas, pintura), fachadas, árboles (instanciados), agua y horizonte.
 // La densidad de escenografía depende de la calidad ('baja' | 'media' | 'alta').
+import { luzDe } from './luzHorneada.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as T from './textures.js';
@@ -686,7 +687,8 @@ function buildScenery(track, Q, quality, tema, opts = {}) {
   const dAt = (i, j) => (j !== undefined ? j : i) * ds;
 
   // luz de los focos sobre el asfalto: uniforme, con un leve charco bajo cada foco (misma separación que en worldBuilder)
-  const lampGap = Math.round((urbano ? 30 : quality === 'baja' ? 58 : 48) / ds), poolAt = (i, lat) => { const k = (i - Math.round(lampGap / 2)) / lampGap, r = Math.round(k), e = (k - r) * 2, s = r % 2 ? 1 : -1; return .84 + .3 * Math.exp(-e * e * 3.2) * (.75 + .25 * s * lat / halfAt[i]); };
+  const conMapa = !!luzDe(def.id);
+  const lampGap = Math.round((urbano ? 30 : quality === 'baja' ? 58 : 48) / ds), poolAt = (i, lat) => { if (conMapa) return 1; const k = (i - Math.round(lampGap / 2)) / lampGap, r = Math.round(k), e = (k - r) * 2, s = r % 2 ? 1 : -1; return .66 + .62 * Math.exp(-e * e * 3.2) * (.72 + .28 * s * lat / halfAt[i]); };
   // ---- asfalto (con goma en la trazada)
   {
     const nc = Q.roadCols || 8;

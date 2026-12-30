@@ -66,7 +66,7 @@ function hitoMaterial(quality) {
           if (cov < .08 + .84 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
         }
       }
-      diffuseColor.rgb = k;`)
+      diffuseColor.rgb = k * mix(1., .48, uNight);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = hR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = hM;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += hE;');
   };

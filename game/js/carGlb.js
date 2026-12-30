@@ -7,6 +7,7 @@
 //   tiene su propia transformación metros→píxel vista de frente, así que el texto siempre sale derecho y sin espejo.
 // · Ruedas: neumático + llanta en una instancia que gira y freno/pinza en otra que no gira. El desgaste (graining, ampollas)
 //   viaja por instancia en instanceColor y sólo tiñe la banda de rodadura.
+import { conLuz } from './luzHorneada.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadModel, getModel } from './assets.js';
@@ -487,6 +488,7 @@ ${travel ? `#if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR_ALPHA)
     s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#if defined(USE_COLOR_ALPHA)\n vColor = vec4(vec3(color.r), 1.);\n#elif defined(USE_COLOR)\n vColor = vec3(color.r);\n#elif defined(USE_INSTANCING_COLOR)\n vColor = vec3(1.);\n#endif');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vObj;\n${dirt ? 'uniform float uDirt;\nfloat fuD = 0.;\n' + NOISE : ''}`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>' + HORIZON.replace('FU_SUELO', ground.toFixed(2)));
+    conLuz(s, { a: .9, f: .85 });
     if (flop) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n{ float nv = clamp(dot(normal, normalize(vViewPosition)), 0., 1.); diffuseColor.rgb *= mix(${(1 - flop).toFixed(2)}, ${(1 + flop * .35).toFixed(2)}, smoothstep(.1, .95, nv)); }`);
     // cambio de pintura: el color nuevo avanza del morro a la cola; por delante queda la librea anterior y en el frente, pintura fresca
     if (wipe) s.fragmentShader = s.fragmentShader.replace('varying vec3 vObj;', 'varying vec3 vObj; uniform float uWipe; uniform sampler2D uPrev; uniform vec3 uPrevM; float fuOld = 0., fuWet = 0.;')
@@ -680,6 +682,7 @@ ${SQUASH}`).replace('#include <color_vertex>', `vTyre = vec3(0.); vBlur = 0.;
 #elif defined(USE_INSTANCING_COLOR)
  vColor = vec3(1.);
 #endif`);
+    conLuz(s, { a: .9, f: .85 });
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vTyre; varying float vBlur;
 float tyH(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }

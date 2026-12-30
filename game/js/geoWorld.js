@@ -4,6 +4,7 @@
 //  · buildGeo(c, K) → edificios (planta y altura reales, fachada procedural sin texturas), agua, muelles, calles, puentes, muros, barcos y coches
 // Todo se apoya en la altura real del terreno (track.heightAt) y baja un zócalo en las laderas.
 // Datos: © colaboradores de OpenStreetMap, licencia ODbL 1.0 (ver LICENSES/OPENSTREETMAP.md).
+import { conLuz } from './luzHorneada.js';
 import * as THREE from 'three';
 import { WU, KitGeo, fin, regKitGeo, DESK } from './worldKit.js';
 import { recortar, esferaDe } from './recorte.js';
@@ -115,6 +116,7 @@ const E_ = { med: 0, cristal: 1, bloque: 2, casa: 3, nave: 4, moderno: 5, lona: 
 function materialGeo(quality) {
   const baja = quality === 'baja', m = baja ? new THREE.MeshLambertMaterial({ emissive: '#000000' }) : new THREE.MeshStandardMaterial({ roughness: .85, metalness: 0, emissive: '#000000' }); m.userData.ownEnv = .85;
   m.onBeforeCompile = (sh) => {
+    if (!baja) conLuz(sh, { a: 0, f: .7, fuera: 2 });
     sh.uniforms.uNight = WU.uNight; sh.uniforms.uWet = WU.uWet;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC, aS; varying vec2 vU; varying vec4 vC; flat varying vec4 vS; varying vec3 vGP, vGN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvU = uv * vec2(.0625, .05); vC = vec4(aC.rgb * aC.rgb, aC.a); vS = aS; vGP = (modelMatrix * vec4(position, 1.)).xyz; vGN = normal;');

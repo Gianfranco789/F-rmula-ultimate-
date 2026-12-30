@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import * as T from './textures.js';
+import { usaLuz } from './luzHorneada.js';
 
 export class Particles {
   constructor(scene, max, { additive = false, texture, sizeAtten = 380 } = {}) {
@@ -283,7 +284,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
     if (disposed) return;
     const u = final.uniforms;
     u.exposure.value = renderer.toneMappingExposure;
-    state.scene.userData.prePass?.(renderer, state.camera);
+    usaLuz(state.scene); state.scene.userData.prePass?.(renderer, state.camera);
     if (direct) { renderer.setRenderTarget(null); renderer.render(state.scene, state.camera); return; }
     if (!rt) return;
     renderer.setRenderTarget(rt); renderer.render(state.scene, state.camera);
@@ -330,11 +331,11 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
 const LOOKS = {
   // menú (estudio): tone mapping neutro, contraste medio, viñeta de objetivo y bloom muy contenido (solo LED/luces)
   menu: { sat: 1.0, con: 1.08, vig: .5, ts: [.98, 1.0, 1.03], th: [1.01, 1.0, .99], bloom: [.1, 1.6], tone: 1 },
-  dia: { sat: 1.1, con: 1.1, vig: .22, ts: [.95, .99, 1.05], th: [1.03, 1.0, .96], bloom: [.17, 1.25], tone: 2 },
+  dia: { sat: 1.12, con: 1.15, vig: .22, ts: [.97, 1.0, 1.03], th: [1.03, 1.0, .96], bloom: [.17, 1.25], tone: 2 },
   atardecer: { sat: 1.1, con: 1.09, vig: .26, ts: [.94, .98, 1.06], th: [1.05, 1.0, .93], bloom: [.22, 1.15], tone: 2 },
   ocaso: { sat: 1.14, con: 1.07, vig: .3, ts: [.95, .96, 1.07], th: [1.08, .99, .9], bloom: [.3, .95], tone: 2 },
   crepusculo: { sat: 1.1, con: 1.09, vig: .26, ts: [.96, .98, 1.05], th: [1.05, .99, .94], bloom: [.24, 1.0], tone: 2 },
-  noche: { sat: 1.1, con: 1.11, vig: .26, ts: [.96, 1.0, 1.05], th: [1.02, 1.0, .98], bloom: [.3, 1.05], tone: 2 }
+  noche: { sat: 1.13, con: 1.18, vig: .26, ts: [.96, 1.0, 1.05], th: [1.02, 1.0, .98], bloom: [.3, 1.05], tone: 2 }
 };
 // etalonaje por sede (como la señal de televisión de cada país)
 const GRADE = {

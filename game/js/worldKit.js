@@ -8,6 +8,7 @@ import { loadModel, loadTexture, getModel } from './assets.js';
 import { makeCanvas, tex, getMaxAniso } from './textures.js';
 import { loadGeo } from './geoWorld.js';
 import { recortar, esferaDe } from './recorte.js';
+import { LZ, cargaLuz, conLuz } from './luzHorneada.js';
 
 const TEX = ['asfalto', 'grava', 'hierba', 'arena'];
 const texMap = {};
@@ -15,7 +16,7 @@ const texMap = {};
 export const DESK = typeof matchMedia === 'function' && !matchMedia('(pointer:coarse)').matches && !/iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) && !/[?&]touch\b/.test(location.search);
 // def (opcional): copia de la definición del circuito; se le añade el entorno real (def.geo) si su archivo carga
 export async function preloadWorld(quality = 'alta', def = null) {
-  const jobs = [loadGeo(def), preloadSocios(), loadModel('world_kit'), loadModel('world_trees'), loadTexture('world_arboles.webp').then(t => { texMap.arboles = t; }), loadTexture('world_gente.webp').then(t => { texMap.gente = t; })];
+  const jobs = [def && cargaLuz(def.id, quality), loadGeo(def), preloadSocios(), loadModel('world_kit'), loadModel('world_trees'), loadTexture('world_arboles.webp').then(t => { texMap.arboles = t; }), loadTexture('world_gente.webp').then(t => { texMap.gente = t; })];
   for (const n of TEX) {
     jobs.push(loadTexture(`world_${n}_c.webp`).then(t => { texMap[n + '_c'] = t; }));
     if (quality !== 'baja' && n !== 'asfalto') jobs.push(loadTexture(`world_${n}_n.webp`, { srgb: false }).then(t => { texMap[n + '_n'] = t; }));
@@ -28,7 +29,7 @@ export const worldReady = () => !!(getModel('world_kit') && getModel('world_tree
 
 // ---------------------------------------------------------------- uniformes comunes
 export const WU = {
-  uNight: { value: 0 }, uGlow: { value: 1 }, uWet: { value: 0 }, uDry: { value: 0 }, uRain: { value: 0 }, uTime: { value: 0 },
+  uNight: { value: 0 }, uGlow: { value: 1 }, uWet: { value: 0 }, uDry: { value: 0 }, uRain: { value: 0 }, uTime: { value: 0 }, uFoco: LZ.uFoco,   // uFoco: 0 sol … 1 pista iluminada con focos
   tRefl: { value: null }, uReflOn: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uTreeNear: { value: 0 }
 };
 export const GLSL_NOISE = `
@@ -56,7 +57,7 @@ export function kitMaterial(quality) {
         diffuseColor.rgb *= kC * (1. - .25 * uWet) * vLit;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(fract(vKit.x), fract(vKit.x) * .45, uWet);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vKit.y - 2. * floor(vKit.y * .5 + 1e-3), 0., 1.);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * kE * uGlow;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * kE * uGlow;'); if (quality !== 'baja') conLuz(sh, { a: .5, f: .6, fuera: 1.4 });
   };
   m.customProgramCacheKey = () => 'fuKit' + (quality === 'baja' ? 0 : 1);
   return m;

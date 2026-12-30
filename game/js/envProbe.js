@@ -14,7 +14,7 @@ export function createEnvProbe({ scene, track, env, lamps, quality, night, quiet
   let pm = null, face = 6, side = 0, tagged = false, first = true; const last = new THREE.Vector3(1e9, 0, 0), v = new THREE.Vector3(), own = [];
   // tarjetas brillantes en los focos, visibles solo para la sonda: dan los destellos que recorren la carrocería
   if (lamps.length) {
-    const g = new THREE.PlaneGeometry(1, 1), m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .96, .88).multiplyScalar(night ? 42 : 14), side: THREE.DoubleSide, fog: false }), im = new THREE.InstancedMesh(g, m, lamps.length), o = new THREE.Object3D();
+    const g = new THREE.PlaneGeometry(1, 1), m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .96, .88).multiplyScalar(night ? 70 : 14), side: THREE.DoubleSide, fog: false }), im = new THREE.InstancedMesh(g, m, lamps.length), o = new THREE.Object3D();
     lamps.forEach((l, i) => { o.position.set(l.x, l.y, l.z); o.lookAt(l.x + l.fx * 10, l.y - 9, l.z + l.fz * 10); o.scale.set(l.big ? 6 : 3.2, l.big ? 2.6 : 1.3, 1); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.frustumCulled = false; im.layers.set(PROBE_LAYER); im.name = 'sonda_focos'; scene.add(im); own.push(im);
   }
   const tag = () => { tagged = true; scene.traverse(x => { if (x.isLight || x === env.sky || /^(mundo_(kit|rotulos|arboles|gente)|pista_(road|kerb|runoff|grass|gravel|ground|horizonte|struct|lamp|agua))$/.test(x.name)) x.layers.enable(PROBE_LAYER); }); };
