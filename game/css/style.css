@@ -813,6 +813,8 @@ body.portrait .rotate { display: flex; }
 
 .fps { position: fixed; z-index: 90; left: 50%; bottom: max(3px, var(--sb)); transform: translateX(-50%); font-family: var(--font-mono); font-size: 10px; font-weight: 600; padding: 1px 8px; background: rgba(21,23,26,.8); color: var(--ok); display: none; pointer-events: none; }
 .fps.show { display: block; }
+.fps.toca { pointer-events: auto; cursor: pointer; }
+.fps.toca::after { content: ''; position: absolute; inset: -16px -12px -8px; }   /* zona de toque más grande que el texto */
 .wipe { position: fixed; inset: 0; z-index: 60; background: var(--graphite-deep); pointer-events: none; opacity: 0; }
 .wipe.go { animation: wipe .55s ease; }
 @keyframes wipe { 0% { opacity: 0 } 50% { opacity: 1 } 100% { opacity: 0 } }

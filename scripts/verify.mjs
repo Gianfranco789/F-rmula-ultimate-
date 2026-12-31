@@ -152,7 +152,7 @@ try {
             const o = g.race.cars.find(c => !c.isPlayer && !c.phys.finished && !c.garage), q = o.phys, k = Math.round(f.v * .5 / t.ds), i = (f.index + k) % N;
             q.pos.copy(t.pts[i]).addScaledVector(t.side[i], t.line[i]); q.heading = Math.atan2(t.tan[i].x, t.tan[i].z); q.v = f.v; q.vLat = q.yawRate = 0; q.index = i; q.progress = f.progress + k; q.lap = f.lap; q.updateTrackPos(); q.snapRenderState();
           };
-          for (let i = 0; i < 1800; i++) { near(); g.sim(0.1); if (p.phys.otArmed && p.phys.overtakeAvailable && !p.phys.overtakeActive) { window.__apexAI = p.ai; p.ai = null; return true; } }
+          for (let i = 0; i < 1800; i++) { near(); g.sim(0.1); if (p.phys.otArmed && p.phys.overtakeAvailable && !p.phys.overtakeActive) { window.__apexAI = p.ai; p.ai = null; window.__freeze = true; return true; } }
           return false;
         });
         let fired = false;
@@ -160,6 +160,7 @@ try {
           // cada cambio de tecla va seguido de un paso de simulación (1/60 s), así readInput() ve
           // pisar → soltar → pisar sin depender de la velocidad de render de la máquina
           const step = () => page.evaluate(() => window.__game.sim(1 / 60, 1 / 120));
+          // (ya congelado al quitar el piloto automático: si no, el coche seguía sin conductor hasta la primera tecla y podía perder el derecho)
           // congelar el bucle de render mientras tanto: solo avanzan los pasos explícitos (el doble toque se mide con el
           // reloj de juego; en una máquina lenta los fotogramas reales entre teclas lo alargaban más allá de 0,35 s)
           await page.evaluate(() => { window.__freeze = true; });

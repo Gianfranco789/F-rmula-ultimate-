@@ -72,9 +72,10 @@ const oculto = await page.evaluate(async () => {
   delete document.hidden; await a.ctx.suspend(); document.dispatchEvent(new Event('visibilitychange')); await zz(300); const estado = a.ctx.state;
   // un cuadro lento puede tapar un sonido tan corto: se repite
   let interfaz = 0; for (let k = 0; k < 12 && interfaz < .003; k++) { a.ui_.last = {}; a.uiSfx('confirm'); interfaz = await pico(500); }
-  window.__freeze = false; await zz(900); let vuelve = 0; for (let k = 0; k < 20 && vuelve < .005; k++) vuelve = await pico(700); an.disconnect(); return { antes, callado, estado, interfaz, vuelve };
+  const enPausa = !!document.querySelector('#pause.show'); document.querySelector('#resume').click();      // al cambiar de app la carrera queda en pausa: se sigue a mano
+  window.__freeze = false; await zz(900); let vuelve = 0; for (let k = 0; k < 20 && vuelve < .005; k++) vuelve = await pico(700); an.disconnect(); return { antes, callado, estado, interfaz, enPausa, vuelve };
 });
-ok('Pestaña oculta: motor y fanfarria callan; al volver se reanuda y la interfaz suena', oculto.antes > .005 && oculto.callado < oculto.antes * .05 && oculto.estado === 'running' && oculto.interfaz > .003 && oculto.vuelve > .005, oculto);
+ok('Pestaña oculta: motor y fanfarria callan; al volver se reanuda y la interfaz suena', oculto.antes > .005 && oculto.callado < oculto.antes * .05 && oculto.estado === 'running' && oculto.interfaz > .003 && oculto.enPausa && oculto.vuelve > .005, oculto);
 await page.evaluate(() => { const n = window.__fuAudio.narr; n.enabled = true; n.say('Frase larga de prueba que no puede seguir en la pausa.', 2); n.say('Otra más.'); });
 await page.keyboard.press('Escape');
 const paused = await page.waitForSelector('#pause.show', { timeout: 15000 }).then(() => true).catch(() => false);

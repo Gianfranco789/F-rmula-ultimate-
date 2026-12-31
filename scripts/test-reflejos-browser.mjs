@@ -1,0 +1,25 @@
+// La sonda de reflejos en marcha: el filtro repartido por niveles tiene que dar lo mismo que el de fábrica y no concentrarse en un cuadro.
+// Y el aspecto translúcido: se dibuja una sola capa del coche, no toca a quien maneja y al apagarlo no deja rastro.
+import { chromium } from 'playwright';
+import { startServer } from '../server.mjs';
+const sv = await startServer(0, '127.0.0.1'), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 320, height: 200 } });
+let mal = 0; const ok = (c, t) => { console.log((c ? 'OK   ' : 'FALLA ') + t); if (!c) mal++; };
+await p.goto(`http://127.0.0.1:${sv.address().port}/index.html?nointro=1&q=baja`); await p.waitForFunction(() => window.__game);
+const r = await p.evaluate(async () => {
+  const THREE = await import('three'), { createEnvProbe } = await import('./js/envProbe.js'), { setGhostLook, disposeGhostLook } = await import('./js/ghost.js');
+  const R = new THREE.WebGLRenderer(), sc = new THREE.Scene(), sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); }', fragmentShader: 'varying vec3 d; void main(){ vec3 n = normalize(d); float s = pow(max(dot(n, normalize(vec3(.5, .7, .3))), 0.), 300.); gl_FragColor = vec4(mix(vec3(.2, .18, .15), vec3(.3, .5, .9), smoothstep(-.1, .2, n.y)) + s * 20., 1.); }' })); sky.frustumCulled = false; sc.add(sky);
+  let cuenta = 0; const rd = R.render.bind(R); R.render = (...a) => { cuenta++; rd(...a); };
+  const s = createEnvProbe({ scene: sc, track: { updateWorld() {} }, env: { sky }, lamps: [], quality: 'ultra', night: false }), P = new THREE.Vector3(), D = new THREE.Vector3(0, 0, 1);
+  // se lee cada nivel en 16×8 direcciones (el nivel 0 no tiene desenfoque y el sol cae entre píxeles: se compara igual)
+  const lector = new THREE.ShaderMaterial({ uniforms: { e: { value: null }, l: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'varying vec2 u; uniform samplerCube e; uniform float l; void main(){ float a = u.x * 6.2832, b = (u.y - .5) * 3.1; gl_FragColor = vec4(textureLod(e, vec3(cos(a) * cos(b), sin(b), sin(a) * cos(b)), l).rgb, 1.); }' }), Q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lector), oc = new THREE.Camera(), rl = new THREE.WebGLRenderTarget(16, 8, { type: THREE.FloatType }); Q.frustumCulled = false;
+  const lee = t => { const o = []; for (let l = 0; l < t.mipmaps.length; l++) { lector.uniforms.e.value = t; lector.uniforms.l.value = l; R.setRenderTarget(rl); rd(Q, oc); const c = new Float32Array(16 * 8 * 4); R.readRenderTargetPixels(rl, 0, 0, 16, 8, c); for (let i = 1; i < c.length; i += 4) o.push(c[i]); } R.setRenderTarget(null); return o; };
+  s.render(R, P, D, 0); const t0 = sc.environment, A = lee(t0); let max = 0, n = 0; P.set(100, 0, 0); while (sc.environment === t0 && n < 60) { cuenta = 0; s.render(R, P, D, 0); max = Math.max(max, cuenta); n++; } const B = lee(sc.environment);
+  // translúcido
+  const m = new THREE.Group(), mat = new THREE.MeshStandardMaterial(), im = new THREE.InstancedMesh(new THREE.BoxGeometry(), mat, 1), u = new THREE.Mesh(new THREE.BoxGeometry(), mat), per = new THREE.Group(), pm = new THREE.Mesh(new THREE.BoxGeometry(), mat); per.userData.persona = true; per.add(pm); m.add(im, u, per);
+  setGhostLook(m, true, .7); const g = { op: im.material.opacity, per: pm.material === mat, capas: im.children.length + u.children.length, prof: im.children[0]?.material.depthWrite && !im.children[0]?.material.colorWrite }; setGhostLook(m, true, .9); g.op2 = im.material.opacity; setGhostLook(m, false); g.vuelve = im.material === mat && u.material === mat && !im.children.length && !u.children.length && im.renderOrder === 0; disposeGhostLook(m);
+  return { A, B, max, n, cambio: sc.environment !== t0, g };
+});
+const difs = r.A.map((a, i) => Math.abs(a - r.B[i]) / Math.max(.1, a)), dif = Math.max(...difs), por = []; for (let i = 0; i < difs.length; i += 128) por.push((Math.max(...difs.slice(i, i + 128)) * 100).toFixed(1)); console.log('     por nivel %', por.join(' '), '· rango', Math.min(...r.A).toFixed(2), Math.max(...r.A).toFixed(2)); console.log('     diferencia mayor entre niveles', (dif * 100).toFixed(1) + '%', '· pasadas por cuadro', r.max, '· cuadros', r.n);
+ok(r.cambio, 'la sonda se renueva al avanzar'); ok(r.A.some(a => a > .1) && dif < .04, 'el filtro repartido da el mismo reflejo que el de fábrica (<4 %)'); ok(r.max <= 7, 'ningún cuadro hace más de 7 pasadas (antes 43)');
+ok(Math.abs(r.g.op - .7) < 1e-6 && Math.abs(r.g.op2 - .9) < 1e-6, 'la opacidad acompaña a la distancia'); ok(r.g.capas === 2 && r.g.prof, 'profundidad primero: se ve una sola capa del coche'); ok(r.g.per, 'quien maneja no se vuelve translúcido'); ok(r.g.vuelve, 'al apagarlo el coche queda como estaba');
+await b.close(); process.exit(mal ? 1 : 0);

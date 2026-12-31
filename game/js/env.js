@@ -51,7 +51,7 @@ const PRESETS = {
     elev: 44, azim: 35, sun: '#ffeaca', sunI: 6, hemiSky: '#aab9cf', hemiGround: '#7a6f5a', hemiI: .68,
     zenith: '#3a6fb0', horizon: '#bcd2e4', ground: '#9aa6ad', glow: '#fff4dc', glowAmt: .25, glowPow: 30, sunSize: .0008, sunDisc: 30,
     cloudCover: .55, cloudCol: '#ffffff', cloudShade: '#a9b4c2', cloudScale: .55, streak: 1.6, cloudAmt: .85,
-    fog: '#b9cadb', fogD: .00021, exposure: 1.03, envI: .92, horizonSharp: .5, groundEnv: '#5e625e'
+    fog: '#b9cadb', fogD: .00021, exposure: .9, expoLluvia: .33, envI: .92, horizonSharp: .5, groundEnv: '#5e625e'
   },
   // tarde: sol bajo cálido, contraste suave
   atardecer: {
@@ -358,7 +358,7 @@ export function setupEnvironment(scene, renderer, def) {
       const heavy = o * (w ? .6 + .4 * w.rain : 1);
       sun.intensity = B.sunI * (night ? 1 - .12 * heavy : 1 - .8 * heavy); hemi.intensity = B.hemiI * (night ? 1 : 1 + .75 * heavy); scene.userData.foco = B.noche; scene.userData.nubes = 1 - heavy; sm.intensity = (1 - .14 * B.noche) * (1 - (night ? .1 : .35) * heavy); if (far) far.shadow.intensity = sm.intensity * (1 - .45 * B.noche); if (!night) sm.radius = (def.sombraFina ? 4 : 2) + 3 * heavy;
       scene.fog.density = P.fogD * (1 + 5.5 * heavy * (.35 + .65 * (w ? w.rain : 0))); scene.fog.color.copy(B.fog).lerp(fogOc, night ? .55 * o : .85 * o);
-      renderer.toneMappingExposure = B.exp * (night ? 1 : 1 + .16 * heavy);
+      renderer.toneMappingExposure = B.exp * (night ? 1 : 1 + (P.expoLluvia ?? .16) * heavy);
       if (o > .5 && !envWet) { const a = renderer.getRenderTarget(); envWet = bakeEnv(1); pmrem.dispose(); renderer.setRenderTarget(a); applyEnv(envWet); envOn = 1; } else if (envWet && envOn && o < .4) { applyEnv(envNoche && B.noche > .6 ? envNoche : envRT); envOn = 0; } else if (envWet && !envOn && o > .5) { applyEnv(envWet); envOn = 1; }
     },
     follow(p, cam) {

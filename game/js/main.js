@@ -941,6 +941,7 @@ $('#raceBtn').onclick = () => { audio.init(); audio.uiSfx('confirm'); modes.open
 // ajustes (controles segmentados)
 const BOOL_SET = ['autoQ', 'brakeAssist', 'tc', 'abs', 'blur', 'showFps', 'dynRes', 'narrator', 'narrVoice', 'music', 'ghostLap', 'narrCaptions', 'lapHud', 'imprevistos'];
 function syncSettings() {
+  if (mobileGfx) $('[data-set="blur"]').closest('.opt').style.display = 'none';
   $$('#settingsForm .seg').forEach(sg => {
     const k = sg.dataset.set; const v = settings[k];
     const sv = typeof v === 'boolean' ? (v ? '1' : '0') : String(v);
@@ -1543,6 +1544,11 @@ function avisoRebobinar(r) {
   if (mal && r.phase === 'race' && !r.player.ai) b.avisoT = r.time;
   const on = b.puede && r.time - b.avisoT < 6 && r.time >= b.avisoT, el = $('#rebBtn'); if (on !== el.classList.contains('show')) { el.classList.toggle('show', on); if (on) $('#rebN').textContent = `${isTouch ? '' : 'Tecla Z · '}quedan ${b.quedan}`; }
 }
+
+// al cambiar de app o de pestaña la carrera queda en pausa (en línea no: los demás siguen corriendo). En la computadora, también al pasar a otra ventana
+function pausaApp() { if (state.mode === 'race' && race && !race.net && !state.paused && state.screen === 'hud' && (race.phase === 'race' || race.phase === 'lights')) togglePause(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) pausaApp(); });
+if (!isMobile) addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) pausaApp(); }, 0));
 
 function togglePause() {
   if (!race || race.phase === 'done' || race.phase === 'intro' && !race.net) return;
@@ -2148,7 +2154,8 @@ function raceUpdate(dt) {
     animateCar(c.model, c.phys, dt, t);
     if (racing) carFX(c, dt);
     // coches sin contacto (protegidos tras reaparecer, o cercanos en modo fantasma): translúcidos
-    if (c.phys.ghost || c.phys.ghostT > 0 || c.ghosted) { c.ghosted = c.phys.ghostT > 0 || (c.phys.ghost && !c.isPlayer && c.phys.pos.distanceTo(p.pos) < 13); setGhostLook(c.model, c.ghosted); }
+    if (c.phys.ghost || c.phys.ghostT > 0 || c.ghosted) { const d = c.phys.ghost && !c.isPlayer ? c.phys.pos.distanceTo(p.pos) : 1e9, k = Math.max(clamp(c.phys.ghostT / .5, 0, 1), clamp((15 - d) / 6, 0, 1));
+      c.ghosted = k > .02; setGhostLook(c.model, c.ghosted, 1 - .12 * Math.ceil(k * 16) / 16); }      // entra y sale de a poco: aparecer de golpe al lado se veía como un destello
   }
   r.visual?.update(r.cars, dt); r.visual?.restos(r.suc?.E.restos, r.cars);
   if (r.ghostLap) updateGhostCar(r, p, dt, t);
@@ -2163,8 +2170,9 @@ function raceUpdate(dt) {
   const fu = post.final.uniforms;
   fu.time.value = t;
   const chase = r.cam <= 1 && r.phase === 'race';
-  fu.speed.value = settings.blur && r.phase === 'race' ? clamp((p.v - 55) / 50, 0, 1) * (chase ? 1 : .5) : 0;
-  fu.boost.value += (((p.overtakeActive || p.drsOpen) && settings.blur && r.phase === 'race' ? 1 : 0) - fu.boost.value) * Math.min(1, dt * 4);
+  const estela = settings.blur && !mobileGfx;      // en el celular, el desenfoque de velocidad va siempre apagado
+  fu.speed.value = estela && r.phase === 'race' ? clamp((p.v - 55) / 50, 0, 1) * (chase ? 1 : .5) : 0;
+  fu.boost.value += (((p.overtakeActive || p.drsOpen) && estela && r.phase === 'race' ? 1 : 0) - fu.boost.value) * Math.min(1, dt * 4);
   fu.hit.value = Math.max(0, fu.hit.value - dt * 2);
   r.flash = Math.max(0, r.flash - dt * 1.6); fu.flash.value = r.flash * r.flash * .6;
   // audio
@@ -2596,6 +2604,7 @@ function frameDt(now, raw) {
 function frame(now = performance.now()) {
   requestAnimationFrame(frame); cpuT0 = performance.now();
   const rawDt = clock.getDelta();
+  if (medidor.activo) return;
   const dt = frameDt(now, rawDt);
   const t = clock.elapsedTime;
   if (state.mode === 'menu') {
@@ -2623,13 +2632,25 @@ function frame(now = performance.now()) {
   }
   finFrame(rawDt);
 }
+// medidor de rendimiento (medidor.js): tocar el contador de FPS en carrera. Congela la carrera mientras mide y al cerrar queda en pausa
+const medidor = { activo: false, cuadros: [] };
+async function abrirMedidor() {
+  if (medidor.activo || state.mode !== 'race' || !race || race.net || state.paused || state.screen !== 'hud' || race.phase !== 'race' || !post || post.direct) return;
+  const r = race; medidor.activo = true; soltarTodo(); audio.silence(); haptics.silence();
+  try {
+    const { medir } = await import('./medidor.js'); post.setScene(scene, camera);
+    window.__medida = await medir({ renderer, post, scene, race: r, cuadros: medidor.cuadros, seguir: () => race === r && !state.paused, datos: [TRACKS[trackIdx]?.nombre || '', settings.quality, `${r.cars.length} autos`, `${renderer.domElement.width}×${renderer.domElement.height}`, `resolución dinámica ${settings.dynRes ? 'sí' : 'no'}`] });
+  } catch (e) { console.error('[medidor]', e); } finally { medidor.activo = false; medidor.cuadros.length = 0; clock.getDelta(); if (race === r && !state.paused) togglePause(); }
+}
+$('#fps').addEventListener('click', abrirMedidor);
 function finFrame(rawDt) {
+  if (settings.showFps && state.mode === 'race' && !state.paused) { medidor.cuadros.push(rawDt * 1000); if (medidor.cuadros.length > 300) medidor.cuadros.shift(); }
   fpsAcc += rawDt; fpsN++;
   if (fpsAcc > 1) { window.__fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   if (settings.showFps) {
     fpsShowAcc += rawDt; fpsShowN++; fpsPeor = Math.max(fpsPeor, rawDt); cpuAcc += performance.now() - cpuT0;
     // ms por cuadro (media y peor del último segundo), lo que tarda el código del juego y la escala de imagen que se está usando
-    if (fpsShowAcc > 1) { $('#fps').textContent = `${Math.round(fpsShowN / fpsShowAcc)} FPS · ${(fpsShowAcc / fpsShowN * 1000).toFixed(1)} ms · peor ${Math.round(fpsPeor * 1000)} · código ${(cpuAcc / fpsShowN).toFixed(1)} · ${Math.round(renderer.getPixelRatio() * (post && !post.direct ? post.scale : 1) * 100) / 100}x`; fpsShowAcc = fpsShowN = fpsPeor = cpuAcc = 0; }
+    if (fpsShowAcc > 1) { $('#fps').classList.toggle('toca', state.mode === 'race' && !state.paused && race?.phase === 'race' && !race.net); $('#fps').textContent = `${Math.round(fpsShowN / fpsShowAcc)} FPS · ${(fpsShowAcc / fpsShowN * 1000).toFixed(1)} ms · peor ${Math.round(fpsPeor * 1000)} · código ${(cpuAcc / fpsShowN).toFixed(1)} · ${Math.round(renderer.getPixelRatio() * (post && !post.direct ? post.scale : 1) * 100) / 100}x`; fpsShowAcc = fpsShowN = fpsPeor = cpuAcc = 0; }
   }
 }
 

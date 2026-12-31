@@ -301,7 +301,7 @@ export function createDrivers(scene, cars) {
   if (!ok) return null;
   const q = quality(), list = cars.filter(c => c.model?.glb && c.model.body), N = list.length; if (!N) return null;
   const near = q === 'baja' ? 0 : q === 'media' ? 1 : q === 'ultra' ? 3 : 2, RAD = q === 'ultra' ? 26 : 18, grp = new THREE.Group(); grp.name = 'pilotos'; scene.add(grp);
-  const player = list.find(c => c.isPlayer), mount = (p, c) => { c.model.body.add(p.root); p.root.position.set(0, 0, 0); p.car = c; p.setTeam(c.team); };
+  const player = list.find(c => c.isPlayer), mount = (p, c) => { p.root.userData.persona = true; c.model.body.add(p.root); p.root.position.set(0, 0, 0); p.car = c; p.setTeam(c.team); };
   const pool = []; let hero = null;
   if (player) { hero = createPerson({ team: player.team, cabeza: 0, ropa: 'casco', detalle: q === 'baja' ? 'media' : 'alta', sombra: q !== 'baja' }); hero.play('conducir', { fade: 0 }); mount(hero, player); setStockDriver(player.model, false); hero.body.castShadow = false; }   // el cuerpo va dentro del coche: su sombra no se ve
   // desde fuera solo asoman hombros y casco: cuerpo ligero; en cabina, el completo (brazos y guantes de cerca)

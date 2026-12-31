@@ -80,7 +80,7 @@ const CASOS = {
       await p.setViewportSize({ width: w, height: h });
       const r = await p.evaluate(async nivel => {
         const g = __game; g.settings.hudLevel = nivel; document.querySelector('#hud').dataset.hud = nivel; g.sim(.8, 1 / 30); window.__fuAudio.narr.caption('¡Lo tiene ahí, está pegado a la caja de cambios!');
-        const s = document.querySelector('#hudSlip'); await new Promise(k => setTimeout(k, 700));
+        const s = document.querySelector('#hudSlip'); const t0 = g.race.time, fin = performance.now() + 15000; await new Promise(k => setTimeout(k, 700)); while (g.race.time < t0 + .4 && performance.now() < fin) await new Promise(k => setTimeout(k, 50));
         const V = e => { const b = e.getBoundingClientRect(), c = getComputedStyle(e); return b.width && c.visibility !== 'hidden' && +c.opacity > .05 ? b : null; };
         const z = { left: innerWidth * .4, right: innerWidth * .62, top: innerHeight * .36, bottom: innerHeight * .6 }, o = [], S = V(s);
         const pisa = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
@@ -95,7 +95,7 @@ const CASOS = {
   async pantallas() { // que nada se pise ni se salga
     const { p, cx, err } = await abrir(CARRERA); await enPista(p);
     for (const [w, h] of [[568, 320], [667, 375], [740, 360], [844, 390], [932, 430], [1180, 820]]) {
-      await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(300); await p.evaluate(() => __game.sim(.8, 1 / 30)); await p.waitForTimeout(900); // la torre se acomoda cada 0,25 s de juego
+      await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(300); const t0 = await p.evaluate(() => { __game.sim(.8, 1 / 30); return __game.race.time; }); await p.waitForTimeout(900); await p.waitForFunction(t => __game.race.time > t + .4, t0); // la torre se acomoda cada 0,25 s de juego (dibujados: con la máquina cargada tardan más de 0,9 s reales)
       const r = await p.evaluate(() => {
         const Q = { izq: '#tL', der: '#tR', tablero: '.dash', freno: '#tBrake', gas: '#tGas', botones: '.t-top-btns', mapa: '.mm-wrap', torre: '.twr' }, B = {}, o = [];
         for (const k in Q) { const b = document.querySelector(Q[k])?.getBoundingClientRect(); if (b?.width) B[k] = b; }

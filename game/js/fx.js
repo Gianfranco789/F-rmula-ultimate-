@@ -332,7 +332,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
 const LOOKS = {
   // menú (estudio): tone mapping neutro, contraste medio, viñeta de objetivo y bloom muy contenido (solo LED/luces)
   menu: { sat: 1.0, con: 1.08, vig: .5, ts: [.98, 1.0, 1.03], th: [1.01, 1.0, .99], bloom: [.1, 1.6], tone: 1 },
-  dia: { sat: 1.12, con: 1.15, vig: .22, ts: [.97, 1.0, 1.03], th: [1.03, 1.0, .96], bloom: [.17, 1.25], tone: 2 },
+  dia: { sat: 1.12, con: 1.14, vig: .22, ts: [.97, 1.0, 1.03], th: [1.03, 1.0, .96], bloom: [.17, 1.25], tone: 2 },
   atardecer: { sat: 1.1, con: 1.09, vig: .26, ts: [.94, .98, 1.06], th: [1.05, 1.0, .93], bloom: [.22, 1.15], tone: 2 },
   ocaso: { sat: 1.14, con: 1.07, vig: .3, ts: [.95, .96, 1.07], th: [1.08, .99, .9], bloom: [.3, .95], tone: 2 },
   crepusculo: { sat: 1.1, con: 1.09, vig: .26, ts: [.96, .98, 1.05], th: [1.05, .99, .94], bloom: [.24, 1.0], tone: 2 },
@@ -340,7 +340,7 @@ const LOOKS = {
 };
 // etalonaje por sede (como la señal de televisión de cada país)
 const GRADE = {
-  monza: { con: 1.2, sat: 1.13, ts: [.95, .99, 1.04], th: [1.03, 1.0, .95] }, montecarlo: { sat: 1.08, th: [1.03, 1.0, .96] }, silverstone: { sat: .98, ts: [.97, 1.0, 1.05], th: [1.0, 1.0, 1.0] },
+  monza: { con: 1.17, sat: 1.14, ts: [.95, .99, 1.04], th: [1.03, 1.0, .95] }, montecarlo: { sat: 1.08, th: [1.03, 1.0, .96] }, silverstone: { sat: .98, ts: [.97, 1.0, 1.05], th: [1.0, 1.0, 1.0] },
   spa: { sat: .99, ts: [.97, 1.01, 1.03], th: [1.03, 1.0, .95] }, suzuka: { sat: 1.03 }, interlagos: { sat: 1.09, th: [1.05, 1.0, .93] },
   marinabay: { sat: 1.09, ts: [.95, .99, 1.07] }, sakhir: { th: [1.05, 1.0, .94], ts: [.98, .99, 1.03] }, albertpark: { sat: 1.07 }, montreal: { sat: 1.03 }, zandvoort: { sat: 1.0, ts: [.98, 1.0, 1.04] }, yasmarina: { sat: 1.09 }, imola: { sat: 1.05, th: [1.04, 1.0, .94] }
 };
