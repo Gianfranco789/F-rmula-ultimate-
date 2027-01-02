@@ -1758,7 +1758,7 @@ export function simKerbNormal() {
 // ================================================= RUIDO Y MARCAS DEL SUELO (datos, no color)
 // Ruido de valor teselable, 64 celdas en 256 px y cuatro canales independientes. Los sombreadores del suelo lo leen en vez de calcularlo por
 // píxel: cuesta una fracción y, al tener mips, la variación se apaga con la distancia en lugar de hervir.
-const datos = (W, H, d, aniso) => {
+export const datos = (W, H, d, aniso) => {
   const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; (t.userData ||= {}).shared = true;
   return t;

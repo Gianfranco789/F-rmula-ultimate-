@@ -111,6 +111,8 @@ const VENUE = {
   marinabay: { horizon: '#4d4846', zenith: '#0a0f1e', fog: '#2b2930', hemiSky: '#b4b6c2', hemiGround: '#6e675c', hemiI: 1.0, sunI: 4.3, envI: .95, exposure: 1.1 }, sakhir: { horizon: '#2f2a30', zenith: '#04070f', cloudCover: .8 }
 };
 // de día se usa el sol de mitad de carrera; el crepúsculo arranca en la largada y evoluciona (setMomento)
+// luz que devuelve el suelo de cada circuito: asfalto, pasto seco o verde, arena del desierto, granito de ciudad
+const REBOTE = { monza: '#74705a', silverstone: '#6c7058', spa: '#646a58', suzuka: '#6e6856', interlagos: '#7c6a54', albertpark: '#6c7060', montreal: '#6e7066', imola: '#7a7058', zandvoort: '#8a7a5c', sakhir: '#6a563c', marinabay: '#6a6660', montecarlo: '#8a7c66', yasmarina: '#84705a' };
 const solDe = (hora, id) => { if (hora === 'noche' || hora === 'ocaso') return {}; const s = solEn(id, hora === 'crepusculo' ? 0 : .5); return s ? { elev: Math.max(4, s.elev), azim: s.azim } : {}; };
 const SKY_VS = `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }`;
 const SKY_FS = `
@@ -196,6 +198,7 @@ export function getPreset(hora, id) { const b = PRESETS[hora] || PRESETS.dia; re
 export function setupEnvironment(scene, renderer, def) {
   const base = PRESETS[def.hora] || PRESETS.dia;
   const P = Object.assign({}, base, VENUE[def.id] || {}, solDe(def.hora, def.id), def.hora === 'ocaso' ? base : {}, def.azim !== undefined ? { azim: def.azim } : {});
+  if (def.hora !== 'ocaso' && REBOTE[def.id]) P.hemiGround = REBOTE[def.id];
   const tema = def.tema || {};
   if (tema.nublado) { P.cloudCover = Math.max(.3, P.cloudCover - .2 * tema.nublado); P.cloudAmt = Math.min(1, P.cloudAmt + .1); P.sunI *= .85; }
   const night = def.hora === 'noche';
@@ -236,7 +239,8 @@ export function setupEnvironment(scene, renderer, def) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const bakeEnv = (over, focos = night) => {
   const envScene = new THREE.Scene();
-  const envSkyMat = skyMat.clone(); envSkyMat.uniforms.cube.value = cubeRT.texture; envSkyMat.uniforms.skyAlpha.value = 1; envSkyMat.uniforms.uOver.value = over;
+  skyMat.uniforms.cube.value = null; const envSkyMat = skyMat.clone(); skyMat.uniforms.cube.value = cubeRT.texture;      // el cubo no se puede clonar: se comparte
+  envSkyMat.uniforms.cube.value = cubeRT.texture; envSkyMat.uniforms.skyAlpha.value = 1; envSkyMat.uniforms.uOver.value = over;
   const envSky = new THREE.Mesh(new THREE.SphereGeometry(400, 24, 12), envSkyMat);
   envScene.add(envSky);
   const floor = new THREE.Mesh(new THREE.CircleGeometry(390, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(P.groundEnv).multiplyScalar(1 - .45 * over) }));

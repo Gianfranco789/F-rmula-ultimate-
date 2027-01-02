@@ -27,7 +27,8 @@ export function createEnvProbe({ scene, track, env, lamps, quality, night, quiet
     const src = pm._getSourceTarget().texture, ro = THREE.PMREMGenerator.lodToRoughness(k, max), fino = k <= max - INTEGRA, m = fino ? pm._ggxMaterial : pm._integrationMaterial, u = m.uniforms; u.envMap.value = src; u.roughness.value = ro;
     if (fino) u.lodBias.value = ro > 0 ? Math.log2(S) + .5 * Math.log2(6 / (M * Math.pow(ro, 4))) + .5 : 0; else u.sourceLod.value = Math.log2(S / INTEGRA_TAM);
     C.render(d, k, m); return k >= max; };
-  const estrena = () => { side ^= 1; scene.environment = out[side].texture; scene.environmentIntensity = 1.05; scene.userData.sondaViva = !quieta; };
+  const estrena = () => { side ^= 1; scene.environment = out[side].texture; scene.environmentIntensity = night ? 1.2 : 1.08;      // los focos recortan el contorno de la carrocería contra el fondo oscuro
+    scene.userData.sondaViva = !quieta; };
   const tag = () => { tagged = true; scene.traverse(x => { if (x.isLight || x === env.sky || /^(mundo_(kit|rotulos|arboles|gente)|pista_(road|kerb|runoff|grass|gravel|ground|horizonte|struct|lamp|agua))$/.test(x.name)) x.layers.enable(PROBE_LAYER); }); };
   return {
     // p: jugador · vel: velocidad (m/s) para capturar algo por delante

@@ -38,11 +38,13 @@ export function usaLuz(scene) { const l = scene.userData.luz; LZ.tLuz.value = l 
 
 export const LUZ_FS = 'uniform sampler2D tLuz; uniform vec4 uLuz; uniform float uFoco, uDirecta;\n';
 // a: fuerza del cielo tapado · f: fuerza de los focos
-export const luzAplica = (pos, a = 1, f = 1) => `{ vec2 lz = texture2D(tLuz, (${pos} - uLuz.xy) * uLuz.zw).rg; float lf = mix(1., lz.g * lz.g * 2.2, uDirecta * ${f.toFixed(2)}), la = mix(1., lz.r, ${a.toFixed(2)});
+// extra: GLSL que también usa la luz de ese punto (lf)
+export const luzAplica = (pos, a = 1, f = 1, extra = '') => `{ vec2 lz = texture2D(tLuz, (${pos} - uLuz.xy) * uLuz.zw).rg; float lf = mix(1., lz.g * lz.g * 2.2, uDirecta * ${f.toFixed(2)}), la = mix(1., lz.r, ${a.toFixed(2)});
  reflectedLight.directDiffuse *= lf; reflectedLight.directSpecular *= lf; float li = la * mix(1., .4 + .6 * lf, uFoco); reflectedLight.indirectDiffuse *= li; reflectedLight.indirectSpecular *= mix(la, li, .5);
  #ifdef USE_CLEARCOAT
  clearcoatSpecularDirect *= lf; clearcoatSpecularIndirect *= mix(1., la, .7);
  #endif
+ ${extra}
 }`;
 // añade el mapa a un material cualquiera; fuera: metros que se aparta el punto de lectura en el sentido de la normal (paredes)
 export function conLuz(sh, { a = 1, f = 1, fuera = 0 } = {}) {

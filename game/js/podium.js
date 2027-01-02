@@ -338,7 +338,7 @@ function ceremonia(scene, track, top3, opts) {
       fwT = .6 + Math.random() * .7; wp.set((Math.random() - .5) * 16, 9 + Math.random() * 5, -8 - Math.random() * 5); group.localToWorld(wp); const hue = [[1, .45, .2], [1, .95, .85], [1, .78, .35], [.6, .8, 1]][Math.random() * 4 | 0];
       for (let k = 0; k < (low ? 26 : 60); k++) { const a = Math.random() * 6.283, b = Math.acos(2 * Math.random() - 1), v = 7 + Math.random() * 3; vel.set(Math.sin(b) * Math.cos(a) * v, Math.cos(b) * v, Math.sin(b) * Math.sin(a) * v); opts.fx.sparks.emit(wp, vel, { color: hue, alpha: 1, size: .2, grow: -.14, life: .9 + Math.random() * .6, drag: 1.6, grav: 4 }); } opts.onFirework?.();
     }
-    if (!c) return; const y = P0.y; const C = (px, py, pz, lx, ly, lz, f) => { px += mano(.7, 1, .016); py += mano(.55, 2, .012); lx += mano(.5, 4, .014); ly += mano(.43, 5, .01); pw.set(px, py, pz); c.position.copy(group.localToWorld(pw)); c.lookAt(group.localToWorld(up.set(lx, ly, lz))); const v = c.aspect < 1 ? Math.min(78, f * 1.75) : f; if (Math.abs(c.fov - v) > .01) { c.fov = v; c.updateProjectionMatrix(); } };
+    if (!c) return; const y = P0.y; const C = (px, py, pz, lx, ly, lz, f) => { px += mano(.7, 1, .016); py += mano(.55, 2, .012); lx += mano(.5, 4, .014); ly += mano(.43, 5, .01); pw.set(px, py, pz); c.position.copy(group.localToWorld(pw)); c.lookAt(group.localToWorld(up.set(lx, ly, lz))); focoD = c.position.distanceTo(up); const v = c.aspect < 1 ? Math.min(78, f * 1.75) : f; if (Math.abs(c.fov - v) > .01) { c.fov = v; c.updateProjectionMatrix(); } };
     const a1 = CH * .42, fx_ = tops[Math.min(2, sube ? focus : 0)];
     if (s < a1) { const k = ss(s / a1); C(-3.4 + 2 * k, 2.3 - .2 * k, 8.4 - 1.6 * k, 0, 1.95, -1, 39 - 3 * k); }                                 // general, por encima del equipo
     else if (s < CH) { const k = (s - a1) / (CH - a1); C(fx_.x - 1.75 + .35 * k, fx_.y + 1.62, 1.55 - .2 * k, fx_.x + .06, fx_.y + 1.5, -1.05, 36); }   // primer plano del protagonista
@@ -346,11 +346,12 @@ function ceremonia(scene, track, top3, opts) {
     else if (s < FIN) { const k = (s - C2) / (FIN - C2), l = fx_.x > 0 ? 1 : -1; C(fx_.x + l * (1.75 - .4 * k), fx_.y + 1.05 + .1 * k, 1.35, fx_.x - l * .12, fx_.y + 1.42, -1, 46); }      // de cerca y desde abajo
     else { const k = ss((s - FIN) / (TP - FIN)); C(-1.7 + 1.9 * k, 2.35 + .75 * k, 4.7 + 3.9 * k, 0, 1.95, -1, 44); }                          // la grúa sube y se abre
   }
+  let focoD = 0;
   function update(dt, time, camera) {
     reloj += dt; if (time < T1) parque(time, dt, camera); else podio(time - T1, dt, camera);
     for (const p of Pp) if (p.root.visible) p.update(dt * 1);
     if (fase !== 'podio' && ent.sale && !ent.arriba) volante();
   }
   function dispose() { dead = true; for (const p of Pp) p.dispose(); scene.remove(group); conf.dispose(); own.forEach(o => o.dispose?.()); }
-  return { group, update, dispose, parked, duration, skip: s => s < T1 - .3 ? T1 : false, inicioPodio: T1 };
+  return { group, update, dispose, parked, duration, foco: () => fase === 'podio' ? focoD : 0, skip: s => s < T1 - .3 ? T1 : false, inicioPodio: T1 };
 }

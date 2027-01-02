@@ -49,7 +49,7 @@ export const loadModel = (name) => once(name, async () => {
 // Las del suelo solo en Baja: en Media se ven de cerca y van completas.
 const LIG = /^(people_(cara_\d+|mask|n)|world_(arboles|gente))\.webp$/, SUELO = /^(world_\w+_[cn]|people_frente_\d+)\.webp$/;
 // En el celular, la tela, las máscaras de la ropa, los árboles y el público van siempre livianos (67 MB menos): en esa pantalla no se distinguen. Las caras no se tocan.
-const ROPA = /^(people_(mask|n)|world_(arboles|gente))\.webp$/;
+const ROPA = /^(people_(mask|n|orm)|world_(arboles|gente|(grava|hierba|arena)_n))\.webp$/;      // relieve del suelo (mapa técnico): a la mitad del color
 let nivel = 'alta', celular = false; export const setTexNivel = q => { nivel = q; }, setTexCelular = v => { celular = v; };
 const cual = f => (nivel === 'baja' || nivel === 'media') && LIG.test(f) || nivel === 'baja' && SUELO.test(f) || celular && ROPA.test(f) ? 'm/' + f : f;
 export const loadTexture = (file, { srgb = true, flipY = false } = {}) => once(file = cual(file), async () => {

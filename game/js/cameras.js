@@ -203,9 +203,9 @@ function tvCamera(dt) {
   if (tag) { const s = live ? 'Vuelta de honor' : 'Repetición'; if (tag.textContent !== s) tag.textContent = s; }
   if (!live) {
     const L = r.reel; L.t += dt * .72; const m = L.list[Math.max(0, L.i)], len = m.frames / HZ; if (L.i < 0 || L.t > Math.min(len, 3.6)) { L.i = (L.i + 1) % L.list.length; L.t = Math.max(0, L.list[L.i].frames / HZ - 4.4); r.tv = null; }
-    const C = L.list[L.i], root = playClip(C, L.t); if (root) { L.idx = nearestIndex(root.position, L.idx && r.tv ? L.idx : C.idx); follow(dt, root, L.idx, false); return; }
+    const C = L.list[L.i], root = playClip(C, L.t); if (root) { L.idx = nearestIndex(root.position, L.idx && r.tv ? L.idx : C.idx); follow(dt, root, L.idx, false); r.tvFoco = camera.position.distanceTo(root.position); return; }
   }
-  follow(dt, c.model.root, c.phys.index, true);
+  r.tvFoco = 0; follow(dt, c.model.root, c.phys.index, true);
 }
 
 return { update: updateCamera, trackPoint };

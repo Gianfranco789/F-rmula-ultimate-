@@ -64,13 +64,13 @@ vec3 wetReflect(vec3 col, vec3 N, vec3 V, vec2 fc, float rough){
   return mix(col, r, clamp(F * mix(.55, 1., wP) * wW * 1.15, 0., .92));
 }
 `;
-function common(mat, key, hq, { uniforms = {}, vertHead = '', vert = '', head = '', map, rough, normal, post = '' }) {
+function common(mat, key, hq, { uniforms = {}, vertHead = '', vert = '', head = '', map, rough, normal, post = '', brillo = '' }) {
   mat.defines = { ...mat.defines, FU_REF: getLight() ? 4 : 6 }; if (hq) mat.defines.FU_HQ = 1;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, wetUniforms(), uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + vertHead).replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = position;\n' + vert);
     let f = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\n' + GLSL_NOISE + LUZ_FS + GLSL_WET + head)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + luzAplica('vWP.xz'))
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + luzAplica('vWP.xz', 1, 1, brillo))
       .replace('#include <map_fragment>', map).replace('#include <color_fragment>', '')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;\n' + rough)
       .replace('#include <normal_fragment_maps>', normal)
@@ -137,10 +137,14 @@ uniform sampler2D tA, tM; uniform float uEdad; uniform vec3 uTint, uS2; uniform 
       wetCalc(p, abs(lat) / uHalf, uDry * exp(-dl * dl / 3.4));
       col *= mix(1., .5, wW); col = mix(col, col * .62, wP);
       diffuseColor.rgb = col * vColor.r * mix(1., clamp(.47 / uTint.g, .4, .8), uFoco);
-      nT = ((n4.gb - .5) * .22 + (wT(p * 61.).gb - .5) * .62) * uS1.z * (1. - .55 * gR) * (1. - .6 * wW) + (k1.bb - .5) * vec2(.09, 0.);      // relieve del mismo ruido: brillo rasante roto, sin mapa de normales
+      nT = ((n4.gb - .5) * .22 + (wT(p * 61.).gb - .5) * .62) * uS1.z * (1. - .7 * gR) * (1. - .6 * wW) + (k1.bb - .5) * vec2(.09, 0.);      // relieve del mismo ruido: brillo rasante roto, sin mapa de normales
       gR = max(gR, sk); float wlm = wl * wear;`,
-    rough: 'roughnessFactor = mix(mix(.89, .5, gR), .5, wlm * .6) + (k1.b - .5) * .1 + (n4.b - .5) * .08 * (1. - smoothstep(.01, .06, fw)); roughnessFactor = clamp(roughnessFactor - (.2 - (k1.b - .5) * .16 - (n2.r - .5) * .16) * uFoco, .36, .95); roughnessFactor = mix(roughnessFactor, .3, wW * .85); roughnessFactor = mix(roughnessFactor, .045, wP);',
-    normal: N_GROUND('.4')
+    // trazada engomada pulida contra asfalto abierto: con sol bajo o focos, la banda negra devuelve el brillo rasante y el resto queda mate
+    rough: 'roughnessFactor = mix(mix(.93, .36, smoothstep(.0, .8, gR)), .5, wlm * .6) + (k1.b - .5) * .12 + (n4.b - .5) * .08 * (1. - smoothstep(.01, .06, fw)); roughnessFactor = clamp(roughnessFactor - (.13 + .14 * gR - (k1.b - .5) * .16 - (n2.r - .5) * .2) * uFoco, .3, .96); roughnessFactor = mix(roughnessFactor, .3, wW * .85); roughnessFactor = mix(roughnessFactor, .045, wP);',
+    normal: N_GROUND('.4'),
+    // focos de noche: las torres quedan a poca altura en el reflejo. Mirando rasante, la goma pulida devuelve una franja clara y el asfalto abierto casi nada
+    brillo: `if (uFoco > .01) { float fy = dot(reflect(-geometryViewDir, normal), (viewMatrix * vec4(0., 1., 0., 0.)).xyz), fv = 1. - clamp(dot(geometryViewDir, normal), 0., 1.), f2 = fv * fv;
+  reflectedLight.directSpecular += vec3(1., .95, .86) * (uFoco * lf * .34 * (.03 + .97 * f2 * f2 * fv) * smoothstep(.0, .1, fy) * (1. - smoothstep(.2, .75, fy)) * mix(.34, 1., 1. - smoothstep(.3, .9, roughnessFactor)) * (1. - wW)); }`
   });
 }
 
@@ -203,9 +207,11 @@ export function kerbMaterial(c1, c2, hq, p = null, cola = null) {
       col = mix(col, vec3(dot(col, vec3(.3, .59, .11))), .1) * (.8 + .16 * n.r + .16 * n4.r);      // pintura curtida
       col = mix(col, vec3(.055, .053, .05), smoothstep(.6, .95, n.g * .6 + n4.g * .45) * .45);      // desconchones
       col = mix(col, vec3(.028), clamp(mk.r * (.5 + .45 * alt) + mk.g * .7, 0., 1.) * (1. - smoothstep(.15, 1., vRd.x)) * smoothstep(.2, .55, n.b + .15) * .8);      // goma de las ruedas que lo pisan
+      { float bo = smoothstep(.16, .0, vRd.x + (n.b - .5) * .16) + smoothstep(.8, 1., vRd.x + (n4.b - .5) * .22); col = mix(col, vec3(.075, .066, .05) * (.7 + .6 * n.a), min(1., bo) * (.3 + .4 * n.r));      // tierra y goma juntas en los dos bordes
+        float ca = smoothstep(.06, .1, vRd.x) * (1. - smoothstep(.12, .2, vRd.x)) * smoothstep(.5, .6, n4.a * .6 + wT(p * 43.).r * .4); col = mix(col, vec3(.3, .29, .27), ca * .3); }      // canto de entrada: pintura saltada hasta el hormigón
       tooth = fract(al / .3); float tf = clamp(.12 / fa, 0., 1.) * smoothstep(.06, .16, vRd.x) * (1. - smoothstep(.9, 1., vRd.x)); col *= 1. - tf * .34 * smoothstep(.72, 1., tooth);
       wetCalc(p, .1, 0.); wP *= .5; col *= mix(1., .62, wW); diffuseColor.rgb = col * vColor.r; nT = vec2(0.);`,
-    rough: 'roughnessFactor = mix(.62, .16, wW);',
+    rough: 'roughnessFactor = mix(.6 + .07 * (n4.r - .5) + .12 * smoothstep(.75, 1., vRd.x), .16, wW);',
     normal: 'normal.xy += wRip * .1; normal = normalize(normal);'
   });
 }

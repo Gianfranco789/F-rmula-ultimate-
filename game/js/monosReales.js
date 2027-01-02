@@ -2,7 +2,7 @@
 // TABLA: por equipo, seis logotipos [tono (c claro · o oscuro · '' a color), x, y, ancho, alto en monos.webp], de más a menos visible.
 // GUIA (tools/blender/people_paint.py guia): dónde cae cada hueco en la textura del mono y qué punto del logotipo toca cada nudo.
 import * as THREE from 'three';
-import { getQuality } from './textures.js';
+import { getQuality, getLight } from './textures.js';
 
 const TABLA = {
   'mercedes': [["c",196,793,300,38],["c",1272,431,300,65],["c",0,836,276,35],["",1033,573,285,55],["c",1661,745,300,39],["c",591,635,131,51]],
@@ -41,12 +41,16 @@ const CACHE = new Map();
 // lienzo con los logotipos del equipo ya deformados para que se lean rectos sobre el cuerpo
 // monos de todos los equipos de una carrera, hechos durante la carga: dibujarlos la primera vez que un rival se acerca (y otra
 // vez cada vez que salían de la memoria corta) trababa la carrera. Los rivales van a menor resolución que el equipo propio.
-const CARRERA = new Map();
+const CARRERA = new Map(), VIEJOS = [];
 export async function monosCarrera(teams, propio, pausa) {
-  soltarMonos(); if (!IMG) return; const q = getQuality(), S = q === 'baja' ? 256 : q === 'media' ? 512 : 1024;
+  soltarMonos(); if (!IMG) return; const q = getQuality(), S = q === 'baja' ? 256 : q === 'media' || getLight() ? 512 : 1024;      // teléfono: diez rivales a 1024 eran 40 MB más
   for (const t of new Set(teams)) { if (CARRERA.has(t.id)) continue; const x = logosMono(t, false, t.id === propio?.id ? S * (S < 1024 ? 2 : 1) : S); CARRERA.set(t.id, x); if (pausa) await pausa(x); }
 }
-export function soltarMonos() { const L = [...CARRERA.values()]; CARRERA.clear(); for (const t of L) if (t !== NADA) t.dispose(); }
+// los tres del podio se ven de cerca: en el teléfono sus monos pasan a la resolución completa recién ahí
+export function monosPodio(teams) {
+  if (!IMG || !getLight() || getQuality() === 'baja') return; for (const t of new Set(teams)) { const x = CARRERA.get(t?.id); if (!x || x === NADA || x.image.width >= 1024) continue; VIEJOS.push(x); CARRERA.set(t.id, logosMono(t, false, 1024)); }
+}
+export function soltarMonos() { const L = [...CARRERA.values(), ...VIEJOS]; CARRERA.clear(); VIEJOS.length = 0; for (const t of L) if (t !== NADA) t.dispose(); }
 export function logosMono(team, mec = false, forzar = 0) {
   if (!forzar && !mec && team && CARRERA.has(team.id)) return CARRERA.get(team.id);
   const L = TABLA[team?.id]; if (!L || !IMG) return nada();

@@ -26,17 +26,17 @@ const PATCH_V = `#include <common>
 #ifdef FU_VC
 attribute vec3 color; varying vec3 vBk;
 #endif
-varying float vWz;`;
+varying float vWz, vWy;`;
 function bakeMaterial(src, { lm = null, U, k = 1 }) {
   const m = new THREE.MeshStandardMaterial({ color: src.color, roughness: src.roughness, metalness: src.metalness });
   m.userData.shared = true; m.name = src.name;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U.shared); sh.uniforms.uBk = { value: k }; if (lm) sh.uniforms.tLM = { value: lm };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', PATCH_V + (lm ? '\nattribute vec2 uv1; varying vec2 vLm;' : ''))
-      .replace('#include <project_vertex>', `#include <project_vertex>\nvWz = (modelMatrix * vec4(transformed, 1.)).z;${lm ? ' vLm = uv1;' : ' vBk = color;'}`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uPow; uniform float uAmb, uBk; varying float vWz; ${lm ? 'uniform sampler2D tLM; varying vec2 vLm;' : 'varying vec3 vBk;'}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\nvWz = (modelMatrix * vec4(transformed, 1.)).z; vWy = (modelMatrix * vec4(transformed, 1.)).y;${lm ? ' vLm = uv1;' : ' vBk = color;'}`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uPow; uniform float uAmb, uBk; varying float vWz, vWy; ${lm ? 'uniform sampler2D tLM; varying vec2 vLm;' : 'varying vec3 vBk;'}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        vec3 bk = ${lm ? 'texture2D(tLM, vLm).rgb' : 'vBk'}; bk = bk * bk * 4.0 * uBk;
+        vec3 bk = ${lm ? 'texture2D(tLM, vLm).rgb' : 'vBk'}; bk = bk * bk * 4.0 * uBk;${lm ? ' if (vWy > .004) bk *= mix(.5, 1., smoothstep(.0, .2, vWy)) * mix(.86, 1., smoothstep(.1, .8, vWy));      // paredes: junta con el piso sin luz y roce de la parte baja' : ''}
         vec3 w = exp(-pow((vWz - vec3(-5.2, 0., 5.2)) / 3.4, vec3(2.))) + 1e-3; float pw = uAmb + (1. - uAmb) * dot(w, uPow) / (w.x + w.y + w.z);
         bk *= vWz > 9.2 ? 1. : pw;
         reflectedLight.directDiffuse = vec3(0.); reflectedLight.directSpecular = vec3(0.);
@@ -132,17 +132,20 @@ export async function loadMenuSet({ renderer, refl }) {
   floor.roughness = .3; floor.envMapIntensity = .5;
   { const base = floor.onBeforeCompile; floor.onBeforeCompile = (sh) => { base(sh); sh.uniforms.tRefl = refl.tex; sh.uniforms.uReflVP = refl.vp; sh.uniforms.uReflK = refl.k;
     // apoyo de los objetos: la sombra horneada es muy fina y la luz del piso se la comía; se ensancha comparando el mapa con su propia versión borrosa
-    sh.fragmentShader = sh.fragmentShader.replace('bk = bk * bk * 4.0 * uBk;', 'float aoC = dot(textureLod(tLM, vLm, 4.).rgb, vec3(.333)) / max(.02, dot(textureLod(tLM, vLm, 6.2).rgb, vec3(.333))); bk = bk * bk * 4.0 * uBk * clamp(pow(aoC, 2.2), .3, 1.);');
-    sh.vertexShader = sh.vertexShader.replace('varying float vWz;', 'varying float vWz; varying vec3 vWp;').replace('vWz = (', 'vWp = (modelMatrix * vec4(transformed, 1.)).xyz; vWz = (');
+    sh.fragmentShader = sh.fragmentShader.replace('bk = bk * bk * 4.0 * uBk;', 'float aoC = dot(textureLod(tLM, vLm, 4.).rgb, vec3(.333)) / max(.02, dot(textureLod(tLM, vLm, 6.2).rgb, vec3(.333))); bk = bk * bk * 4.0 * uBk * clamp(pow(aoC, 2.6), .2, 1.);');
+    sh.vertexShader = sh.vertexShader.replace('varying float vWz, vWy;', 'varying float vWz, vWy; varying vec3 vWp;').replace('vWz = (', 'vWp = (modelMatrix * vec4(transformed, 1.)).xyz; vWz = (');
     // pulido desigual, reflejo plano con desenfoque creciente y Fresnel
-    sh.fragmentShader = sh.fragmentShader.replace('varying float vWz;', `varying float vWz; varying vec3 vWp; uniform sampler2D tRefl; uniform mat4 uReflVP; uniform float uReflK;
+    sh.fragmentShader = sh.fragmentShader.replace('varying float vWz, vWy;', `varying float vWz, vWy; varying vec3 vWp; uniform sampler2D tRefl; uniform mat4 uReflVP; uniform float uReflK;
       float h2(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); } float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nfloat pol = vn(vWp.xz * .9) * .6 + vn(vWp.xz * 3.7) * .3 + vn(vWp.xz * 17.) * .1; roughnessFactor = mix(.2, .44, pol);
-        vec2 jt = abs(fract(vWp.xz / 3.4 + .5) - .5) * 3.4; float jl = 1. - smoothstep(.004, .012, min(jt.x, jt.y)); diffuseColor.rgb *= (.86 + .24 * pol) * (1. - .55 * jl); roughnessFactor += jl * .4;`)
+        vec2 jt = abs(fract(vWp.xz / 3.4 + .5) - .5) * 3.4; float jl = 1. - smoothstep(.004, .012, min(jt.x, jt.y)); diffuseColor.rgb *= (.86 + .24 * pol) * (1. - .55 * jl); roughnessFactor += jl * .4;
+        // uso: huellas de goma por donde entra el auto, manchas secas que apagan el brillo
+        float hu = vn(vec2(vWp.x * 9., vWp.z * .8)), ro = (smoothstep(.2, .1, abs(abs(vWp.x) - .78)) * .7 + .12) * smoothstep(.35, .8, hu), ma = smoothstep(.62, .8, vn(vWp.xz * 1.7 + 11.));
+        diffuseColor.rgb *= (1. - .2 * ro) * (1. - .09 * ma); roughnessFactor += .12 * ro + .14 * ma;`)
       .replace('#include <opaque_fragment>', `if (uReflK > 0.) { vec4 rc = uReflVP * vec4(vWp, 1.); vec2 ruv = rc.xy / rc.w * .5 + .5; float lod = .6 + roughnessFactor * 7.; vec2 d = vec2(.0016 + roughnessFactor * .006, 0.);
           vec3 rf = (textureLod(tRefl, ruv, lod).rgb * 2. + textureLod(tRefl, ruv + d.xy, lod).rgb + textureLod(tRefl, ruv - d.xy, lod).rgb + textureLod(tRefl, ruv + d.yx * 2., lod).rgb + textureLod(tRefl, ruv - d.yx * 2., lod).rgb) / 6.;
           float fr = .045 + .95 * pow(1. - clamp(normalize(cameraPosition - vWp).y, 0., 1.), 4.6); float ed = smoothstep(0., .03, ruv.x) * smoothstep(1., .97, ruv.x) * smoothstep(0., .03, ruv.y) * smoothstep(1., .97, ruv.y);
-          outgoingLight = outgoingLight - totalSpecular * ed * .85 + rf * uReflK * fr * ed * (1. - roughnessFactor * .5); }\n#include <opaque_fragment>`); }; }
+          outgoingLight = outgoingLight - totalSpecular * ed * .85 + rf * uReflK * fr * ed * (1. - roughnessFactor * .5) * clamp(aoC * aoC, .25, 1.); }\n#include <opaque_fragment>`); }; }
   // --- atrezo dinámico
   const dyn = new THREE.Group(); root.add(dyn); let helmet = null, trophy = null, hShell = null, hTex = null;
   if (props) {

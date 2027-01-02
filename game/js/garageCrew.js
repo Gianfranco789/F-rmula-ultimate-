@@ -21,7 +21,7 @@ export function createGarageCrew({ parent, quality }) {
   const group = new THREE.Group(); group.name = 'garageCrew'; parent.add(group);
   let team = null, crew = [], ready = false, wipe = null, busy = 0, model = null;
   // apoyo en el suelo: el suelo horneado no recibe sombras directas
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.85)'); g.addColorStop(.32, 'rgba(0,0,0,.62)'); g.addColorStop(.62, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.85)'); g.addColorStop(.32, 'rgba(0,0,0,.72)'); g.addColorStop(.62, 'rgba(0,0,0,.28)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); for (const x of [25.5, 38.5]) { const h = c.createRadialGradient(x, 32, 1, x, 32, 10); h.addColorStop(0, 'rgba(0,0,0,.75)'); h.addColorStop(.55, 'rgba(0,0,0,.5)'); h.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = h; c.fillRect(x - 10, 22, 20, 20); } }
   const bt = new THREE.CanvasTexture(cv), bm = new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false, toneMapped: false }), bg = new THREE.PlaneGeometry(1.05, 1.05).rotateX(-PI / 2);
   // vapor de pintura
   const N = 110, pos = new Float32Array(N * 3), age = new Float32Array(N).fill(9), vel = new Float32Array(N * 3), mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); mg.setAttribute('a', new THREE.BufferAttribute(age, 1));
@@ -65,7 +65,7 @@ export function createGarageCrew({ parent, quality }) {
       if (m.st === 'act') { if (m.to) { if (caminar(p, m.to[0], m.to[1], dt, { yaw: m.to[2], luego: m.act })) { m.to = null; if (m.prop) p.setProp(m.prop); } } if (busy <= 0) { m.st = 'ok'; m.t = 1.3; m.to = null; p.setProp(null); p.play('pulgar', { fade: .25 }); } }
       else if (m.st === 'ok') { m.t -= dt; if (m.t <= 0) m.st = 'back'; }
       else if (m.st === 'back' && caminar(p, d.x, d.z, dt, { yaw: d.yaw })) { m.st = ''; p.play(p.reposo, { fade: .3 }); }
-      p.update(dt); m.b.position.x = p.root.position.x; m.b.position.z = p.root.position.z;
+      p.update(dt); m.b.position.x = p.root.position.x; m.b.position.z = p.root.position.z; m.b.rotation.y = p.root.rotation.y;
     }
   }
   return { solo, group, setTeam, paint, fit, finish, update, get busy() { return busy > 0; } };

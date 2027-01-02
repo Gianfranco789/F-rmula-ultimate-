@@ -2,6 +2,7 @@
 //  planPit(track)      → boxes: elige lado y tramo, abre el muro y publica track.pit
 //  buildWorld(ctx)     → barreras, vallas, gradas, boxes, señalización, edificios, focos, hitos, árboles y detalle cercano
 // trackBuilder.js aporta el trazado, el terreno y las cintas de suelo; si el kit no está cargado se usa su versión procedural.
+import { utileria } from './utileria.js';
 import * as THREE from 'three';
 import { KitGeo, KitBatch, kitMaterial, kitGeo, fin, signAtlas, SIGN, WU } from './worldKit.js';
 import { fenceMaterial } from './roadSurface.js';
@@ -78,13 +79,13 @@ export function buildWorld(c) {
 
   c.filas = K.filas; const HT = buildHitos(c);   // hitos reales del circuito (hitos.js): reservan sitio en occ antes que las piezas genéricas
   // rótulos: cuadriláteros del atlas, fusionados
-  const SG = { p: [], n: [], u: [], i: [] };
+  const SG = { p: [], n: [], u: [], c: [], i: [] };
   const sign = (x, y0, z, nx, nz, w, h, reg, em = 0) => {
     const rx = nz, rz = -nx, b = SG.p.length / 3; void em;
-    for (const [a, q, u, v] of [[-1, 0, reg[0], reg[1]], [1, 0, reg[2], reg[1]], [1, 1, reg[2], reg[3]], [-1, 1, reg[0], reg[3]]]) { SG.p.push(x + rx * a * w / 2, y0 + q * h, z + rz * a * w / 2); SG.n.push(nx, 0, nz); SG.u.push(u, v); }
+    for (const [a, q, u, v] of [[-1, 0, reg[0], reg[1]], [1, 0, reg[2], reg[1]], [1, 1, reg[2], reg[3]], [-1, 1, reg[0], reg[3]]]) { SG.p.push(x + rx * a * w / 2, y0 + q * h, z + rz * a * w / 2); SG.n.push(nx, 0, nz); SG.u.push(u, v); SG.c.push(1, 1, 1); }
     SG.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
   };
-  const quad = (A, B, y0, y1, reg, nx, nz) => { const b = SG.p.length / 3; for (const [Q, y, u, v] of [[A, y0, 0, 1], [B, y0, 2, 1], [B, y1, 2, 3], [A, y1, 0, 3]]) { SG.p.push(Q[0], Q[1] + y, Q[2]); SG.n.push(nx, 0, nz); SG.u.push(reg[u], reg[v]); } SG.i.push(b, b + 1, b + 2, b, b + 2, b + 3); };
+  const quad = (A, B, y0, y1, reg, nx, nz) => { const b = SG.p.length / 3; for (const [Q, y, u, v] of [[A, y0, 0, 1], [B, y0, 2, 1], [B, y1, 2, 3], [A, y1, 0, 3]]) { SG.p.push(Q[0], Q[1] + y, Q[2]); SG.n.push(nx, 0, nz); SG.u.push(reg[u], reg[v]); const k = y === y0 && y0 < .6 ? .66 : 1; SG.c.push(k, k * .98, k * .95); } SG.i.push(b, b + 1, b + 2, b, b + 2, b + 3); };
 
   // ================================================= BARRERAS
   const F_ = { conc: fin(urbano || night ? '#b4b5b3' : '#a9a8a3', .85), concD: fin('#8d8c88', .9), steel: fin('#9aa1a7', .42, .55), steelB: fin('#6d747a', .5, .5), red: fin('#b3131f', .55), white: fin('#dcdcd6', .6), green: fin('#0f5a3c', .6) };
@@ -109,7 +110,7 @@ export function buildWorld(c) {
   const sweep = (KG, prof, i, j, latF, mat, yOff = 0, kk = 1) => { // tramo i→j
     for (let q = 0; q < prof.length - 1; q++) {
       const A = prof[q], B = prof[q + 1]; if (prof === PROF.armco && q % 7 === 6) continue;
-      const ids = [[i, A], [j, A], [j, B], [i, B]].map(([ii, p]) => { const w = latF(ii), s = Math.sign(w), [x, y, z] = P(wrap(ii), w + s * p[0], 0), f = F(wrap(ii), s), nl = Math.hypot(p[2], p[3]), sh = p[1] < .15 ? .54 : 1; return KG.v(x, y + p[1] + yOff, z, f[0] * p[2] / nl, p[3] / nl, f[1] * p[2] / nl, mat, sh * kk * dark[wrap(ii)]); });
+      const ids = [[i, A], [j, A], [j, B], [i, B]].map(([ii, p]) => { const w = latF(ii), s = Math.sign(w), [x, y, z] = P(wrap(ii), w + s * p[0], 0), f = F(wrap(ii), s), nl = Math.hypot(p[2], p[3]), sh = p[1] < .15 ? .54 : 1; return KG.v(x, y + p[1] + yOff, z, f[0] * p[2] / nl, p[3] / nl, f[1] * p[2] / nl, mat, sh * kk * dark[wrap(ii)], p[1] + yOff); });
       if (Math.sign(latF(i)) < 0) KG.q(ids[0], ids[1], ids[2], ids[3]); else KG.q(ids[1], ids[0], ids[3], ids[2]);
     }
   };
@@ -220,6 +221,7 @@ export function buildWorld(c) {
 
   // ================================================= BOXES
   if (pz) {
+    if (!baja) utileria();
     const s = pz.side, bt = C(ID.body || '#d5d8dc'), teams = TEAMS.slice(0, 11), nM = NG + pz.nx, boxRow = [];
     for (let k = 0; k < nM; k++) {
       const m = pz.bodyA + (k + .5) * MOD, i = m2i(m), g = k - pz.x0, tm = g >= 0 && g < NG ? teams[g] : null, lat = s * (pz.face + 1.2);
@@ -228,7 +230,7 @@ export function buildWorld(c) {
       const [x, , z] = P(i, lat + s * 5.5); occ.push({ x, z, r: 9 }); void bt;
       const f = F(i, s), [sx, sy, sz] = P(i, s * (pz.face - .06)); sign(sx, sy + 3.98, sz, f[0], f[1], 7.2, .92, tm ? SIGN.equipo(g) : SIGN.fu);
       if (tm) {
-        put('muro_equipo', i, s * (pz.wallIn + .62), { back: 1, color: tm.c1, lod: 60, cull: 900 });
+        put('muro_equipo', i, s * (pz.wallIn + .75), { back: 1, sz: .8, color: tm.c1, lod: 60, cull: 900 });
         for (const q of [-.25, .25]) if (!baja || q < 0) put('pit_equipo', m2i(m + q * MOD), s * (pz.face + .4), { color: tm.c1, lod: 40, cull: 420 });
         boxRow.push(g);
       }
@@ -379,8 +381,8 @@ export function buildWorld(c) {
     const bz = K.buildBanderas(quality, [...PAIS, ...PAIS, ...PAIS, ...E], R); if (bz) { bz.material.userData.luz.value = night ? .3 : dusk ? .5 : .68; group.add(bz); }
   }
   if (SG.i.length) {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(SG.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(SG.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(SG.u, 2)); g.setIndex(SG.i); g.computeBoundingSphere();
-    const at = signAtlas(TEAMS), m = new THREE.MeshStandardMaterial({ map: at, roughness: .55, metalness: 0, emissive: '#ffffff', emissiveMap: at, emissiveIntensity: night ? .32 : dusk ? .14 : .02, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(SG.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(SG.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(SG.u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(SG.c, 3)); g.setIndex(SG.i); g.computeBoundingSphere();
+    const at = signAtlas(TEAMS), m = new THREE.MeshStandardMaterial({ map: at, vertexColors: true, roughness: .55, metalness: 0, emissive: '#ffffff', emissiveMap: at, emissiveIntensity: night ? .32 : dusk ? .14 : .02, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     m.userData.ownEnv = .7; const me = new THREE.Mesh(g, m); me.name = 'mundo_rotulos'; me.receiveShadow = true; me.matrixAutoUpdate = false; group.add(me);
   }
   WU.uNight.value = night ? 1 : dusk ? .75 : 0; WU.uGlow.value = night ? 1 : 1.2;

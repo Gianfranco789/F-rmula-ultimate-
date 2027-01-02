@@ -493,7 +493,7 @@ const FLAPS = `
  #endif
  fuFlap(color.gb, k, fuPos, objectNormal); }
 #endif`;
-function dress(m, { dirt = null, flop = 0, travel = false, ground = .30, key, wipe = null, lam = null, cat = 'F1', id = '', garaje = false }) {
+function dress(m, { dirt = null, flop = 0, travel = false, ground = .30, key, wipe = null, lam = null, cat = 'F1', id = '', garaje = false, rugA = false }) {
   const forma = cat === 'F1', uF = formaDe(cat, id), uA = garaje ? AERO_GARAJE : AERO_PISTA;
   m.onBeforeCompile = s => {
     if (lam) { Object.assign(s.uniforms, lam); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', GLSL_NUM).replace('#include <common>', `#include <common>\nuniform sampler2D tNum; uniform vec4 uNumR[${NREC}], uNumO[${NREC}]; uniform float uNumS;`); }
@@ -507,6 +507,7 @@ ${travel ? `#if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR_ALPHA)
     s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#if defined(USE_COLOR_ALPHA)\n vColor = vec4(vec3(color.r), 1.);\n#elif defined(USE_COLOR)\n vColor = vec4(vec3(color.r), 1.);\n#elif defined(USE_INSTANCING_COLOR)\n vColor = vec4(1.);\n#endif');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vObj;\n${dirt ? 'uniform float uDirt;\nfloat fuD = 0.;\n' + NOISE : ''}`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>' + HORIZON.replace('FU_SUELO', ground.toFixed(2)));
+    if (rugA) s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * texture2D(normalMap, vNormalMapUv).a;');      // rugosidad empaquetada con la normal
     conLuz(s, { a: .9, f: .85 });
     if (flop) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n{ float nv = clamp(dot(normal, normalize(vViewPosition)), 0., 1.); diffuseColor.rgb *= mix(${(1 - flop).toFixed(2)}, ${(1 + flop * .35).toFixed(2)}, smoothstep(.1, .95, nv)); }`);
     // cambio de pintura: el color nuevo avanza del morro a la cola; por delante queda la librea anterior y en el frente, pintura fresca
@@ -528,16 +529,16 @@ if (uDirt > .004) {   // bajos de los flancos, tras las ruedas delanteras y bord
  material.clearcoat *= 1. - fuD * .85;
 #endif`);
   };
-  const pid = `fu-aero-${forma ? 1 : 0}-luz-${key}-${flop}-${ground}-${travel ? 1 : 0}-${dirt ? 1 : 0}-${wipe ? 1 : 0}-${lam ? 1 : 0}`; m.customProgramCacheKey = () => pid; return m;
+  const pid = `fu-aero-${forma ? 1 : 0}-luz-${key}-${flop}-${ground}-${travel ? 1 : 0}-${dirt ? 1 : 0}-${wipe ? 1 : 0}-${lam ? 1 : 0}${rugA ? '-ra' : ''}`; m.customProgramCacheKey = () => pid; return m;
 }
 
 // Acabados: cada uno reparte la luz de otra manera (base, laca y escama), no sólo «brilla más o menos»
 const FINISH = {
-  brillante: { roughness: .40, metalness: 0, cc: 1, ccr: .025, flake: 0, flop: .06, env: 1.2, lo: .2, lom: .05 },
-  perlado: { roughness: .36, metalness: .22, cc: 1, ccr: .035, flake: .1, flop: .26, env: 1.25, lo: .22, lom: .26 },
+  brillante: { roughness: .38, metalness: 0, cc: 1, ccr: .05, flake: 0, flop: .06, env: 1.2, lo: .2, lom: .05 },
+  perlado: { roughness: .36, metalness: .24, cc: 1, ccr: .055, flake: .1, flop: .26, env: 1.25, lo: .22, lom: .26 },
   satinado: { roughness: .36, metalness: .24, cc: .6, ccr: .3, flake: 0, flop: .2, env: 1.05, lo: .42, lom: .12 },
   mate: { roughness: .54, metalness: .06, cc: .22, ccr: .42, flake: 0, flop: .1, env: 1, lo: .64, lom: 0, sheen: .24 },
-  metalico: { roughness: .33, metalness: .82, cc: 1, ccr: .03, flake: .26, flop: .34, env: 1.25, lo: .28, lom: .62 },
+  metalico: { roughness: .32, metalness: .85, cc: 1, ccr: .055, flake: .26, flop: .34, env: 1.25, lo: .28, lom: .62 },
 };
 const finishOf = (st, name) => FINISH[name] || (st.matte ? FINISH.mate : FINISH.perlado);
 const PAINT = new Map();
@@ -561,24 +562,31 @@ export function paintV2(kit, team, st, { livery = null, player = false, hero = f
 }
 
 // ======================================================================================
-// FIBRA DE CARBONO — sarga 2×2 fina (mecha de 4 mm) y de poco contraste: de cerca se lee la trama, de lejos queda negro satinado
+// FIBRA DE CARBONO — sarga 2×2 (mecha de 4 mm): una sola pareja de texturas repetibles para todos los autos, en carrera y en el garaje.
+// Color: gris oscuro, nunca negro (centro de la mecha ≈ #16181c…#23262b). Técnica: normal en RGB y rugosidad en A (.25–.5): una lectura en vez de dos.
+// Celular 256×256 · computadora 512×512, con la misma definición por mecha (32 px) que tenía la de 1024 del garaje.
 // ======================================================================================
-// un material por escudería (comparten texturas y programa): cada uno lleva la forma de sus piezas
-const CARB = {}, CARB_TEX = {};
-export function carbonV2(hero = false, cat = 'F1', id = '') {
-  const kk = [hero ? 1 : 0, cat, cat === 'F1' ? id : ''].join('|'); if (CARB[kk]) return CARB[kk];
-  const k = CARB_TEX[hero] || (CARB_TEX[hero] = carbonTex(hero));
-  return (CARB[kk] = share(dress(hero ? new THREE.MeshPhysicalMaterial({ ...k, normalScale: k.normalScale.clone(), clearcoat: .8, clearcoatRoughness: .08 }) : new THREE.MeshStandardMaterial({ ...k, normalScale: k.normalScale.clone() }), { travel: true, ground: .25, key: 'carb', cat, id, garaje: hero })));
+// un material por escudería (comparten texturas y programa): cada uno lleva la forma de sus piezas. laca: barniz, sólo de cerca y en el garaje
+const CARB = {}; let CARB_TEX = null;
+export function carbonV2(hero = false, cat = 'F1', id = '', laca = hero) {
+  const kk = [hero ? 1 : 0, laca ? 1 : 0, cat, cat === 'F1' ? id : ''].join('|'); if (CARB[kk]) return CARB[kk];
+  const t = CARB_TEX ||= carbonTex(), k = { map: t.map, normalMap: t.normalMap, normalScale: new THREE.Vector2(.75, .75), vertexColors: true, roughness: 1, metalness: .12, envMapIntensity: 1.2 };
+  return (CARB[kk] = share(dress(laca ? new THREE.MeshPhysicalMaterial({ ...k, clearcoat: .55, clearcoatRoughness: .12 }) : new THREE.MeshStandardMaterial(k), { travel: true, ground: .25, key: 'carb', cat, id, garaje: hero, rugA: true })));
 }
-function carbonTex(hero) {
-  const S = hero ? 1024 : 512, n = 32, s = S / n, [c, x] = T.makeCanvas(S, S), [nc, y] = T.makeCanvas(S, S);
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const hor = ((i - j) % 4 + 4) % 4 < 2, X = i * s, Y = j * s, l = (q, a) => { const g = hor ? q.createLinearGradient(X, Y, X, Y + s) : q.createLinearGradient(X, Y, X + s, Y); a.forEach(([k, v]) => g.addColorStop(k, v)); q.fillStyle = g; q.fillRect(X, Y, s, s); };
-    l(x, hor ? [[0, '#141518'], [.5, '#2a2c31'], [1, '#141518']] : [[0, '#101114'], [.5, '#1e2024'], [1, '#101114']]);
-    l(y, hor ? [[0, 'rgb(128,164,246)'], [.5, 'rgb(128,128,255)'], [1, 'rgb(128,92,246)']] : [[0, 'rgb(92,128,246)'], [.5, 'rgb(128,128,255)'], [1, 'rgb(164,128,246)']]);
+function carbonTex() {
+  const S = T.getLight() ? 256 : 512, P = 32, n = S / P, C = new Uint8Array(S * S * 4), N = new Uint8Array(S * S * 4), r = T.rng(611);
+  // cada mecha tiene su tono y su brillo; las hebras (1 px) corren a lo largo y rompen el reflejo
+  const tono = Array.from({ length: 2 }, () => Array.from({ length: n }, () => r() - .5)), hebra = Array.from({ length: 2 }, () => Float32Array.from({ length: S }, () => r() - .5));
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = x / P | 0, j = y / P | 0, hor = ((i - j) % 4 + 4) % 4 < 2, a = (hor ? y : x) % P, l = (hor ? x : y), c = (a + .5) / P * 2 - 1, lomo = 1 - c * c, h = hebra[hor ? 0 : 1][hor ? y : x], tt = tono[hor ? 0 : 1][hor ? j : i], o = (y * S + x) * 4;
+    // la mecha se hunde donde pasa por debajo de la otra: dos celdas arriba, dos abajo
+    const fase = (((hor ? i - j : i - j - 2) % 4 + 4) % 4) + (l % P + .5) / P, baja = Math.abs(fase - 1) ** 4, v = (hor ? 37 : 22) * (.58 + .42 * lomo) * (1 - .22 * baja) * (1 + .12 * tt + .16 * h);
+    C[o] = Math.max(15, v * .93); C[o + 1] = Math.max(16, v * .99); C[o + 2] = Math.max(19, v * 1.14); C[o + 3] = 255;
+    const nx = c * .42 + h * .10, nl = (fase - 1) * .16; let X = hor ? nl : nx, Y = hor ? -nx : -nl; const L = Math.hypot(X, Y, 1);
+    N[o] = 128 + 127 * X / L; N[o + 1] = 128 + 127 * Y / L; N[o + 2] = 128 + 127 / L; N[o + 3] = 255 * cl(.36 + (1 - lomo) * .09 + h * .08 + tt * .07 - (hor ? .07 : 0), .25, .5);
   }
-  const map = share(T.tex(c, { srgb: true })), nm = share(T.tex(nc, { srgb: false })); map.anisotropy = nm.anisotropy = T.getMaxAniso(); T.soltar(map); T.soltar(nm);
-  return { map, normalMap: nm, normalScale: new THREE.Vector2(.55, .55), vertexColors: true, roughness: .36, metalness: .25, envMapIntensity: 1.1 };
+  const mk = (d, srgb) => { const t = T.datos(S, S, d, T.getMaxAniso()); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.repeat.set(1024 / S, 1024 / S); return share(t); };
+  return { map: mk(C, true), normalMap: mk(N, false) };
 }
 
 // ======================================================================================
@@ -609,21 +617,21 @@ function wheelAtlas(comp, S, mode) {      // mode: map | rm | n
   const [c, x] = T.makeCanvas(S, S), A = mode === 'map', M = mode === 'rm', N = mode === 'n', H = S * TB, y = f => H * f, rnd = T.rng(4242), hex = COMPOUNDS[comp], wet = comp === 'intermedio' || comp === 'lluvia';
   const pal = (col, r, m) => A ? col : M ? `rgb(0,${r * 255 | 0},${m * 255 | 0})` : 'rgb(128,128,255)';
   x.fillStyle = pal('#101114', .6, .1); x.fillRect(0, 0, S, S);
-  // goma: flancos satinados, banda mate trabajada
+  // goma: flanco mate (≈.82) y banda pulida por el uso (≈.60)
   if (!N) {
-    const g = x.createLinearGradient(0, 0, 0, H), st = A ? [['#131416', 0], ['#1a1b1d', .1], ['#1b1c1e', .24], ['#28282a', .29], ['#2d2d2e', .5], ['#28282a', .71], ['#1b1c1e', .76], ['#1a1b1d', .9], ['#131416', 1]] : [['rgb(0,128,0)', 0], ['rgb(0,140,0)', .24], ['rgb(0,222,0)', .3], ['rgb(0,222,0)', .7], ['rgb(0,140,0)', .76], ['rgb(0,128,0)', 1]];
+    const g = x.createLinearGradient(0, 0, 0, H), st = A ? [['#131416', 0], ['#1a1b1d', .1], ['#1b1c1e', .24], ['#28282a', .29], ['#2d2d2e', .5], ['#28282a', .71], ['#1b1c1e', .76], ['#1a1b1d', .9], ['#131416', 1]] : [['rgb(0,204,0)', 0], ['rgb(0,212,0)', .22], ['rgb(0,150,0)', .3], ['rgb(0,153,0)', .5], ['rgb(0,150,0)', .7], ['rgb(0,212,0)', .78], ['rgb(0,204,0)', 1]];
     st.forEach(([k, f]) => g.addColorStop(f, k)); x.fillStyle = g; x.fillRect(0, 0, S, H + 1);
   }
   const k1 = S / 1024;
-  for (let i = 0; i < 9000 * k1; i++) { const f = .28 + rnd() * .44, w = (6 + rnd() * 34) * k1, l = rnd(), q = 34 + l * 30 | 0; x.fillStyle = A ? `rgba(${q},${q},${q},${.12 + l * .18})` : M ? `rgba(0,${190 + l * 50 | 0},0,.5)` : `rgba(128,${116 + l * 24 | 0},252,.6)`; x.fillRect(rnd() * S, y(f), w, 1); }
+  for (let i = 0; i < 9000 * k1; i++) { const f = .28 + rnd() * .44, w = (6 + rnd() * 34) * k1, l = rnd(), q = 34 + l * 30 | 0; x.fillStyle = A ? `rgba(${q},${q},${q},${.12 + l * .18})` : M ? `rgba(0,${128 + l * 62 | 0},0,.5)` : `rgba(128,${116 + l * 24 | 0},252,.6)`; x.fillRect(rnd() * S, y(f), w, 1); }
   if (wet) {   // dibujo de lluvia: canales longitudinales y cortes en V
     x.strokeStyle = A ? '#0b0b0c' : M ? 'rgb(0,235,0)' : 'rgb(128,96,235)'; const n = comp === 'lluvia' ? 64 : 84;
     x.lineWidth = (comp === 'lluvia' ? .012 : .008) * H * 1.6; for (const f of comp === 'lluvia' ? [.37, .46, .54, .63] : [.43, .57]) { x.beginPath(); x.moveTo(0, y(f)); x.lineTo(S, y(f)); x.stroke(); }
     x.lineWidth = (comp === 'lluvia' ? 7 : 5) * k1; for (let i = -1; i <= n; i++) for (const s of [0, 1]) { const u = i / n * S; x.beginPath(); x.moveTo(u, y(s ? .72 : .28)); x.lineTo(u + S / n * 1.3, y(s ? .57 : .43)); x.stroke(); }
   }
-  for (const f of [.02, .05, .235, .765, .95, .98]) { x.fillStyle = A ? 'rgba(255,255,255,.05)' : M ? 'rgba(0,110,0,.6)' : 'rgb(128,164,240)'; x.fillRect(0, y(f), S, 1.6 * k1); x.fillStyle = A ? 'rgba(0,0,0,.45)' : M ? 'rgba(0,160,0,.4)' : 'rgb(128,92,240)'; x.fillRect(0, y(f) + 1.6 * k1, S, 1.4 * k1); }
+  for (const f of [.02, .05, .235, .765, .95, .98]) { x.fillStyle = A ? 'rgba(255,255,255,.05)' : M ? 'rgba(0,170,0,.6)' : 'rgb(128,164,240)'; x.fillRect(0, y(f), S, 1.6 * k1); x.fillStyle = A ? 'rgba(0,0,0,.45)' : M ? 'rgba(0,225,0,.4)' : 'rgb(128,92,240)'; x.fillRect(0, y(f) + 1.6 * k1, S, 1.4 * k1); }
   // aro de color del compuesto en el hombro: es lo que identifica el neumático de lejos
-  if (!N) for (const f of [.2, .776]) { x.fillStyle = A ? hex : 'rgb(0,140,0)'; x.fillRect(0, y(f), S, H * .024); }
+  if (!N) for (const f of [.2, .776]) { x.fillStyle = A ? hex : 'rgb(0,165,0)'; x.fillRect(0, y(f), S, H * .024); }
   // rotulación del flanco. Exterior: la v crece hacia fuera → reflejo vertical; interior: reflejo horizontal
   // flanco original Pirelli (P Zero en seco, Cinturato en lluvia), en el color del compuesto
   const side = SHEET.get(wet ? 'pirelli-cinturato' : 'pirelli-pzero');
@@ -631,7 +639,7 @@ function wheelAtlas(comp, S, mode) {      // mode: map | rm | n
     const [sc, q] = T.makeCanvas(S, Math.max(8, Math.round(H * .135))), h = sc.height, inks = (col) => { q.globalCompositeOperation = 'copy'; q.drawImage(side, 0, 0, S, h); q.globalCompositeOperation = 'source-in'; q.fillStyle = col; q.fillRect(0, 0, S, h); };
     for (const [f, sx, sy] of [[.122, 1, -1], [.878, -1, 1]]) {
       const put = (col, dy) => { inks(col); x.save(); x.translate(S / 2, y(f)); x.scale(sx, sy); x.drawImage(sc, -S / 2, -h / 2 + dy); x.restore(); };
-      if (A) { put('rgba(0,0,0,.6)', 1.6 * k1); put(hex, 0); } else if (M) put('rgb(0,150,0)', 0); else { put('rgb(128,170,240)', -1.2 * k1); put('rgb(128,86,240)', 1.2 * k1); put('rgb(128,128,255)', 0); }
+      if (A) { put('rgba(0,0,0,.6)', 1.6 * k1); put(hex, 0); } else if (M) put('rgb(0,165,0)', 0); else { put('rgb(128,170,240)', -1.2 * k1); put('rgb(128,86,240)', 1.2 * k1); put('rgb(128,128,255)', 0); }
     }
   }
   // marcas de goma recogida en los hombros
@@ -653,6 +661,8 @@ function wheelAtlas(comp, S, mode) {      // mode: map | rm | n
     x.fillStyle = pal('#08080a', .95, 0); for (let r = 0; r < 5; r++) for (let i = 0, m = 48 + r * 8; i < m; i++) { const a = (i + r * .37) / m * Math.PI * 2, q = .58 + r * .085; x.beginPath(); x.arc(Math.cos(a) * q, Math.sin(a) * q, .0095, 0, 7); x.fill(); }
     circ(.5, pal('#3b3d41', .4, .9));
   });
+  // micro-relieve: grano del caucho en toda la goma y costillas finas del molde en el flanco
+  if (!A) { const h = Math.ceil(H), im = x.getImageData(0, 0, S, h), d = im.data; for (let j = 0; j < h; j++) { const f = j / H, e = Math.min(f, 1 - f), fl = e < .25, cost = fl && e > .03 ? Math.sin(j * 2.1) * 5 : 0; for (let i = 0; i < S; i++) { const o = (j * S + i) * 4, a = rnd() - .5; if (N) { d[o] = d[o] + a * (fl ? 16 : 26); d[o + 1] = d[o + 1] + (rnd() - .5) * (fl ? 16 : 26) + cost; } else d[o + 1] = d[o + 1] + a * (fl ? 18 : 34); } } x.putImageData(im, 0, 0); }
   const t = T.tex(c, { wrap: false, srgb: A }); t.flipY = false; t.wrapS = THREE.RepeatWrapping; return share(T.soltar(t));
 }
 // huella: la goma por debajo del plano de contacto se aplana y el flanco se abomba encima (mm de aplastamiento en instanceColor.z)
@@ -684,7 +694,7 @@ diffuseColor.rgb = c0 * (.75 + .35 * sin(rr * 34.) * .3 + .5 * smoothstep(.75, 1
 const WMAT = {}, WAUX = {};
 export function wheelMat(comp, hero) {
   const Q = T.getQuality(), S = hero && !T.getLight() ? 2048 : Q === 'baja' ? 512 : 1024, k = comp + S; if (WMAT[k]) return WMAT[k];
-  const wet = comp === 'intermedio' || comp === 'lluvia' ? comp : 'medio', ak = wet + S, aux = WAUX[ak] || (WAUX[ak] = { rm: wheelAtlas(wet, S, 'rm'), n: Q === 'baja' && !hero ? null : wheelAtlas(wet, S, 'n') });
+  const wet = comp === 'intermedio' || comp === 'lluvia' ? comp : 'medio', ak = wet + S, St = T.getLight() ? S / 2 : S, aux = WAUX[ak] || (WAUX[ak] = { rm: wheelAtlas(wet, St, 'rm'), n: Q === 'baja' && !hero ? null : wheelAtlas(wet, St, 'n') });      // celular: técnicos a la mitad del color
   const m = new THREE.MeshStandardMaterial({ map: wheelAtlas(comp, S, 'map'), roughnessMap: aux.rm, metalnessMap: aux.rm, normalMap: aux.n, normalScale: new THREE.Vector2(.6, .6), roughness: 1, metalness: 1, vertexColors: true, envMapIntensity: 1.0 });
   // instanceColor = (desgaste + 2·giro[0..8], ampollas, graining + 2·aplastamiento en mm) por rueda
   m.onBeforeCompile = s => {
@@ -784,12 +794,12 @@ export function buildGlbCar(kit, team, opts, dep) {
   const rainMat = new THREE.MeshStandardMaterial({ color: '#2a0404', emissive: '#ff0501', emissiveIntensity: 1, roughness: .35 });
   const exhaustMat = new THREE.MeshBasicMaterial({ color: '#1a0a04', side: THREE.DoubleSide });
   rainMat.customProgramCacheKey = () => 'fu-led'; rainMat.onBeforeCompile = ledDots;
-  const mats = { carbon: carbonV2(HERO, kit.cat, team.id), trim: trimV2(HERO, kit.cat, team.id), light: rainMat, exhaust: exhaustMat };
+  const mats = { carbon: carbonV2(HERO, kit.cat, team.id, HERO || T.getQuality() !== 'baja' && (!!opts.isPlayer || !T.getLight())), carbonLejos: carbonV2(HERO, kit.cat, team.id, HERO), trim: trimV2(HERO, kit.cat, team.id), light: rainMat, exhaust: exhaustMat };
   const travel = new THREE.InstancedBufferAttribute(new Float32Array([32896, 32896, 0]), 3);
   const level = (lod, paint) => {
     const g = new THREE.Group(), L = kit.level(lod); g.userData.lod = lod;
     for (const k in L) {
-      const m = k === 'carbon' || k === 'trim' || k === 'paint' ? new THREE.InstancedMesh(L[k].geo, k === 'paint' ? paint : mats[k], 1) : new THREE.Mesh(L[k].geo, mats[k]);
+      const m = k === 'carbon' || k === 'trim' || k === 'paint' ? new THREE.InstancedMesh(L[k].geo, k === 'paint' ? paint : k === 'carbon' && lod === 'mid' ? mats.carbonLejos : mats[k], 1) : new THREE.Mesh(L[k].geo, mats[k]);
       if (m.isInstancedMesh) { m.setMatrixAt(0, IDENT); m.instanceColor = travel; m.boundingSphere = L[k].geo.boundingSphere; }     // instanceColor = recorrido de las 4 ruedas y apertura de los flaps (dress)
       m.castShadow = HERO && (k === 'paint' || k === 'carbon'); m.receiveShadow = k !== 'light' && k !== 'exhaust'; m.userData.role = k; m.userData.entry = L[k]; g.add(m);
     }

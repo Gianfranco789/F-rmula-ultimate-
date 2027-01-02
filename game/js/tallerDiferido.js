@@ -14,7 +14,7 @@ export function createTaller(opts) {
   const o = {
     crear, ready, get listo() { return !!R?.set && (!team || !!R.getModel()); }, get hecho() { return !!R; },
     get scene() { return R ? R.scene : vacia; }, get camera() { return R ? R.camera : cam; }, get drag() { return R ? R.drag : nada; }, get orbit() { return R ? R.orbit : nada; },
-    get set() { return R?.set || null; }, get shot() { return R?.shot; }, get enEscena() { return !!R?.enEscena; }, get escena() { return crear().escena; },
+    get foco() { return R?.foco || 0; }, get set() { return R?.set || null; }, get shot() { return R?.shot; }, get enEscena() { return !!R?.enEscena; }, get escena() { return crear().escena; },
     setTeam(...a) { team = a; ponerCoche(); }, dropCar() { team = null; R?.dropCar(); }, lighten() { team = null; R?.lighten(); }, applyShadows() { R?.applyShadows(); },
     ponerEscena: e => crear().ponerEscena(e), quitarEscena() { R?.quitarEscena(); }, getModel: () => R?.getModel() || null, update(...a) { R?.update(...a); }
   };

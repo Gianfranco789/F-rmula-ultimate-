@@ -144,14 +144,14 @@ const BLUR_FS = `uniform sampler2D tDiffuse; uniform vec2 dir; varying vec2 vUv;
     c += (texture2D(tDiffuse, vUv + dir * 1.3846) + texture2D(tDiffuse, vUv - dir * 1.3846)) * .3162162;
     c += (texture2D(tDiffuse, vUv + dir * 3.2308) + texture2D(tDiffuse, vUv - dir * 3.2308)) * .0702703;
     gl_FragColor = c; }`;
-function createContactShadow(renderer, { w = 3.4, d = 7.0, res = TX.getLight() ? 256 : 512 } = {}) {
+function createContactShadow(renderer, { w = 5.6, d = 7.4, res = TX.getLight() ? 256 : 512 } = {}) {
   const rh = Math.round(res * d / w);
   const opt = { type: THREE.HalfFloatType };
   const rtRaw = new THREE.WebGLRenderTarget(res, rh, opt);
   const rtTmp = new THREE.WebGLRenderTarget(res, rh, opt);
   const rtSharp = new THREE.WebGLRenderTarget(res, rh, opt);
   const rtSoft = new THREE.WebGLRenderTarget(res, rh, opt);
-  const cam = new THREE.OrthographicCamera(-w / 2, w / 2, d / 2, -d / 2, 0, 1.1);
+  const cam = new THREE.OrthographicCamera(-w / 2, w / 2, d / 2, -d / 2, .025, 1.1);
   cam.rotation.x = Math.PI / 2; // mira hacia arriba desde el suelo
   const depthMat = new THREE.MeshDepthMaterial();
   depthMat.onBeforeCompile = (sh) => {
@@ -192,8 +192,8 @@ function createContactShadow(renderer, { w = 3.4, d = 7.0, res = TX.getLight() ?
     renderer.shadowMap.autoUpdate = false;
     renderer.setClearColor(0x000000, 1);
     renderer.setRenderTarget(rtRaw); renderer.clear(); renderer.render(scene, cam);
-    blur(rtRaw, rtSharp, 1.0, 2);
-    blur(rtRaw, rtSoft, 5.5, 3);
+    blur(rtRaw, rtSharp, 3.4 / w, 2);
+    blur(rtRaw, rtSoft, 5.5 * 3.4 / w, 3);
     scene.background = prevBg; scene.overrideMaterial = prevOv; scene.fog = prevFog;
     renderer.shadowMap.autoUpdate = prevAuto;
     renderer.setClearColor(prevClr, prevA);
@@ -496,7 +496,8 @@ export function createShowroom({ renderer, getQuality, disposeObject, teamColor 
   const holder = new THREE.Group();
   holder.add(contactSh.group);
   sc.add(holder);
-  const bakeContact = () => { if (model) contactSh.bake(sc, [menuGroup, garageGroup, ...(set ? [set.root] : []), ...(crew ? [crew.group] : [])]); };
+  // del escenario sólo se quita el suelo: mangueras, sopladores y carros también apoyan (lo pintado en el piso queda bajo el plano cercano)
+  const bakeContact = () => { if (model) contactSh.bake(sc, [menuGroup, garageGroup, ...(set ? [set.floor] : []), ...(crew ? [crew.group] : [])]); };
 
   let lastGarageAccent = '';
   function paintGarageSignage(team, livery, upgrades) {
@@ -866,6 +867,7 @@ export function createShowroom({ renderer, getQuality, disposeObject, teamColor 
     orbit,
     applyShadows,
     setMode, showCar, dropCar, lighten, ready, flyTo, snapShot,
+    get foco() { return camPos.distanceTo(camLook); },
     get set() { return set; }, get shot() { return shot; },
     // desplazamiento del encuadre para dejar sitio a la interfaz (fracción de ancho y alto)
     setShift(x, y = 0, now) { uiShift = [x, y]; if (now) { shiftX = x; shiftY = y; } },

@@ -143,7 +143,7 @@ const veloMaterial = (i, cara) => { const id = i + (cara ? 'c' : ''); if (VELO[i
 const hairMaterial = i => { if (HAIR[i]) return HAIR[i]; const m = HAIR[i] = new THREE.MeshStandardMaterial({ map: T.cara[i], alphaTest: .5, roughness: .62, metalness: 0, envMapIntensity: .55, side: THREE.DoubleSide }); m.userData.shared = true;
   // el brillo del pelo se tiñe de su color: sin esto el pelo oscuro se veía gris
   m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nvec3 tp = diffuseColor.rgb / max(.02, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))); reflectedLight.directSpecular *= mix(vec3(.35), tp, .6) * .55; reflectedLight.indirectSpecular *= mix(vec3(.3), tp, .6) * .3;'); }; m.customProgramCacheKey = () => 'fuPelo'; return m; };
-let VISOR = null; const visorMaterial = () => { if (!VISOR) { VISOR = new THREE.MeshPhysicalMaterial({ color: 0x0b0e16, metalness: .75, roughness: .07, clearcoat: 1, clearcoatRoughness: .03, envMapIntensity: 1.5 }); VISOR.userData.shared = true; } return VISOR; };
+let VISOR = null; const visorMaterial = () => { if (!VISOR) { VISOR = new THREE.MeshPhysicalMaterial({ color: 0x0b0e16, metalness: .75, roughness: .1, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: 1.5 }); VISOR.userData.shared = true; } return VISOR; };
 
 // ---- objetos de mano
 let PROPS = null;

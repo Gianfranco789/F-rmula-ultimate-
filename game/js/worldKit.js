@@ -5,7 +5,7 @@
 import { preloadSocios, pintarSocio } from './socios.js';
 import * as THREE from 'three';
 import { loadModel, loadTexture, getModel } from './assets.js';
-import { makeCanvas, tex, getMaxAniso, getLight, conMuestras } from './textures.js';
+import { makeCanvas, tex, getMaxAniso, getLight, conMuestras, ruidoSuelo } from './textures.js';
 import { loadGeo } from './geoWorld.js';
 import { recortar, esferaDe } from './recorte.js';
 import { LZ, cargaLuz, conLuz } from './luzHorneada.js';
@@ -17,13 +17,16 @@ export const DESK = typeof matchMedia === 'function' && !matchMedia('(pointer:co
 // def (opcional): copia de la definición del circuito; se le añade el entorno real (def.geo) si su archivo carga
 export async function preloadWorld(quality = 'alta', def = null) {
   const jobs = [loadGeo(def), preloadSocios(), loadModel('world_kit'), loadModel('world_trees'), loadTexture('world_arboles.webp').then(t => { texMap.arboles = t; }), loadTexture('world_gente.webp').then(t => { texMap.gente = t; })];
+  const playa = !/^(desierto|dunas)$/.test(def?.tema?.suelo || '');      // en el teléfono, donde la arena es sólo un fondo lejano va a la mitad (4 MB menos)
   for (const n of TEX) {
-    jobs.push(loadTexture(`world_${n}_c.webp`).then(t => { texMap[n + '_c'] = t; }));
+    jobs.push(loadTexture(`${n === 'arena' && playa && getLight() ? 'm/' : ''}world_${n}_c.webp`).then(t => { texMap[n + '_c'] = t; }));
     if (quality !== 'baja' && n !== 'asfalto') jobs.push(loadTexture(`world_${n}_n.webp`, { srgb: false }).then(t => { texMap[n + '_n'] = t; }));
   }
   const todo = Promise.all(jobs); if (def) await cargaLuz(def.id, quality, todo); await todo;
-  for (const k in texMap) { const t = texMap[k]; if (!t) continue; if (k !== 'arboles') t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = getMaxAniso(); }
+  for (const k in texMap) { const t = texMap[k]; if (!t) continue; if (k !== 'arboles') t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(getMaxAniso(), getLight() ? ANISO_TEL[k] || 8 : 16); }
 }
+// filtrado en ángulo en el teléfono: pasto y arena se ven a ras casi siempre y cada lectura costaba hasta ocho; a densidad 2x no se distingue de 2
+const ANISO_TEL = { hierba_c: 2, arena_c: 2, grava_c: 4, asfalto_c: 4, hierba_n: 2, arena_n: 2, grava_n: 2 };
 export const wtex = (k) => texMap[k] || null;
 export const worldReady = () => !!(getModel('world_kit') && getModel('world_trees') && texMap.asfalto_c && texMap.grava_c && texMap.hierba_c && texMap.arena_c && texMap.arboles && texMap.gente);
 
@@ -40,23 +43,33 @@ float wN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
 
 // ---------------------------------------------------------------- material del kit
 export function kitMaterial(quality) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 }), SUC = quality !== 'baja';
   m.userData.ownEnv = 1;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uNight: WU.uNight, uGlow: WU.uGlow, uWet: WU.uWet });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nflat varying vec2 vKit; varying float vLit, vPie;')
-      .replace('#include <color_vertex>', `vPie = position.y; vKit = uv; vColor = vec4(color.rgb, 1.); vLit = 1.;
+    Object.assign(sh.uniforms, { uNight: WU.uNight, uGlow: WU.uGlow, uWet: WU.uWet, ...(SUC ? { tR: { value: ruidoSuelo() } } : {}) });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nflat varying vec3 vKit; varying float vLit, vPie;')
+      .replace('#include <color_vertex>', `vPie = color.a > .998 ? position.y : color.a * 4. - .3; vKit = vec3(uv, color.a > .998 ? .5 : 2.5); vColor = vec4(color.rgb, 1.); vLit = 1.;
         #ifdef USE_BATCHING_COLOR
         { int kj = int(getIndirectIndex(gl_DrawID)), ks = textureSize(batchingColorTexture, 0).x; vec4 kc = texelFetch(batchingColorTexture, ivec2(kj % ks, kj / ks), 0); vColor.rgb *= mix(vec3(1.), kc.rgb, step(1., uv.x)); vLit = kc.a; }
+        #endif`).replace('#include <batching_vertex>', `#include <batching_vertex>
+        #ifdef USE_BATCHING
+        // cada pieza, apenas distinta de su vecina: tono, claridad y rugosidad salen de dónde está puesta (las barreras, en coordenadas de mundo, quedan en el medio)
+        { vec2 kp = batchingMatrix[3].xz; if (dot(kp, kp) > .01) vKit.z = fract(sin(dot(kp, vec2(12.9898, 78.233))) * 43758.5453) * .98 + .01; float kh = fract(vKit.z); vColor.rgb *= mix(vec3(.975, .955, .925), vec3(1.0, 1.02, 1.045), kh) * (.96 + .1 * fract(kh * 7.3)); }
         #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec2 vKit; varying float vLit, vPie; uniform float uNight, uGlow, uWet; float kE;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec3 vKit; varying float vLit, vPie; uniform float uNight, uGlow, uWet; float kE;' + (SUC ? ' uniform sampler2D tR;' : ''))
       .replace('#include <color_fragment>', `float kK = floor(vKit.y * .5 + 1e-3), kN = step(64., kK); vec3 kC = vColor.rgb;
         kE = (kK - 64. * kN) / 8. * mix(1., uNight, kN);
         // ventanas encendidas: de día son cristal oscuro
         kC = mix(kC, vec3(.018, .026, .034), kN * (1. - uNight) * step(min(kC.r, kC.b), .97));
         diffuseColor.rgb *= kC * (1. - .25 * uWet) * vLit;
-        diffuseColor.rgb *= 1. - vec3(.34, .37, .42) * (1. - smoothstep(.0, .3, vPie)) * step(-.01, vPie) * (1. - kN);      // mugre y salpicaduras al pie de muros y vallas`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(fract(vKit.x), fract(vKit.x) * .45, uWet);')
+        ${SUC ? `// suciedad: una sola lectura del ruido compartido. Chorreras verticales y manchas; abajo, mugre de borde irregular y la junta con el piso casi sin luz
+        vec4 kR = texture2D(tR, vec2(dot(vLz, vec2(.83, .56)) * 2.6, vPie * .55) * .015625);
+        { float bajo = (1. - kN) * step(-.31, vPie), pie = (1. - smoothstep(.0, .22 + .34 * kR.g, vPie)) * bajo;
+          diffuseColor.rgb *= (1. - vec3(.36, .39, .44) * pie) * (1. - .30 * (1. - smoothstep(.0, .09, vPie)) * bajo) * (1. - .2 * smoothstep(.48, .78, kR.r) * (1. - smoothstep(1., 4., vPie)) * bajo);
+          diffuseColor.rgb *= 1. - .13 * (1. - smoothstep(.1, 2.6, vPie)) * bajo;      // el pie de los edificios ve menos cielo
+          float canto = step(2., vKit.z) * smoothstep(.95, 1.02, vPie) * (1. - smoothstep(1.1, 1.14, vPie)) * smoothstep(.5, .72, kR.a * .7 + kR.r * .3); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.3 + .05, canto * .7);      // canto superior del muro, saltado por el roce
+          kR.b = (kR.b - .5) * .34 + .2 * pie + (fract(vKit.z * 3.7) - .5) * .14; }` : `diffuseColor.rgb *= 1. - vec3(.34, .37, .42) * (1. - smoothstep(.0, .3, vPie)) * step(-.31, vPie) * (1. - kN);      // mugre y salpicaduras al pie de muros y vallas`}`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${SUC ? 'clamp(fract(vKit.x) + kR.b * (1. - kN) * (.35 + .65 * fract(vKit.x)), .05, 1.)' : 'fract(vKit.x)'}; roughnessFactor = mix(roughnessFactor, roughnessFactor * .45, uWet);`)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vKit.y - 2. * floor(vKit.y * .5 + 1e-3), 0., 1.);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * kE * uGlow;'); if (quality !== 'baja') conLuz(sh, { a: .5, f: .6, fuera: 1.4 });
   };
@@ -85,12 +98,20 @@ export function kitGeo(name, lib = 'world_kit') {
 }
 // piezas procedurales propias que se colocan igual que las de Blender
 export function regKitGeo(name, crear) { const k = 'world_kit:' + name; if (!geoCache.get(k)) { const g = crear(); g.computeBoundingBox(); g.userData.shared = true; geoCache.set(k, g); } }
+// suma geometría propia a una pieza del kit (sólo al nivel cercano): se dibuja en la misma orden
+const fundidas = new Set();
+export function fundirKit(name, crear) {
+  const g = kitGeo(name); if (!g || fundidas.has(name)) return; fundidas.add(name); const K = crear(), b = K.build(), n = g.attributes.position.count, r = new THREE.BufferGeometry();
+  for (const k of ['position', 'normal', 'uv', 'color']) { const A = g.attributes[k], B = b.attributes[k], C = new A.array.constructor(A.array.length + B.array.length); C.set(A.array); C.set(B.array, A.array.length); r.setAttribute(k, new THREE.BufferAttribute(C, A.itemSize, A.normalized)); }
+  const I = new Uint32Array(g.index.count + b.index.count); I.set(g.index.array); for (let i = 0; i < b.index.count; i++) I[g.index.count + i] = b.index.array[i] + n; r.setIndex(new THREE.BufferAttribute(I, 1)); r.computeBoundingSphere(); r.computeBoundingBox(); r.userData.shared = true; g.dispose(); b.dispose(); geoCache.set('world_kit:' + name, r);
+}
 export const kitExtra = (name, lib) => getModel(lib)?.nodes[name]?.userData || {};
 
 // constructor de geometría procedural con el mismo código de vértice que el kit (barreras, vallas, muros…)
 export class KitGeo {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; }
-  v(x, y, z, nx, ny, nz, m, k = 1) { const c = m.c; this.p.push(x, y, z); this.n.push(nx, ny, nz); this.u.push(m.u, m.v); this.c.push(c.r * k * 255, c.g * k * 255, c.b * k * 255, 255); return this.p.length / 3 - 1; }
+  // alto: metros sobre el piso, en el alfa (255 = pieza suelta: vale su propia y)
+  v(x, y, z, nx, ny, nz, m, k = 1, alto = null) { const c = m.c; this.p.push(x, y, z); this.n.push(nx, ny, nz); this.u.push(m.u, m.v); this.c.push(c.r * k * 255, c.g * k * 255, c.b * k * 255, alto === null ? 255 : Math.max(0, Math.min(254, (alto + .3) / 4 * 255))); return this.p.length / 3 - 1; }
   q(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
   get count() { return this.i.length; }
   build() {
@@ -117,7 +138,8 @@ export class KitBatch {
     if (kitGeo(name + '__gente') && o.gente !== false) this.gente.push([name + '__gente', mat]);
     return it;
   }
-  addGeo(g0, g1, x, z, lod, cull = 1500) { this.items.push({ g0, g1, mat: new THREE.Matrix4(), col: WHITE, x, z, lod: lod * this.lodK, cull: DESK ? cull * 1.5 : cull }); }
+  addGeo(g0, g1, x, z, lod, cull = 1500) { for (const g of [g0, g1]) { const c = g?.attributes.color; if (c?.itemSize === 4) for (let i = 3; i < c.array.length; i += 4) if (c.array[i] === 255) c.array[i] = 254; }      // geometría en coordenadas de mundo: su y no es la altura sobre el piso
+    this.items.push({ g0, g1, mat: new THREE.Matrix4(), col: WHITE, x, z, lod: lod * this.lodK, cull: DESK ? cull * 1.5 : cull }); }
   build(material) {
     const ids = new Map(); let nv = 0, ni = 0; const list = [];
     const reg = (key, g) => { if (!g || ids.has(key)) return; ids.set(key, g); nv += g.attributes.position.count; ni += g.index.count; list.push([key, g]); };
@@ -126,12 +148,14 @@ export class KitBatch {
       else { it.k0 = it.name; it.k1 = kitGeo(it.name + '_l1') ? it.name + '_l1' : it.name; reg(it.k0, kitGeo(it.k0)); reg(it.k1, kitGeo(it.k1)); }
     });
     if (!this.items.length) return null;
-    const bm = new THREE.BatchedMesh(this.items.length, nv, ni, material); const gid = new Map();
+    // lo que ya está en coordenadas de mundo va seguido en el índice (primero todo lo cercano, después lo lejano): en el teléfono los tramos vecinos salen juntos
+    const turno = new Map(); for (const it of this.items) if (it.g0) { turno.set(it.k0, it.g1 ? 1 : 3); if (it.g1) turno.set(it.k1, 2); } list.sort((p, q) => (turno.get(p[0]) || 0) - (turno.get(q[0]) || 0));
+    const bm = new THREE.BatchedMesh(this.items.length, nv, ni, material); const gid = new Map(), mundo = new Uint16Array(this.items.length);
     for (const [key, g] of list) gid.set(key, bm.addGeometry(g));
-    for (const it of this.items) { it.a = gid.get(it.k0); it.b = gid.get(it.k1); it.id = bm.addInstance(it.b); bm.setMatrixAt(it.id, it.mat); bm.setColorAt(it.id, it.col); it.st = 1; if (this.lit) bm._colorsTexture.image.data[it.id * 4 + 3] = this.lit(it.x, it.z); }
+    for (const it of this.items) { it.a = gid.get(it.k0); it.b = gid.get(it.k1); it.id = bm.addInstance(it.b); bm.setMatrixAt(it.id, it.mat); bm.setColorAt(it.id, it.col); it.st = 1; if (this.lit) bm._colorsTexture.image.data[it.id * 4 + 3] = this.lit(it.x, it.z); if (it.g0) mundo[it.id] = 1 + Math.round(bm._colorsTexture.image.data[it.id * 4 + 3] * 1000); }
     for (const it of this.items) if (it.g0) { it.g0.dispose(); it.g1?.dispose(); it.g0 = it.g1 = null; }
     bm.frustumCulled = false; bm.castShadow = this.quality !== 'baja'; bm.receiveShadow = true; bm.name = 'mundo_kit'; bm.computeBoundingSphere(); this.mesh = bm;
-    const E = new Float32Array(this.items.length * 4); for (const it of this.items) { esferaDe(bm, it.a, it.mat, E, it.id); esferaDe(bm, it.b, it.mat, E, it.id); } this.recorte = recortar(bm, E);
+    const E = new Float32Array(this.items.length * 4); for (const it of this.items) { esferaDe(bm, it.a, it.mat, E, it.id); esferaDe(bm, it.b, it.mat, E, it.id); } this.recorte = recortar(bm, E, i => mundo[i]);
     return bm;
   }
   // niveles de detalle: revisa todas (all) o una fracción por fotograma
@@ -177,9 +201,9 @@ export class KitBatch {
     const m = new THREE.MeshLambertMaterial({ map: texMap.gente, alphaTest: hq ? .35 : .45, alphaToCoverage: hq, color: '#c9c9cc', emissive: '#c4d0e4', emissiveMap: texMap.gente, emissiveIntensity: .2 });   // luz de cielo y rebote: el público a contraluz no queda negro
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = WU.uTime;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFase; uniform float uTime;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += .035 * max(0., sin(uTime * (3.2 + aFase * 2.) + aFase * 40.)) - .01;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nfloat gl = dot(diffuseColor.rgb, vec3(.3,.59,.11)); diffuseColor.rgb = mix(vec3(gl), diffuseColor.rgb, .72);');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFase; uniform float uTime; varying vec3 vFila;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFila = mix(vec3(1.05, 1., .94), vec3(.95, 1., 1.06), fract(aFase * 7.13)) * (.84 + .3 * fract(aFase * 13.7));\ntransformed.y += .035 * max(0., sin(uTime * (3.2 + aFase * 2.) + aFase * 40.)) - .01;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFila;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vFila; float gl = dot(diffuseColor.rgb, vec3(.3,.59,.11)); diffuseColor.rgb = mix(vec3(gl), diffuseColor.rgb, .72);');
     };
     m.customProgramCacheKey = () => 'fuGente';
     const mesh = new THREE.Mesh(g, m); mesh.name = 'mundo_gente'; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; return mesh;

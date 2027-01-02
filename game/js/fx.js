@@ -202,13 +202,26 @@ const FinalShader = {
     vec3 dropsAt(vec2 uv, float sc, float t, float amt){ vec2 p = uv * vec2(aspect, 1.) * sc, i = floor(p), f = fract(p) - .5; float h = hL(i), life = fract(h * 13.7 + t * (.06 + .1 * h)); vec2 o = (vec2(hL(i + 1.7), hL(i + 4.3)) - .5) * .56; vec2 q = f - o; float R = mix(.06, .21, hL(i + 9.1)) * smoothstep(0., .08, life) * (1. - smoothstep(.55, 1., life)) * step(h, amt); float r = length(q * vec2(1., .88)); if (R < .01) return vec3(0.); float m = 1. - smoothstep(R * .55, R, r); return vec3(q / R * m, m); }
     vec3 lensFx(vec2 uv){ vec3 a = dropsAt(uv, 11., lensT, lens * .62) * .9; vec3 b = dropsAt(uv + 3.3, 23., lensT * 1.3, lens * .8) * .55;
       vec2 e = uv - .5; float an = visor > .5 ? 0. : 1.; vec2 g = vec2(uv.x * aspect * 9., uv.y * 1.6 + (visor > .5 ? -1. : 1.) * lensT * (.12 + .5 * lensV)); vec2 gi = floor(g); g.y += hL(vec2(gi.x, 3.)) * 5.; gi = floor(g); vec2 gf = fract(g) - .5; float gh = hL(gi + 5.); float wob = sin(uv.y * 26. + gh * 6.) * .07; float x = gf.x - (gh - .5) * .5 - wob; float tr = (1. - smoothstep(.0, .075, abs(x))) * smoothstep(-.5, -.1, gf.y) * (1. - smoothstep(.3, .5, gf.y)) * step(gh, lens * .5); vec3 c = vec3(x * 9. * tr, 0., tr * .7); float edge = mix(1., smoothstep(.05, .5, length(e)), .55); return (a + b + c) * edge; }
+#ifdef FOCO
+    // desenfoque de fondo (sólo repeticiones, podio y garaje en PC): 20 lecturas; lo que está en foco no se derrama ni recibe
+    uniform sampler2D tZ; uniform vec4 foco; uniform vec2 cz;      // foco: distancia, margen nítido, radio máximo (px), fuerza
+    float zL(vec2 u){ float z = texture2D(tZ, min(u * k, lim)).r; return cz.x * cz.y / (cz.y - z * (cz.y - cz.x)); }
+    float cocD(float z){ return min(foco.z, foco.w * max(0., abs(z - foco.x) - foco.y) / z); }
+    vec3 conFoco(vec2 u, out float c0){ float z0 = zL(u); c0 = cocD(z0); vec3 s = T(u).rgb; s /= 1. + s; float w = 1.;
+      for (int i = 1; i <= 20; i++) { float a = float(i) * 2.39996, r = sqrt(float(i) / 20.) * foco.z; vec2 q = u + vec2(cos(a), sin(a)) * r * px; float z = zL(q), c = cocD(z); if (z > z0) c = min(c, c0); float g = smoothstep(r - 1.2, r + .6, c); vec3 t = T(q).rgb; s += t / (1. + t) * g; w += g; }
+      s /= w; return s / max(1. - s, vec3(.002)); }
+#endif
     void main(){
       vec2 d = vUv - center; vec2 sUv = vUv; float lm = 0.; if (lens > .01) { vec3 lf = lensFx(vUv); sUv = clamp(vUv - lf.xy * .045, .002, .998); lm = lf.z; }
       float r = length(d * vec2(aspect, 1.)) / (.5 * aspect);
       vec3 col = lm > .01 ? T( sUv).rgb * (1. - .12 * lm) : aa > .5 ? fxaa(vUv) : T( vUv).rgb;
+      float enf = 1.;
+#ifdef FOCO
+      float cF = 0.; if (lm < .01) { col = conFoco(vUv, cF); enf = 1. - clamp(cF, 0., 1.); }
+#endif
       // nitidez de cámara: recupera el detalle fino que se lleva el suavizado de bordes (en espacio comprimido, sin halos)
-      if (sharp > 0. && lm < .01) { vec3 q = T( vUv + vec2(px.x, 0.)).rgb, w = T( vUv - vec2(px.x, 0.)).rgb, e = T( vUv + vec2(0., px.y)).rgb, s = T( vUv - vec2(0., px.y)).rgb;
-        vec3 c0 = col / (1. + col), av = (q / (1. + q) + w / (1. + w) + e / (1. + e) + s / (1. + s)) * .25; c0 = clamp(c0 + clamp((c0 - av) * sharp, -.05, .05), 0., .985); col = c0 / (1. - c0); }
+      if (sharp * enf > 0. && lm < .01) { vec3 q = T( vUv + vec2(px.x, 0.)).rgb, w = T( vUv - vec2(px.x, 0.)).rgb, e = T( vUv + vec2(0., px.y)).rgb, s = T( vUv - vec2(0., px.y)).rgb;
+        vec3 c0 = col / (1. + col), av = (q / (1. + q) + w / (1. + w) + e / (1. + e) + s / (1. + s)) * .25; c0 = clamp(c0 + clamp((c0 - av) * sharp * enf, -.05, .05), 0., .985); col = c0 / (1. - c0); }
       if (lens > .01) col = mix(col, TB( vUv).rgb + col * .9, .12 * lens);
       // desenfoque de velocidad: 4 muestras sólo en los bordes (el coche queda nítido)
       float blur = (speed * .006 + boost * .01) * smoothstep(.45, 1., r);
@@ -229,13 +242,13 @@ const FinalShader = {
     }`
 };
 
-export function createComposer(renderer, scene, camera, quality, { samples } = {}) {
+export function createComposer(renderer, scene, camera, quality, { samples, enfoque = false } = {}) {
   // MSAA del objetivo HDR: por defecto 4x en alta/ultra; el perfil móvil lo pide también en media
   const msaa = samples ?? ((quality === 'alta' || quality === 'ultra') ? 4 : 0);
   const direct = quality === 'baja';
   const final = { uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms) };
   let rt = null, rtA = null, rtB = null, rtB2 = null, fsq = null, finalMat = null, bright = null, blur = null;
-  let disposed = false, esc = 1;
+  let disposed = false, esc = 1, focoMat = null, focoListo = false, focoOn = false, conZ = false;
   const size = new THREE.Vector2();
   const releaseRTs = () => {
     const targets = [rt, rtA, rtB, rtB2];
@@ -244,7 +257,8 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
     if (finalMat) { finalMat.uniforms.tDiffuse.value = null; finalMat.uniforms.tBloom.value = null; }
     if (bright) bright.uniforms.tDiffuse.value = null;
     if (blur) blur.uniforms.tDiffuse.value = null;
-    for (const t of targets) if (t) t.dispose();
+    if (focoMat) focoMat.uniforms.tZ.value = null;
+    for (const t of targets) if (t) { t.depthTexture?.dispose(); t.dispose(); }
     rt = rtA = rtB = rtB2 = null;
   };
   const alloc = () => {
@@ -258,6 +272,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
     if (rt && rt.width === w && rt.height === h) { recorte(); return; }
     releaseRTs();
     rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: msaa });
+    if (conZ) { rt.depthTexture = new THREE.DepthTexture(w, h); focoMat.uniforms.tZ.value = rt.depthTexture; }
     const opt = { type: THREE.HalfFloatType, depthBuffer: false };
     rtA = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), opt);
     rtB = new THREE.WebGLRenderTarget(Math.ceil(w / 4), Math.ceil(h / 4), opt);
@@ -299,8 +314,23 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
       blur.uniforms.tDiffuse.value = rtB2.texture; blur.uniforms.dir.value.set(0, 1 / rtB.height);
       renderer.setRenderTarget(rtB); fsq.render(renderer);
     }
-    fsq.material = finalMat;
+    if (focoOn) focoMat.uniforms.cz.value.set(state.camera.near, state.camera.far);
+    fsq.material = focoOn ? focoMat : finalMat;
     renderer.setRenderTarget(null); fsq.render(renderer);
+  }
+  // Desenfoque de fondo. d: metros al sujeto (0 = apagado) · margen: metros nítidos a cada lado · px: radio máximo a 1080. En carrera no existe: ni
+  // textura de profundidad ni programa; los dos se crean al pedirlo y entra cuando la placa terminó de compilarlo (sin tirón).
+  function enfoca(d, margen = 2, radio = 6, fuerza = 1) {
+    if (!enfoque || disposed || quality !== 'alta' && quality !== 'ultra') return false;
+    if (!(d > 0)) { focoOn = false; return false; }
+    if (!focoMat) {
+      focoMat = new THREE.ShaderMaterial({ uniforms: { ...final.uniforms, tZ: { value: null }, foco: { value: new THREE.Vector4() }, cz: { value: new THREE.Vector2(.1, 1000) } }, defines: { FOCO: 1 }, vertexShader: FinalShader.vertexShader, fragmentShader: FinalShader.fragmentShader, depthTest: false, depthWrite: false, toneMapped: false });
+      const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), focoMat); m.frustumCulled = false; s.add(m);
+      const fin = () => { m.geometry.dispose(); if (!disposed) focoListo = true; }; renderer.compileAsync(s, camera).then(fin, fin);
+    }
+    if (!focoListo) return false;
+    if (!conZ) { conZ = true; releaseRTs(); alloc(); }
+    const e = final.uniforms.px.value.y * 1080; focoMat.uniforms.foco.value.set(d, margen, radio / Math.max(.5, e), fuerza * radio / Math.max(.5, e)); return focoOn = true;
   }
   function look(name, venue) {
     const u = final.uniforms, L = { ...(LOOKS[name] || LOOKS.dia), ...(name === 'menu' ? null : GRADE[venue]) };
@@ -311,7 +341,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
     if (bright) bright.uniforms.threshold.value = L.bloom[1];
   }
   return {
-    final, look, render, direct, samples: direct ? 0 : msaa,
+    final, look, render, direct, enfoca, get enfocado() { return focoOn; }, samples: direct ? 0 : msaa,
     setScene(sc, cam) { state.scene = sc; state.camera = cam; },
     setHaze() { },
     setSize() { alloc(); },
@@ -322,6 +352,7 @@ export function createComposer(renderer, scene, camera, quality, { samples } = {
       releaseRTs();
       if (fsq) { fsq.dispose(); fsq = null; }
       if (finalMat) { finalMat.dispose(); finalMat = null; }
+      if (focoMat) { focoMat.dispose(); focoMat = null; focoOn = false; }
       if (bright) { bright.dispose(); bright = null; }
       if (blur) { blur.dispose(); blur = null; }
     }

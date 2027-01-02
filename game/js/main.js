@@ -27,7 +27,7 @@ import { Narrator, computeFlag, FLAG_INFO } from './broadcast.js';
 import { createDirector } from './commentary.js';
 import { createPodium } from './podium.js';
 import { preloadPeople, preloadCara, createDrivers } from './people.js';
-import { monosCarrera, soltarMonos } from './monosReales.js';
+import { monosCarrera, monosPodio, soltarMonos } from './monosReales.js';
 import { createPitCrew } from './pitCrew.js';
 import { createAutoSeguridad, preloadAutoSC } from './autoSeguridad.js';
 import { FALLAS } from './sucesos.js';
@@ -180,7 +180,7 @@ let scene = new THREE.Scene();
 function rebuildComposer(sc, cam = camera, look = 'menu', venue = '') {
   if (post) post.dispose();
   // teléfonos: en garaje y menú hay un solo auto y memoria de sobra, así que ahí sí van las muestras; en carrera se liberan
-  post = createComposer(renderer, sc, cam, settings.quality, { samples: mobileGfx && look === 'menu' && (settings.quality === 'alta' || settings.quality === 'ultra') ? 4 : qProfile().samples });
+  post = createComposer(renderer, sc, cam, settings.quality, { samples: mobileGfx && look === 'menu' && (settings.quality === 'alta' || settings.quality === 'ultra') ? 4 : qProfile().samples, enfoque: !mobileGfx });
   post.look(look, venue); dyn.pista = look !== 'menu'; applyPixelRatio();
 }
 // ajusta el tamaño de las sombras de las luces de la escena a la calidad (PCF normal)
@@ -208,7 +208,9 @@ const despertarAudio = () => { if (!music.on || !audio.ctx || audio.parado) { au
 for (const n of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(n, despertarAudio, { capture: true });
 const narr = new Narrator(document.getElementById('narr'));
 // al cambiar de pestaña o de app se congela el juego: el motor se calla y el audio se suspende (también la música de los menús)
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state.mode === 'race') { audio.silence(); haptics.silence(); } setTimeout(() => { if (document.hidden) audio.ctx?.suspend()?.catch?.(() => { }); }, 180); } else audio.revive(); });      // primero se apaga del todo, así al volver no suena un resto
+// primero se apaga del todo, así al volver no suena un resto: se espera al reloj del audio, que con el equipo cargado va atrás del de la página
+function dormirAudio(t0, n = 0) { setTimeout(() => { if (!document.hidden) return; if (audio.ctx && audio.ctx.currentTime - t0 < .25 && n < 12) return dormirAudio(t0, n + 1); audio.ctx?.suspend()?.catch?.(() => { }); }, n ? 60 : 180); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state.mode === 'race') { audio.silence(); haptics.silence(); } dormirAudio(audio.ctx?.currentTime || 0); } else audio.revive(); });
 narr.enabled = settings.narrator !== false; narr.voz = !!settings.narrVoice;
 audio.setVolume(settings.volume);
 audio.setMusicVolume(settings.musicVol); audio.setSfxVolume(settings.sfxVol); narr.onDuck = (on) => audio.duck(on);
@@ -2169,6 +2171,8 @@ function raceUpdate(dt) {
   // posprocesado según velocidad (un único pase barato)
   const fu = post.final.uniforms;
   fu.time.value = t;
+  // desenfoque de fondo: sólo en computadora y sólo en el podio y las repeticiones de después de la meta; corriendo, nunca
+  if (r.podium && !r.podium.over) post.enfoca(r.podium.api.foco?.(camera) || 0, 2.2, 5, 1.1); else post.enfoca(r.phase === 'finish' && r.tvFoco || 0, 3.5, 5, 1.2);
   const chase = r.cam <= 1 && r.phase === 'race';
   const estela = settings.blur && !mobileGfx;      // en el celular, el desenfoque de velocidad va siempre apagado
   fu.speed.value = estela && r.phase === 'race' ? clamp((p.v - 55) / 50, 0, 1) * (chase ? 1 : .5) : 0;
@@ -2221,6 +2225,7 @@ function startPodium(r, sorted) {
   const top3 = sorted.slice(0, 3), nombres = top3.map(c => c.team.piloto).join(' · ');
   if (top3.length < 3 || r.podium) return;
   try {
+    monosPodio(top3.map(c => c.team));
     const api = createPodium(r.scene, r.track, top3.map(c => ({ team: c.team, model: c.model, cabeza: r.carasPodio?.get(c) })), {
       fx: r.fx, title: `GRAN PREMIO DE ${r.def.pais.toUpperCase()}`, sub: `${r.def.nombre.toUpperCase()} · FORMULA ULTIMATE`, onFirework: () => audio.firework(),
       drivers: r.drivers, mePos: sorted.indexOf(r.player) + 1 || 99, onPodium: () => { $('#podiumTag b').textContent = 'PODIO'; $('#podiumTag small').textContent = 'Toca o pulsa una tecla para ver la clasificación'; setTxt('podiumTitle', nombres); audio.fanfare(); audio.crowd(9, 1); tv.podium(); }
@@ -2619,7 +2624,8 @@ function frame(now = performance.now()) {
       if (cineOn && !live && !(de3D && showroom.listo)) { fondo.ver(foto || (fondo.activo ? fondo.foto.replace(/^menu-.*/, 'menu') || 'menu' : 'menu'), de3D); if (!de3D) return finFrame(rawDt); } else fondo.quitar();
       if (live) cine.update(rd); else showroom.update(rd, t);
       const u = post.final.uniforms; u.speed.value = 0; u.boost.value = 0; u.flash.value = 0; u.hit.value = 0;
-      if (live) post.setScene(cine.scene, cine.camera); else post.setScene(showroom.scene, showroom.camera); post.render();
+      if (live) post.setScene(cine.scene, cine.camera); else post.setScene(showroom.scene, showroom.camera);
+      post.enfoca(!live && bg.k === 'taller' ? showroom.foco : 0, 2.9, 4.5, 1.6); post.render();
     }
   } else if (state.mode === 'race' && race) {
     fondo.quitar();
